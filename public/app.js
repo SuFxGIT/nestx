@@ -71,16 +71,18 @@ const INTERVAL_PRESETS = [
 const GRID_CELL = 1;
 const GRID_MARGIN = 5;
 const GRID_MIN_ROWS = 95;
+const GRID_COLUMNS = 14;
+const SNAP_STEP = 20; // px — heights round to this on release so cards line up
 
 const DEFAULT_LAYOUT = [
-  { id: 'activeStreams', x: 0, y: 0, w: 6, h: 304 },
-  { id: 'recentlyAdded', x: 6, y: 0, w: 6, h: 304 },
-  { id: 'watchHistory', x: 0, y: 304, w: 6, h: 304 },
-  { id: 'jellyRequests', x: 6, y: 304, w: 6, h: 304 },
-  { id: 'downloads', x: 0, y: 608, w: 6, h: 304 },
-  { id: 'speedtests', x: 6, y: 608, w: 6, h: 304 },
-  { id: 'calendar', x: 0, y: 912, w: 6, h: 304 },
-  { id: 'indexers', x: 6, y: 912, w: 6, h: 304 },
+  { id: 'activeStreams', x: 0, y: 0, w: 7, h: 304 },
+  { id: 'recentlyAdded', x: 7, y: 0, w: 7, h: 304 },
+  { id: 'watchHistory', x: 0, y: 304, w: 7, h: 304 },
+  { id: 'jellyRequests', x: 7, y: 304, w: 7, h: 304 },
+  { id: 'downloads', x: 0, y: 608, w: 7, h: 304 },
+  { id: 'speedtests', x: 7, y: 608, w: 7, h: 304 },
+  { id: 'calendar', x: 0, y: 912, w: 7, h: 304 },
+  { id: 'indexers', x: 7, y: 912, w: 7, h: 304 },
 ];
 
 const ICONS = {
@@ -370,7 +372,7 @@ async function saveGeneral(patch) {
   }
 }
 
-const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one', snap: 20 };
+const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one' };
 
 function currentGridPrefs() {
   return { ...DEFAULT_GRID_PREFS, ...(savedConfig.appearance.grid || {}) };
@@ -587,31 +589,16 @@ function fitCardToContent(cardId) {
   if (node && node.h !== rows) grid.update(itemEl, { h: rows });
 }
 
-// Round a manually-sized card's height and vertical position to the snap step,
-// so edges line up with neighboring cards without pixel hunting.
+// Round the interacted card's HEIGHT to the snap step so card edges line up
+// (matching heights also let gridstack swap cards). Positions are deliberately
+// never snapped: rounding y creates overlaps that the engine resolves by
+// pushing cards away — that's what used to fling cards to the bottom.
 function snapCard(itemEl) {
-  if (!grid) return;
-  const step = currentGridPrefs().snap;
-  if (!step || step <= 1) return;
+  if (!grid || !itemEl) return;
   const node = itemEl.gridstackNode;
   if (!node) return;
-  const h = Math.max(GRID_MIN_ROWS, Math.round(node.h / step) * step);
-  const y = Math.max(0, Math.round(node.y / step) * step);
-  if (h !== node.h || y !== node.y) grid.update(itemEl, { h, y });
-}
-
-// Snap every manually-sized card after an interaction. Neighbors pushed around
-// during a drag keep odd pixel offsets otherwise — and gridstack only swaps two
-// cards when their sizes match, so aligning all heights makes swapping reliable.
-function snapAllCards() {
-  if (!grid) return;
-  const nodes = [...grid.engine.nodes].sort((a, b) => a.y - b.y);
-  for (const node of nodes) {
-    if (!node.el) continue;
-    const id = node.id || node.el.getAttribute('gs-id');
-    if (id && cardSetting(id, 'fitContent', false) === true) continue;
-    snapCard(node.el);
-  }
+  const h = Math.max(GRID_MIN_ROWS, Math.round(node.h / SNAP_STEP) * SNAP_STEP);
+  if (h !== node.h) grid.update(itemEl, { h });
 }
 
 async function saveCardSettings(cardId, patch) {
@@ -1411,26 +1398,6 @@ function renderGeneralTab(container) {
           ], (v) => gridPref({ resize: v })),
         ),
       ),
-      (() => {
-        const valueLabel = el('span', { class: 'range-value' }, prefs.snap <= 1 ? 'precise' : `${prefs.snap} px`);
-        const slider = el('input', {
-          type: 'range', class: 'range', min: '1', max: '80', step: '1',
-          value: prefs.snap, 'aria-label': 'Resize snapping step',
-        });
-        slider.addEventListener('input', () => {
-          valueLabel.textContent = Number(slider.value) <= 1 ? 'precise' : `${slider.value} px`;
-        });
-        slider.addEventListener('change', () => gridPref({ snap: Number(slider.value) }));
-        return el('div', { class: 'widget-row' },
-          el('div', { class: 'widget-row-head' },
-            el('div', { class: 'task-info' },
-              el('div', { class: 'card-title' }, 'Resize snapping'),
-              el('div', { class: 'card-sub' }, 'When you release a resized or moved card, its edges round to this step — higher feels snappier and lines cards up faster'),
-            ),
-            el('div', { class: 'range-wrap' }, slider, valueLabel),
-          ),
-        );
-      })(),
     ),
   );
 }
@@ -1743,7 +1710,7 @@ function cardWidget(pos) {
     class: 'grid-stack-item',
     'gs-id': pos.id,
     'gs-x': pos.x, 'gs-y': pos.y, 'gs-w': pos.w, 'gs-h': pos.h,
-    'gs-min-w': '3', 'gs-min-h': '95',
+    'gs-min-w': '2', 'gs-min-h': '95',
   },
     el('div', { class: 'grid-stack-item-content widget' },
       el('div', { class: 'widget-head' },
@@ -2471,7 +2438,7 @@ function queueLayoutSave() {
   clearTimeout(layoutSaveTimer);
   layoutSaveTimer = setTimeout(async () => {
     // don't persist the squashed single-column phone layout
-    if (!grid || grid.getColumn() !== 12) return;
+    if (!grid || grid.getColumn() !== GRID_COLUMNS) return;
     const layout = grid.save(false).map((n) => ({
       id: n.id, x: n.x || 0, y: n.y || 0, w: n.w || 1, h: n.h || 1,
     }));
@@ -2509,6 +2476,7 @@ function renderDashboard() {
   grid = GridStack.init({
     cellHeight: GRID_CELL,
     margin: GRID_MARGIN,
+    column: GRID_COLUMNS,
     animate: true,
     float: prefs.compaction === 'none',
     resizable: { handles: prefs.resize === 'all' ? 'se,sw,ne,nw' : 'se' },
@@ -2526,7 +2494,7 @@ function renderDashboard() {
     const id = (node && node.id) || (elItem && elItem.getAttribute('gs-id'));
     setTimeout(() => {
       if (id && cardSetting(id, 'fitContent', false) === true) fitCardToContent(id);
-      snapAllCards();
+      else snapCard(elItem);
     }, 60);
   };
   grid.on('resizestop', settle);

@@ -32,7 +32,24 @@ function loadConfig() {
   if (!cfg.appearance.topbar) cfg.appearance.topbar = sanitizeTopbar(null);
   if (!cfg.appearance.grid) cfg.appearance.grid = sanitizeGridPrefs(null);
   migrateLayoutScale(cfg);
+  migrateLayoutColumns(cfg);
   return cfg;
+}
+
+// The grid widened from 12 to 14 columns; rescale stored x/w once.
+const LAYOUT_COLUMNS = 14;
+
+function migrateLayoutColumns(cfg) {
+  const current = Number(cfg.layoutColumns) || 12;
+  if (current === LAYOUT_COLUMNS) return;
+  const factor = LAYOUT_COLUMNS / current;
+  cfg.layout = cfg.layout.map((n) => {
+    const x = Math.min(LAYOUT_COLUMNS - 1, Math.max(0, Math.round(n.x * factor)));
+    const w = Math.min(LAYOUT_COLUMNS - x, Math.max(1, Math.round(n.w * factor)));
+    return { ...n, x, w };
+  });
+  cfg.layoutColumns = LAYOUT_COLUMNS;
+  if (cfg.layout.length) saveConfig(cfg);
 }
 
 function sanitizeGeneral(g) {
@@ -42,11 +59,9 @@ function sanitizeGeneral(g) {
 
 function sanitizeGridPrefs(g) {
   if (!g || typeof g !== 'object') g = {};
-  const snap = Math.round(Number(g.snap));
   return {
     compaction: ['none', 'vertical'].includes(g.compaction) ? g.compaction : 'none',
     resize: ['one', 'all'].includes(g.resize) ? g.resize : 'one',
-    snap: Number.isFinite(snap) ? Math.min(80, Math.max(1, snap)) : 20,
   };
 }
 
