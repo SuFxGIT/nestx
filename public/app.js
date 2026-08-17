@@ -19,6 +19,7 @@ const TASK_DEFS = [
   { id: 'downloads', label: 'Downloads', sourceName: 'SABnzbd', desc: 'Feeds the Downloads card', defaultInterval: 30 },
   { id: 'speedtests', label: 'Speed tests', sourceName: 'Speedtest Tracker', desc: 'Feeds the Speed tests card', defaultInterval: 1800 },
   { id: 'calendar', label: 'Calendar', sourceName: 'Radarr + Sonarr', desc: 'Feeds the Calendar card', defaultInterval: 3600 },
+  { id: 'indexers', label: 'Indexers', sourceName: 'Prowlarr', desc: 'Feeds the Indexers card', defaultInterval: 900 },
   { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900 },
 ];
 
@@ -78,6 +79,7 @@ const DEFAULT_LAYOUT = [
   { id: 'downloads', x: 0, y: 608, w: 6, h: 304 },
   { id: 'speedtests', x: 6, y: 608, w: 6, h: 304 },
   { id: 'calendar', x: 0, y: 912, w: 6, h: 304 },
+  { id: 'indexers', x: 6, y: 912, w: 6, h: 304 },
 ];
 
 const ICONS = {
@@ -692,8 +694,33 @@ function openSpeedtestsSettings() {
 }
 
 function openCalendarSettings() {
+  const seg = segmented(
+    cardSetting('calendar', 'lookAhead', 14),
+    [
+      { value: 3, label: '3 days' },
+      { value: 7, label: '1 week' },
+      { value: 14, label: '2 weeks' },
+      { value: 30, label: '1 month' },
+    ],
+    async (value) => {
+      if (await saveCardSettings('calendar', { lookAhead: value })) {
+        try { await fetch('/api/tasks/calendar/run', { method: 'POST' }); } catch {}
+        refreshData();
+      }
+    },
+  );
   openModal('Calendar',
+    el('div', { class: 'field' },
+      el('label', {}, 'How far to look ahead'),
+      seg,
+    ),
     fitContentField('calendar', renderCalendarBody),
+  );
+}
+
+function openIndexersSettings() {
+  openModal('Indexers',
+    fitContentField('indexers', renderIndexersBody),
   );
 }
 
@@ -1469,9 +1496,73 @@ const CARDS = {
   watchHistory: { title: 'Watch history', openSettings: openWatchHistorySettings },
   jellyRequests: { title: 'Jelly requests', openSettings: openJellyRequestsSettings },
   downloads: { title: 'Downloads', openSettings: openDownloadsSettings },
-  speedtests: { title: 'Speed tests', openSettings: openSpeedtestsSettings },
+  speedtests: { title: 'Speed tests', openSettings: openSpeedtestsSettings, headerAction: speedtestRunButton },
   calendar: { title: 'Calendar', openSettings: openCalendarSettings },
+  indexers: { title: 'Indexers', openSettings: openIndexersSettings, headerAction: indexersTestButton },
 };
+
+// Header action buttons trigger real work in the source app, then pull the
+// fresh result straight into the card.
+
+function headerActionButton(label, busyLabel, onRun) {
+  const btn = el('button', { type: 'button', class: 'btn head-btn' }, label);
+  for (const evt of ['pointerdown', 'mousedown', 'touchstart']) {
+    btn.addEventListener(evt, (e) => e.stopPropagation());
+  }
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    btn.textContent = busyLabel;
+    try {
+      await onRun();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  });
+  return btn;
+}
+
+function applyTaskResult(taskId, task) {
+  if (!lastData || !task) return;
+  task.interval = lastData[taskId] ? lastData[taskId].interval : undefined;
+  lastData[taskId] = task;
+}
+
+function speedtestRunButton() {
+  return headerActionButton('Run test', 'Running…', async () => {
+    let resp;
+    try {
+      resp = await fetch('/api/speedtest/run', { method: 'POST' }).then((r) => r.json());
+    } catch {
+      resp = { ok: false, error: 'The NestX server is unreachable' };
+    }
+    if (resp.ok) {
+      applyTaskResult('speedtests', resp.task);
+      renderSpeedtestsBody();
+      toast(resp.finished ? 'Speed test finished' : 'Test started — the result will appear shortly');
+    } else {
+      toast(resp.error || 'Could not run the speed test');
+    }
+  });
+}
+
+function indexersTestButton() {
+  return headerActionButton('Test', 'Testing…', async () => {
+    let resp;
+    try {
+      resp = await fetch('/api/indexers/testall', { method: 'POST' }).then((r) => r.json());
+    } catch {
+      resp = { ok: false, error: 'The NestX server is unreachable' };
+    }
+    if (resp.ok) {
+      applyTaskResult('indexers', resp.task);
+      renderIndexersBody();
+      toast(resp.failures ? `${resp.failures} indexer${resp.failures === 1 ? '' : 's'} failed the test` : 'All indexers passed');
+    } else {
+      toast(resp.error || 'Could not test the indexers');
+    }
+  });
+}
 
 function cardWidget(pos) {
   const card = CARDS[pos.id];
@@ -1516,6 +1607,7 @@ function cardWidget(pos) {
         el('span', { class: 'widget-title' }, card.title),
         el('span', { class: 'widget-count', 'data-widget-count': pos.id }),
         el('span', { class: 'widget-spacer' }),
+        card.headerAction ? card.headerAction() : null,
         refreshBtn,
         gearBtn,
       ),
@@ -2126,6 +2218,58 @@ function renderCalendarRow(item) {
   });
 }
 
+// ---------- indexers card ----------
+
+function indexerStatusChip(item) {
+  if (!item.enabled) return el('span', { class: 'chip' }, 'Disabled');
+  if (item.failing) return el('span', { class: 'chip bad' }, 'Failing');
+  return el('span', { class: 'chip good' }, 'OK');
+}
+
+function renderIndexerRow(item) {
+  return el('div', { class: 'c-row' },
+    el('span', { class: 'c-title', title: item.privacy || '' }, item.name),
+    el('span', { class: 'wh-flex' }),
+    item.protocol ? el('span', { class: 'chip' }, item.protocol) : null,
+    indexerStatusChip(item),
+  );
+}
+
+let indexersSig = null;
+
+function renderIndexersBody() {
+  const body = view.querySelector('[data-widget-body="indexers"]');
+  if (!body) { indexersSig = null; return; }
+  const count = view.querySelector('[data-widget-count="indexers"]');
+  const entry = lastData && lastData.indexers;
+
+  body.classList.toggle('fit', cardSetting('indexers', 'fitContent', false) === true);
+  queueMicrotask(() => fitCardToContent('indexers'));
+
+  const sig = JSON.stringify([entry && entry.ok, entry && entry.error,
+    entry && entry.ok ? entry.data.items.map((i) => `${i.id}:${i.enabled}:${i.failing}`) : null]);
+  if (sig === indexersSig) return;
+  indexersSig = sig;
+  body.textContent = '';
+
+  if (renderCardStates(body, entry, 'Connect Prowlarr to watch indexer health.')) return;
+
+  const { items } = entry.data;
+  if (count) {
+    count.textContent = '';
+    if (items.length) {
+      count.append(`${items.length} indexers`);
+      const failing = items.filter((i) => i.failing).length;
+      if (failing) count.append(el('span', { class: 'chip bad' }, `${failing} failing`));
+    }
+  }
+  if (!items.length) {
+    body.append(emptyNest('No indexers configured'));
+    return;
+  }
+  for (const item of items) body.append(renderIndexerRow(item));
+}
+
 let calendarSig = null;
 
 function renderCalendarBody() {
@@ -2137,7 +2281,8 @@ function renderCalendarBody() {
   body.classList.toggle('fit', cardSetting('calendar', 'fitContent', false) === true);
   queueMicrotask(() => fitCardToContent('calendar'));
 
-  const sig = JSON.stringify([entry && entry.ok, entry && entry.error,
+  const lookAhead = cardSetting('calendar', 'lookAhead', 14);
+  const sig = JSON.stringify([lookAhead, entry && entry.ok, entry && entry.error,
     entry && entry.ok ? entry.data.items.map((i) => i.id) : null]);
   if (sig === calendarSig) return;
   calendarSig = sig;
@@ -2146,9 +2291,9 @@ function renderCalendarBody() {
   if (renderCardStates(body, entry, 'Connect Radarr or Sonarr to see upcoming releases.')) return;
 
   const { items } = entry.data;
-  if (count) count.textContent = items.length ? `next 14 days` : '';
+  if (count) count.textContent = items.length ? `next ${lookAhead} days` : '';
   if (!items.length) {
-    body.append(emptyNest('Nothing scheduled in the next 14 days'));
+    body.append(emptyNest(`Nothing scheduled in the next ${lookAhead} days`));
     return;
   }
   for (const item of items) body.append(renderCalendarRow(item));
@@ -2173,6 +2318,7 @@ function renderAllCardBodies() {
   renderDownloadsBody();
   renderSpeedtestsBody();
   renderCalendarBody();
+  renderIndexersBody();
 }
 
 function queueLayoutSave() {
@@ -2201,6 +2347,7 @@ function renderDashboard() {
   downloadsSig = null;
   speedtestsSig = null;
   calendarSig = null;
+  indexersSig = null;
   const prefs = currentGridPrefs();
   const layout = (savedConfig.layout.length ? savedConfig.layout : DEFAULT_LAYOUT)
     .filter((item) => CARDS[item.id]);

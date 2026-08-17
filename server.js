@@ -128,8 +128,11 @@ const CARD_SETTINGS = {
   jellyRequests: { fitContent: [true, false] },
   downloads: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
-  calendar: { fitContent: [true, false] },
+  calendar: { fitContent: [true, false], lookAhead: [3, 7, 14, 30] },
+  indexers: { fitContent: [true, false] },
 };
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function saveConfig(cfg) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -636,8 +639,9 @@ const TASKS = {
       return !!((r && r.url && r.apiKey) || (s && s.url && s.apiKey));
     },
     async run(cfg) {
+      const days = (cfg.cards.calendar && Number(cfg.cards.calendar.lookAhead)) || 14;
       const start = new Date();
-      const end = new Date(Date.now() + 14 * 86400000);
+      const end = new Date(Date.now() + days * 86400000);
       const range = `start=${start.toISOString()}&end=${end.toISOString()}`;
       const items = [];
       const errors = [];
@@ -684,6 +688,38 @@ const TASKS = {
       if (!items.length && errors.length) fail(errors.join(' · '));
       items.sort((a, b) => a.when - b.when);
       return { items: items.slice(0, 25) };
+    },
+  },
+
+  indexers: {
+    label: 'Indexers',
+    defaultInterval: 900,
+    ready(cfg) {
+      const i = cfg.integrations.prowlarr;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const integration = cfg.integrations.prowlarr;
+      const url = normalizeUrl(integration.url);
+      const headers = { 'X-Api-Key': integration.apiKey };
+      const [list, status] = await Promise.all([
+        request(`${url}/api/v1/indexer`, { headers }),
+        request(`${url}/api/v1/indexerstatus`, { headers }),
+      ]);
+      if (list.res.status === 401 || list.res.status === 403) fail('The Prowlarr API key was rejected');
+      if (!list.res.ok || !Array.isArray(list.json)) fail(`Prowlarr answered HTTP ${list.res.status}`);
+      const failing = new Set(
+        (Array.isArray(status.json) ? status.json : []).map((s) => s.indexerId)
+      );
+      const items = list.json.map((i) => ({
+        id: i.id,
+        name: i.name,
+        protocol: i.protocol || null,
+        privacy: i.privacy || null,
+        enabled: !!i.enable,
+        failing: failing.has(i.id),
+      })).sort((a, b) => a.name.localeCompare(b.name));
+      return { items };
     },
   },
 
@@ -873,6 +909,58 @@ app.get('/api/data', (req, res) => {
 app.post('/api/tasks/:id/run', async (req, res) => {
   if (!TASKS[req.params.id]) return res.status(404).json({ error: 'Unknown task' });
   res.json(await runTask(req.params.id));
+});
+
+// Trigger a speed test in Speedtest Tracker, wait for the result, refresh the cache.
+app.post('/api/speedtest/run', async (req, res) => {
+  const cfg = loadConfig();
+  const s = cfg.integrations.speedtest;
+  if (!s || !s.url || !s.apiKey) return res.status(400).json({ ok: false, error: 'Speedtest Tracker is not configured' });
+  const url = normalizeUrl(s.url);
+  const headers = { Authorization: `Bearer ${s.apiKey}` };
+  try {
+    const before = await request(`${url}/api/v1/results/latest`, { headers });
+    const beforeId = before.json && (before.json.data || before.json) && (before.json.data || before.json).id;
+
+    const run = await request(`${url}/api/v1/speedtests/run`, { headers, method: 'POST', timeoutMs: 20000 });
+    if (run.res.status === 401) return res.json({ ok: false, error: 'The API token was rejected' });
+    if (run.res.status === 403) return res.json({ ok: false, error: 'The API token needs the speedtests:run ability' });
+    if (!run.res.ok && run.res.status !== 201) return res.json({ ok: false, error: `Speedtest Tracker answered HTTP ${run.res.status}` });
+
+    // the test runs as a queued job; poll for a fresh result (tests take ~30-60s)
+    let finished = false;
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      await sleep(5000);
+      const { json } = await request(`${url}/api/v1/results/latest`, { headers });
+      const latest = json && (json.data || json);
+      if (latest && latest.id && latest.id !== beforeId) { finished = true; break; }
+    }
+    const task = await runTask('speedtests');
+    res.json({ ok: true, finished, task });
+  } catch (e) {
+    res.json({ ok: false, error: friendlyError(e) });
+  }
+});
+
+// Ask Prowlarr to test every indexer, then refresh the indexers cache.
+app.post('/api/indexers/testall', async (req, res) => {
+  const cfg = loadConfig();
+  const p = cfg.integrations.prowlarr;
+  if (!p || !p.url || !p.apiKey) return res.status(400).json({ ok: false, error: 'Prowlarr is not configured' });
+  try {
+    const { res: upstream, json } = await request(
+      `${normalizeUrl(p.url)}/api/v1/indexer/testall`,
+      { headers: { 'X-Api-Key': p.apiKey }, method: 'POST', timeoutMs: 90000 }
+    );
+    if (upstream.status === 401 || upstream.status === 403) return res.json({ ok: false, error: 'The Prowlarr API key was rejected' });
+    if (upstream.status >= 500) return res.json({ ok: false, error: `Prowlarr answered HTTP ${upstream.status}` });
+    const failures = Array.isArray(json) ? json.filter((r) => r.isValid === false).length : null;
+    const task = await runTask('indexers');
+    res.json({ ok: true, failures, task });
+  } catch (e) {
+    res.json({ ok: false, error: friendlyError(e) });
+  }
 });
 
 // Approve or decline a Seerr request, then refresh the requests cache.

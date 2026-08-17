@@ -24,6 +24,10 @@ Current cards:
 - **Calendar** (Radarr + Sonarr) — the next 14 days: a square date badge (month, day,
   weekday), title with a movie/series icon, release info (in cinemas / digital / physical
   or SxxExx), and the exact time.
+- **Indexers** (Prowlarr) — one line per indexer with protocol and OK/Failing/Disabled
+  status; a Test button runs Prowlarr's test-all and pulls the results straight in.
+  The Speed tests card has a matching Run test button that triggers a real speed test in
+  Speedtest Tracker and shows the result as soon as it finishes.
 - **Jelly requests** (Seerr) — recent Jellyseerr/Overseerr requests with poster, title,
   a color-coded Approved/Pending/Rejected badge, requester, and request time. Pending
   requests can be approved or rejected right from the card.
