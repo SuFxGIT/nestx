@@ -48,8 +48,8 @@ function sanitizeGridPrefs(g) {
   };
 }
 
-// Grid rows shrank from 76px to 19px for finer resizing; rescale stored layouts once.
-const LAYOUT_SCALE = 4;
+// Grid rows are now 1px (76 → 19 → 1) so card heights are continuous; rescale stored layouts once.
+const LAYOUT_SCALE = 76;
 
 function migrateLayoutScale(cfg) {
   const current = Number(cfg.layoutScale) || 1;
@@ -313,6 +313,7 @@ function mapSession(s) {
     viewOffsetMs: Number(s.view_offset) || 0,
     durationMs: Number(s.duration) || 0,
     player: [s.product, s.player].filter(Boolean).join(' · '),
+    platform: s.platform || null,
     transcodeDecision: s.transcode_decision, // direct play | copy | transcode
     videoDecision: s.video_decision,
     audioDecision: s.audio_decision,
@@ -322,6 +323,8 @@ function mapSession(s) {
     streamResolution: s.stream_video_full_resolution || null,
     audioCodec: s.audio_codec || null,
     streamAudioCodec: s.stream_audio_codec || null,
+    audioLanguage: s.audio_language || null,
+    audioLanguageCode: s.audio_language_code || null,
     subtitleLanguage: s.subtitle_language || null,
     subtitleCode: s.subtitle_language_code || null,
     location: s.location || null, // lan | wan
@@ -392,9 +395,13 @@ const TASKS = {
       if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
       const d = r.data || {};
       const sessions = (d.sessions || []).map(mapSession);
+      const total = Number(d.total_bandwidth) || 0;
+      const wan = Number(d.wan_bandwidth) || 0;
       return {
         streamCount: Number(d.stream_count) || sessions.length,
-        totalBandwidthKbps: Number(d.total_bandwidth) || 0,
+        totalBandwidthKbps: total,
+        wanBandwidthKbps: wan,
+        lanBandwidthKbps: Number(d.lan_bandwidth) || Math.max(0, total - wan),
         sessions,
       };
     },

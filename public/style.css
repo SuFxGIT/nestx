@@ -380,6 +380,7 @@ a { color: inherit; text-decoration: none; }
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   font-family: inherit;
+  white-space: nowrap;
 }
 
 .tab.active {
@@ -699,29 +700,20 @@ a { color: inherit; text-decoration: none; }
 .widget-title { font-weight: 600; font-size: 14px; white-space: nowrap; }
 
 .widget-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--accent);
   white-space: nowrap;
 }
 
-.widget-meta {
-  margin-left: auto;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.widget-spacer { flex: 1; }
 
 .widget-act { position: static; transform: none; flex: none; display: none; }
 
 .view.editing .widget-act { display: grid; }
-
-.view.editing .grid-stack-item-content.widget {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line-soft));
-}
 
 .widget-body {
   flex: 1;
@@ -862,6 +854,21 @@ a { color: inherit; text-decoration: none; }
   color: var(--muted);
   white-space: nowrap;
 }
+
+.chip.icon { display: inline-flex; align-items: center; gap: 4px; }
+
+.chip-ic { display: inline-flex; }
+
+.chip-ic svg { width: 11px; height: 11px; display: block; }
+
+.platform-ic {
+  display: inline-flex;
+  margin-left: 7px;
+  vertical-align: -2px;
+  color: var(--muted);
+}
+
+.platform-ic svg { width: 14px; height: 14px; display: block; }
 
 .chip.good {
   color: var(--ok);
@@ -1018,6 +1025,7 @@ a { color: inherit; text-decoration: none; }
   background: none;
   color: var(--muted);
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -1265,15 +1273,16 @@ a { color: inherit; text-decoration: none; }
 
 /* recently added: list view */
 
+/* fixed columns: type chip | title | added — titles always start at the same x */
 .ra-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   font-size: 13px;
-  min-width: 0;
 }
 
-.ra-row .chip { flex: none; }
+.ra-row .chip { text-align: center; }
 
 .ra-main {
   flex: 1;
@@ -1295,16 +1304,13 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* recently added: poster strip (drag sideways, it glides).
-   Posters size themselves from the card height, so any resize fits exactly. */
+   Posters are a fixed size; only the fit-to-content toggle makes the card hug them. */
 
 .widget-body.ra-mode { padding: 10px 12px; }
 
-/* in fit-to-content mode posters take a fixed natural height and the card hugs it */
-.widget-body.ra-mode.fit .ra-strip { flex: none; height: 228px; }
-
 .ra-strip {
-  flex: 1;
-  min-height: 0;
+  flex: none;
+  height: 228px;
   display: flex;
   gap: 10px;
   overflow-x: auto;
@@ -1348,15 +1354,14 @@ a { color: inherit; text-decoration: none; }
 
 .ra-poster .ra-when {
   position: absolute;
-  right: 5px;
-  bottom: 5px;
+  right: 0;
+  bottom: 0;
   font-family: var(--mono);
   font-size: 10px;
   font-weight: 600;
+  line-height: 1.5;
   color: #fff;
   background: rgba(0, 0, 0, 0.62);
-  padding: 2px 6px;
-  border-radius: 4px;
   pointer-events: none;
 }
 
@@ -1374,32 +1379,6 @@ a { color: inherit; text-decoration: none; }
 
 .grid-stack.grid-stack-static .ui-resizable-handle { display: none !important; }
 
-/* edit toolbar (visible only in edit mode) */
-
-.edit-toolbar {
-  display: none;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line-soft));
-  padding: 8px 14px;
-  margin-bottom: 12px;
-}
-
-.view.editing .edit-toolbar { display: flex; }
-
-.et-label {
-  font-size: 11px;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
-
-.et-label + .seg { margin-right: 14px; }
-
-.edit-toolbar .seg-btn { padding: 5px 12px; font-size: 12.5px; }
-
 /* corner resize handles */
 
 .grid-stack-item > .ui-resizable-sw,
@@ -1409,6 +1388,12 @@ a { color: inherit; text-decoration: none; }
 .grid-stack-item:hover > .ui-resizable-sw,
 .grid-stack-item:hover > .ui-resizable-ne,
 .grid-stack-item:hover > .ui-resizable-nw { opacity: 0.8; }
+
+/* fit-to-content: with 1px grid rows the cell matches content exactly,
+   so the card stays a full surface and gaps remain uniform */
+.grid-stack-item.fit-content .widget-empty { padding: 10px 0; }
+
+.grid-stack-item.fit-content .mini-nest svg { width: 72px; }
 
 /* smooth fit-to-content growth (and any programmatic move) */
 .grid-stack.grid-stack-animate > .grid-stack-item:not(.grid-stack-placeholder):not(.ui-draggable-dragging):not(.ui-resizable-resizing) {

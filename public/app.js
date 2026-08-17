@@ -59,14 +59,15 @@ const INTERVAL_PRESETS = [
   { value: 86400, label: 'Every 24 hours' },
 ];
 
-// 19px rows (LAYOUT_SCALE 4 on the server) — fine-grained vertical resizing
-const GRID_CELL = 19;
+// 1px rows (LAYOUT_SCALE 76 on the server) — heights are continuous, so
+// fit-to-content cards match their cell exactly and card gaps stay uniform
+const GRID_CELL = 1;
 const GRID_MARGIN = 6;
-const GRID_MIN_ROWS = 8;
+const GRID_MIN_ROWS = 95;
 
 const DEFAULT_LAYOUT = [
-  { id: 'activeStreams', x: 0, y: 0, w: 6, h: 16 },
-  { id: 'recentlyAdded', x: 6, y: 0, w: 6, h: 16 },
+  { id: 'activeStreams', x: 0, y: 0, w: 6, h: 304 },
+  { id: 'recentlyAdded', x: 6, y: 0, w: 6, h: 304 },
 ];
 
 const ICONS = {
@@ -79,7 +80,36 @@ const ICONS = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.52.86l10.5-6.5a1 1 0 0 0 0-1.72L9.52 4.64A1 1 0 0 0 8 5.5z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.4" height="14" rx="1.2"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.2"/></svg>',
   buffering: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>',
+  audio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>',
+  cc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M11 10.2a2.6 2.6 0 1 0 0 3.6M17.5 10.2a2.6 2.6 0 1 0 0 3.6"/></svg>',
+  video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg>',
+  pWindows: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h8.5v8.5H3zM12.5 3H21v8.5h-8.5zM3 12.5h8.5V21H3zM12.5 12.5H21V21h-8.5z"/></svg>',
+  pApple: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.8 13.2c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.8-1.6 0-3.1 1-4 2.4-1.7 3-.4 7.3 1.2 9.7.8 1.2 1.8 2.5 3.1 2.4 1.2-.1 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.6-1-2.7-3.8z"/><path d="M13.7 5.8c.7-.8 1.1-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>',
+  pAndroid: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.5 10h11v6a2.5 2.5 0 0 1-2.5 2.5H9A2.5 2.5 0 0 1 6.5 16z"/><path d="M7 9a5 5 0 0 1 10 0z"/><path d="m7.5 4 1.2 2M16.5 4l-1.2 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>',
+  pWeb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.4 3.8 5.6 3.8 9s-1.3 6.6-3.8 9c-2.5-2.4-3.8-5.6-3.8-9S9.5 5.4 12 3z"/></svg>',
+  pTv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="m8 2 4 4 4-4"/></svg>',
+  pGamepad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="7" width="20" height="11" rx="5.5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11.5" r="1" fill="currentColor" stroke="none"/><circle cx="18.3" cy="13.8" r="1" fill="currentColor" stroke="none"/></svg>',
+  pMonitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
 };
+
+function platformIcon(s) {
+  const p = `${s.platform || ''} ${s.player || ''}`.toLowerCase();
+  if (p.includes('windows')) return ICONS.pWindows;
+  if (/(macos|mac os|osx|ios|iphone|ipad|tvos|apple)/.test(p)) return ICONS.pApple;
+  if (/(xbox|playstation|nintendo)/.test(p)) return ICONS.pGamepad;
+  if (/(roku|tizen|webos|samsung|lg tv|android tv|shield|chromecast|kodi|smart tv)/.test(p)) return ICONS.pTv;
+  if (p.includes('android')) return ICONS.pAndroid;
+  if (/(chrome|firefox|safari|edge|opera|web)/.test(p)) return ICONS.pWeb;
+  return ICONS.pMonitor;
+}
+
+function formatResolution(res) {
+  const r = String(res).toLowerCase();
+  if (/^\d+$/.test(r)) return `${r}p`;
+  if (r === '4k') return '4K';
+  if (r === 'sd' || r === 'hd') return r.toUpperCase();
+  return res;
+}
 
 const THEMES = [
   { id: 'canopy', name: 'Night Canopy', desc: 'Deep pine and egg amber — the default.', sw: { bg: '#0e1411', surface: '#151d19', text: '#e9ede7', muted: '#90a295', accent: '#e8a33d', ok: '#3ddc64', err: '#ff5c47' } },
@@ -317,7 +347,9 @@ function currentGridPrefs() {
 
 async function saveGridPrefs(patch) {
   const gridPrefs = { ...currentGridPrefs(), ...patch };
-  if (await saveAppearance({ grid: gridPrefs })) render();
+  if (!(await saveAppearance({ grid: gridPrefs }))) return false;
+  render();
+  return true;
 }
 
 function currentWidgets() {
@@ -468,9 +500,13 @@ function cardSetting(cardId, key, fallback) {
 // When a card's "fit to content" is on, measure the body's natural height and
 // resize the grid item to match — gridstack animates the change.
 function fitCardToContent(cardId) {
-  if (!grid || cardSetting(cardId, 'fitContent', false) !== true) return;
+  if (!grid) return;
   const itemEl = view.querySelector(`.grid-stack-item[gs-id="${cardId}"]`);
   if (!itemEl) return;
+  const fitOn = cardSetting(cardId, 'fitContent', false) === true;
+  // in fit mode the card surface hugs its content; sub-row slack falls outside the card
+  itemEl.classList.toggle('fit-content', fitOn);
+  if (!fitOn) return;
   if (itemEl.classList.contains('ui-draggable-dragging') || itemEl.classList.contains('ui-resizable-resizing')) return;
   const head = itemEl.querySelector('.widget-head');
   const body = itemEl.querySelector('.widget-body');
@@ -829,10 +865,14 @@ function renderTasksTab(container) {
       d.tasks[t.id].interval = Number(select.value);
       updateSaveBar();
     });
+    const entry = lastData && lastData[t.id];
     return el('div', { class: 'task-row' },
       el('div', { class: 'task-info' },
         el('div', { class: 'card-title' }, t.label),
         el('div', { class: 'card-sub' }, t.desc),
+        entry && entry.fetchedAt
+          ? el('div', { class: 'card-sub' }, `Last fetched ${formatAgo(entry.fetchedAt)}`)
+          : null,
       ),
       el('span', { class: 'port-chip' }, t.sourceName),
       select,
@@ -1063,6 +1103,8 @@ function renderWidgetsTab(container) {
 }
 
 function renderGeneralTab(container) {
+  const prefs = currentGridPrefs();
+  const gridPref = async (patch) => { if (await saveGridPrefs(patch)) toast('Saved'); };
   container.append(
     el('div', { class: 'task-list' },
       el('div', { class: 'widget-row' },
@@ -1076,6 +1118,30 @@ function renderGeneralTab(container) {
               toast(on ? 'Scroll bars shown' : 'Scroll bars hidden');
             }
           }),
+        ),
+      ),
+      el('div', { class: 'widget-row' },
+        el('div', { class: 'widget-row-head' },
+          el('div', { class: 'task-info' },
+            el('div', { class: 'card-title' }, 'Grid compaction'),
+            el('div', { class: 'card-sub' }, 'Vertical packs cards upward while you arrange them; None leaves them exactly where you drop them'),
+          ),
+          segmented(prefs.compaction, [
+            { value: 'none', label: 'None' },
+            { value: 'vertical', label: 'Vertical' },
+          ], (v) => gridPref({ compaction: v })),
+        ),
+      ),
+      el('div', { class: 'widget-row' },
+        el('div', { class: 'widget-row-head' },
+          el('div', { class: 'task-info' },
+            el('div', { class: 'card-title' }, 'Card resizing'),
+            el('div', { class: 'card-sub' }, 'Resize cards in edit mode from one corner or all four'),
+          ),
+          segmented(prefs.resize, [
+            { value: 'one', label: 'One corner' },
+            { value: 'all', label: 'All corners' },
+          ], (v) => gridPref({ resize: v })),
         ),
       ),
     ),
@@ -1153,32 +1219,32 @@ function renderSettings() {
 
 // ---------- dashboard ----------
 
+// Kept lean on purpose: play decision, quality, audio language, subtitles. Nothing else.
 function streamBadges(s) {
   const badges = [];
-  const add = (cls, text, title) => badges.push(el('span', { class: 'chip ' + cls, ...(title ? { title } : {}) }, text));
+  const add = (cls, text, title, icon) => badges.push(
+    el('span', { class: 'chip' + (cls ? ' ' + cls : '') + (icon ? ' icon' : ''), ...(title ? { title } : {}) },
+      icon ? el('span', { class: 'chip-ic', html: icon }) : null,
+      text,
+    ),
+  );
 
   if (s.transcodeDecision === 'transcode') add('bad', 'Transcode');
   else if (s.transcodeDecision === 'copy') add('warn', 'Direct Stream');
   else if (s.transcodeDecision) add('good', 'Direct Play');
 
-  if (s.container) {
-    const converting = s.streamContainer && s.streamContainer !== s.container;
-    add('', converting ? `${s.container} → ${s.streamContainer}` : s.container);
+  const res = s.streamResolution || s.resolution;
+  if (res) add('', formatResolution(res), 'Video quality', ICONS.video);
+
+  const audioLang = s.audioLanguageCode || s.audioLanguage;
+  if (audioLang) {
+    add('', audioLang.slice(0, 3).toUpperCase(), `Audio · ${s.audioLanguage || audioLang}`, ICONS.audio);
   }
-  const res = s.streamResolution && s.streamResolution !== s.resolution
-    ? `${s.resolution} → ${s.streamResolution}`
-    : s.resolution;
-  if (res) add('', res);
-  if (s.audioCodec) {
-    const converting = s.streamAudioCodec && s.streamAudioCodec !== s.audioCodec;
-    add('', (converting ? `${s.audioCodec} → ${s.streamAudioCodec}` : s.audioCodec).toUpperCase());
-  }
+
   if (s.subtitleLanguage || s.subtitleCode) {
     const code = (s.subtitleCode || s.subtitleLanguage.slice(0, 3)).toUpperCase();
-    add('', code, `Subtitles · ${s.subtitleLanguage || code}`);
+    add('', code, `Subtitles · ${s.subtitleLanguage || code}`, ICONS.cc);
   }
-  if (s.location) add(s.location === 'wan' ? 'warn' : '', s.location.toUpperCase());
-  if (s.bandwidthKbps) add('', `${(s.bandwidthKbps / 1000).toFixed(1)} Mbps`);
   return badges;
 }
 
@@ -1197,7 +1263,10 @@ function renderStream(s) {
         el('div', { class: 'chips' }, ...streamBadges(s)),
       ),
       el('div', { class: 'stream-line2' },
-        el('span', { class: 'stream-sub' }, `${s.user} · ${s.player || 'Unknown player'}`),
+        el('span', { class: 'stream-sub', title: s.player || '' },
+          s.user,
+          el('span', { class: 'platform-ic', html: platformIcon(s) }),
+        ),
         el('div', { class: 'progressbar', role: 'progressbar', 'aria-valuenow': s.progress, 'aria-valuemin': '0', 'aria-valuemax': '100' },
           el('div', { class: 'fill', style: `width:${Math.min(100, Math.max(0, s.progress))}%; background:${progressColor(s.progress)}; box-shadow:${progressGlow(s.progress)}` }),
           el('span', { class: 'pct' }, `${Math.round(Math.min(100, Math.max(0, s.progress)))}%`),
@@ -1233,18 +1302,12 @@ function renderActiveStreamsBody() {
   const compact = cardSetting('activeStreams', 'viewMode', 'normal') === 'compact';
   body.classList.toggle('compact', compact);
   queueMicrotask(() => fitCardToContent('activeStreams'));
-  const meta = view.querySelector('[data-widget-meta="activeStreams"]');
   const entry = lastData && lastData.activeStreams;
   body.textContent = '';
 
   if (!entry) {
     body.append(el('div', { class: 'widget-empty err' }, 'The NestX server is unreachable'));
     return;
-  }
-  if (meta) {
-    meta.textContent = entry.fetchedAt
-      ? `${formatAgo(entry.fetchedAt)} · ${intervalLabel(entry.interval)}`
-      : intervalLabel(entry.interval);
   }
   if (!entry.ok && entry.error === 'notConfigured') {
     body.append(el('div', { class: 'widget-empty' },
@@ -1261,12 +1324,17 @@ function renderActiveStreamsBody() {
     body.append(el('div', { class: 'widget-empty err' }, entry.error));
     return;
   }
-  const { sessions, streamCount, totalBandwidthKbps } = entry.data;
+  const { sessions, streamCount, wanBandwidthKbps, lanBandwidthKbps } = entry.data;
   const count = view.querySelector('[data-widget-count="activeStreams"]');
   if (count) {
-    count.textContent = streamCount
-      ? `${streamCount} stream${streamCount === 1 ? '' : 's'} · ${(totalBandwidthKbps / 1000).toFixed(1)} Mbps`
-      : '';
+    count.textContent = '';
+    if (streamCount) {
+      count.append(
+        el('span', { class: 'count-num' }, `${streamCount} stream${streamCount === 1 ? '' : 's'}`),
+        el('span', { class: 'chip warn' }, `WAN ${((wanBandwidthKbps || 0) / 1000).toFixed(1)} Mbps`),
+        el('span', { class: 'chip good' }, `LAN ${((lanBandwidthKbps || 0) / 1000).toFixed(1)} Mbps`),
+      );
+    }
   }
   if (!sessions.length) {
     body.append(el('div', { class: 'widget-empty' },
@@ -1319,13 +1387,13 @@ function cardWidget(pos) {
     class: 'grid-stack-item',
     'gs-id': pos.id,
     'gs-x': pos.x, 'gs-y': pos.y, 'gs-w': pos.w, 'gs-h': pos.h,
-    'gs-min-w': '3', 'gs-min-h': '8',
+    'gs-min-w': '3', 'gs-min-h': '95',
   },
     el('div', { class: 'grid-stack-item-content widget' },
       el('div', { class: 'widget-head' },
         el('span', { class: 'widget-title' }, card.title),
         el('span', { class: 'widget-count', 'data-widget-count': pos.id }),
-        el('span', { class: 'widget-meta', 'data-widget-meta': pos.id }),
+        el('span', { class: 'widget-spacer' }),
         refreshBtn,
         gearBtn,
       ),
@@ -1437,16 +1505,9 @@ let recentSig = null;
 function renderRecentlyAddedBody() {
   const body = view.querySelector('[data-widget-body="recentlyAdded"]');
   if (!body) { recentSig = null; return; }
-  const meta = view.querySelector('[data-widget-meta="recentlyAdded"]');
   const count = view.querySelector('[data-widget-count="recentlyAdded"]');
   const entry = lastData && lastData.recentlyAdded;
   const viewMode = cardSetting('recentlyAdded', 'viewMode', 'posters');
-
-  if (entry && meta) {
-    meta.textContent = entry.fetchedAt
-      ? `${formatAgo(entry.fetchedAt)} · ${intervalLabel(entry.interval)}`
-      : intervalLabel(entry.interval);
-  }
 
   body.classList.toggle('fit', cardSetting('recentlyAdded', 'fitContent', false) === true);
   queueMicrotask(() => fitCardToContent('recentlyAdded'));
@@ -1544,19 +1605,6 @@ function renderDashboard() {
     if (!layout.some((n) => n.id === def.id)) layout.push({ ...def, x: 0, y: bottom });
   }
 
-  view.append(el('div', { class: 'edit-toolbar' },
-    el('span', { class: 'et-label' }, 'Compaction'),
-    segmented(prefs.compaction, [
-      { value: 'none', label: 'None' },
-      { value: 'vertical', label: 'Vertical' },
-    ], (v) => saveGridPrefs({ compaction: v })),
-    el('span', { class: 'et-label' }, 'Resize'),
-    segmented(prefs.resize, [
-      { value: 'one', label: 'One corner' },
-      { value: 'all', label: 'All corners' },
-    ], (v) => saveGridPrefs({ resize: v })),
-  ));
-
   const wrap = el('div', { class: 'grid-stack' });
   for (const item of layout) wrap.append(cardWidget(item));
   view.append(wrap);
@@ -1573,6 +1621,20 @@ function renderDashboard() {
   // NOTE: never call grid.compact() here — it re-packs cards sideways into any open
   // slot on every load. float:false alone gives true vertical-only compaction.
   grid.on('change', queueLayoutSave);
+  // a fit-enabled card snaps back to its content right when a manual resize/drag ends,
+  // instead of waiting for the next data poll
+  const refit = (event, elItem) => {
+    const node = elItem && elItem.gridstackNode;
+    const id = (node && node.id) || (elItem && elItem.getAttribute('gs-id'));
+    if (id) setTimeout(() => fitCardToContent(id), 60);
+  };
+  grid.on('resizestop', refit);
+  grid.on('dragstop', refit);
+  // paint instantly from the data already in memory, then refresh in the background
+  if (lastData) {
+    renderActiveStreamsBody();
+    renderRecentlyAddedBody();
+  }
   refreshData();
 }
 
@@ -1632,4 +1694,11 @@ window.addEventListener('hashchange', render);
   refreshData();
   pollTimer = setInterval(refreshData, 10000);
   setInterval(updateClockWidget, 5000);
+  let refitTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(refitTimer);
+    refitTimer = setTimeout(() => {
+      for (const id of Object.keys(CARDS)) fitCardToContent(id);
+    }, 150);
+  });
 })();
