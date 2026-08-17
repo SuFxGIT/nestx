@@ -2029,10 +2029,19 @@ function speedSummary(item) {
   return `↓ ${formatMbps(item.downloadMbps)} · ↑ ${formatMbps(item.uploadMbps)} Mbps`;
 }
 
+function speedTitle(item) {
+  return item.failed ? 'Test failed' : speedSummary(item);
+}
+
+function pingChip(item) {
+  if (item.failed) return el('span', { class: 'chip bad' }, 'Failed');
+  return el('span', { class: 'chip' }, `${item.ping} ms`);
+}
+
 function renderSpeedtestRow(item) {
   return listRow({
-    title: speedSummary(item),
-    titleRight: el('span', { class: 'chip ' + (item.healthy ? '' : 'bad') }, `${item.ping} ms`),
+    title: speedTitle(item),
+    titleRight: pingChip(item),
     subLeft: item.server || 'Speed test',
     subRight: agoChip(item.when),
   });
@@ -2040,9 +2049,9 @@ function renderSpeedtestRow(item) {
 
 function renderSpeedtestRowCompact(item) {
   return el('div', { class: 'c-row' },
-    el('span', { class: 'c-title', title: item.server || '' }, speedSummary(item)),
+    el('span', { class: 'c-title', title: item.server || '' }, speedTitle(item)),
     el('span', { class: 'wh-flex' }),
-    el('span', { class: 'chip ' + (item.healthy ? '' : 'bad') }, `${item.ping} ms`),
+    pingChip(item),
     agoChip(item.when),
   );
 }
@@ -2068,7 +2077,18 @@ function renderSpeedtestsBody() {
   if (renderCardStates(body, entry, 'Connect Speedtest Tracker (with an API token) to see results.')) return;
 
   const { items } = entry.data;
-  if (count) count.textContent = items.length ? speedSummary(items[0]) : '';
+  if (count) {
+    count.textContent = '';
+    const latest = items.find((i) => !i.failed);
+    if (latest) {
+      count.append(
+        el('span', { class: 'chip good' }, `↓ ${formatMbps(latest.downloadMbps)} Mbps`),
+        el('span', { class: 'chip warn' }, `↑ ${formatMbps(latest.uploadMbps)} Mbps`),
+      );
+    } else if (items.length) {
+      count.append(el('span', { class: 'chip bad' }, 'Last test failed'));
+    }
+  }
   if (!items.length) {
     body.append(emptyNest('No speed tests yet'));
     return;

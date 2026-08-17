@@ -602,15 +602,27 @@ const TASKS = {
       if (res.status === 401 || res.status === 403) fail('The API token was rejected');
       if (!res.ok) fail(`Speedtest Tracker answered HTTP ${res.status}`);
       const rows = (json && json.data) || [];
-      const items = rows.map((r) => ({
-        id: r.id,
-        downloadMbps: r.download_bits ? r.download_bits / 1e6 : Number(r.download) || 0,
-        uploadMbps: r.upload_bits ? r.upload_bits / 1e6 : Number(r.upload) || 0,
-        ping: Math.round(Number(r.ping) || 0),
-        healthy: r.healthy !== false,
-        server: (r.data && r.data.server && (r.data.server.name || r.data.server.host)) || r.server_name || null,
-        when: Date.parse(r.created_at) || 0,
-      })).sort((a, b) => b.when - a.when).slice(0, 20);
+      const items = rows.map((r) => {
+        // r.data is the raw Ookla payload (sometimes a JSON string); its
+        // bandwidth fields are bytes/sec — the most reliable numbers available
+        let raw = r.data;
+        if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { raw = null; } }
+        const bitsDown = (raw && raw.download && raw.download.bandwidth != null ? raw.download.bandwidth * 8 : null)
+          ?? r.download_bits ?? r.download ?? 0;
+        const bitsUp = (raw && raw.upload && raw.upload.bandwidth != null ? raw.upload.bandwidth * 8 : null)
+          ?? r.upload_bits ?? r.upload ?? 0;
+        const status = r.status ? String(r.status).toLowerCase() : '';
+        const failed = status.includes('fail') || status.includes('error') || r.healthy === false;
+        return {
+          id: r.id,
+          downloadMbps: Number(bitsDown) / 1e6 || 0,
+          uploadMbps: Number(bitsUp) / 1e6 || 0,
+          ping: Math.round(Number(r.ping ?? (raw && raw.ping && raw.ping.latency)) || 0),
+          failed,
+          server: (raw && raw.server && (raw.server.name || raw.server.host)) || r.server_name || null,
+          when: Date.parse(r.created_at) || 0,
+        };
+      }).sort((a, b) => b.when - a.when).slice(0, 20);
       return { items };
     },
   },
