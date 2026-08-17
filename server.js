@@ -42,9 +42,11 @@ function sanitizeGeneral(g) {
 
 function sanitizeGridPrefs(g) {
   if (!g || typeof g !== 'object') g = {};
+  const snap = Math.round(Number(g.snap));
   return {
     compaction: ['none', 'vertical'].includes(g.compaction) ? g.compaction : 'none',
     resize: ['one', 'all'].includes(g.resize) ? g.resize : 'one',
+    snap: Number.isFinite(snap) ? Math.min(80, Math.max(1, snap)) : 20,
   };
 }
 
@@ -124,6 +126,9 @@ const CARD_SETTINGS = {
   recentlyAdded: { viewMode: ['posters', 'list'], fitContent: [true, false] },
   watchHistory: { viewMode: ['list', 'posters'], fitContent: [true, false] },
   jellyRequests: { fitContent: [true, false] },
+  downloads: { viewMode: ['list', 'compact'], fitContent: [true, false] },
+  speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
+  calendar: { fitContent: [true, false] },
 };
 
 function saveConfig(cfg) {
@@ -544,6 +549,129 @@ const TASKS = {
         };
       }));
       return { items };
+    },
+  },
+
+  downloads: {
+    label: 'Downloads',
+    defaultInterval: 30,
+    ready(cfg) {
+      const i = cfg.integrations.sabnzbd;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const integration = cfg.integrations.sabnzbd;
+      const url = normalizeUrl(integration.url);
+      const { res, json } = await request(
+        `${url}/api?mode=queue&output=json&apikey=${encodeURIComponent(integration.apiKey)}`
+      );
+      if (!res.ok) fail(`SABnzbd answered HTTP ${res.status}`);
+      if (json && json.error) fail(json.error);
+      const q = json && json.queue;
+      if (!q) fail('SABnzbd did not answer as expected');
+      return {
+        items: (q.slots || []).map((s) => ({
+          id: s.nzo_id,
+          name: s.filename || 'Unknown',
+          status: s.status || 'Queued',
+          percent: Math.min(100, Number(s.percentage) || 0),
+          sizeMb: Number(s.mb) || 0,
+          leftMb: Number(s.mbleft) || 0,
+          timeleft: s.timeleft || null,
+          category: s.cat && s.cat !== '*' ? s.cat : null,
+        })),
+        speedKbps: Number(q.kbpersec) || 0,
+        paused: !!q.paused,
+      };
+    },
+  },
+
+  speedtests: {
+    label: 'Speed tests',
+    defaultInterval: 1800,
+    ready(cfg) {
+      const i = cfg.integrations.speedtest;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const integration = cfg.integrations.speedtest;
+      const url = normalizeUrl(integration.url);
+      const { res, json } = await request(`${url}/api/v1/results?per_page=20`, {
+        headers: { Authorization: `Bearer ${integration.apiKey}` },
+      });
+      if (res.status === 401 || res.status === 403) fail('The API token was rejected');
+      if (!res.ok) fail(`Speedtest Tracker answered HTTP ${res.status}`);
+      const rows = (json && json.data) || [];
+      const items = rows.map((r) => ({
+        id: r.id,
+        downloadMbps: r.download_bits ? r.download_bits / 1e6 : Number(r.download) || 0,
+        uploadMbps: r.upload_bits ? r.upload_bits / 1e6 : Number(r.upload) || 0,
+        ping: Math.round(Number(r.ping) || 0),
+        healthy: r.healthy !== false,
+        server: (r.data && r.data.server && (r.data.server.name || r.data.server.host)) || r.server_name || null,
+        when: Date.parse(r.created_at) || 0,
+      })).sort((a, b) => b.when - a.when).slice(0, 20);
+      return { items };
+    },
+  },
+
+  calendar: {
+    label: 'Calendar',
+    defaultInterval: 3600,
+    ready(cfg) {
+      const r = cfg.integrations.radarr;
+      const s = cfg.integrations.sonarr;
+      return !!((r && r.url && r.apiKey) || (s && s.url && s.apiKey));
+    },
+    async run(cfg) {
+      const start = new Date();
+      const end = new Date(Date.now() + 14 * 86400000);
+      const range = `start=${start.toISOString()}&end=${end.toISOString()}`;
+      const items = [];
+      const errors = [];
+
+      const radarr = cfg.integrations.radarr;
+      if (radarr && radarr.url && radarr.apiKey) {
+        try {
+          const { res, json } = await request(
+            `${normalizeUrl(radarr.url)}/api/v3/calendar?${range}&unmonitored=false`,
+            { headers: { 'X-Api-Key': radarr.apiKey } }
+          );
+          if (!res.ok || !Array.isArray(json)) throw Object.assign(new Error(`Radarr answered HTTP ${res.status}`), { friendly: true });
+          for (const m of json) {
+            for (const [field, label] of [['inCinemas', 'In cinemas'], ['digitalRelease', 'Digital release'], ['physicalRelease', 'Physical release']]) {
+              const ts = Date.parse(m[field]);
+              if (ts && ts >= start.getTime() - 86400000 && ts <= end.getTime()) {
+                items.push({ id: `m${m.id}-${field}`, mediaType: 'movie', title: m.title, info: label, when: ts });
+              }
+            }
+          }
+        } catch (e) { errors.push(friendlyError(e)); }
+      }
+
+      const sonarr = cfg.integrations.sonarr;
+      if (sonarr && sonarr.url && sonarr.apiKey) {
+        try {
+          const { res, json } = await request(
+            `${normalizeUrl(sonarr.url)}/api/v3/calendar?${range}&unmonitored=false&includeSeries=true`,
+            { headers: { 'X-Api-Key': sonarr.apiKey } }
+          );
+          if (!res.ok || !Array.isArray(json)) throw Object.assign(new Error(`Sonarr answered HTTP ${res.status}`), { friendly: true });
+          for (const e of json) {
+            items.push({
+              id: `s${e.id}`,
+              mediaType: 'series',
+              title: (e.series && e.series.title) || e.title,
+              info: `S${pad2(e.seasonNumber || 0)}E${pad2(e.episodeNumber || 0)} · ${e.title}`,
+              when: Date.parse(e.airDateUtc) || 0,
+            });
+          }
+        } catch (e) { errors.push(friendlyError(e)); }
+      }
+
+      if (!items.length && errors.length) fail(errors.join(' · '));
+      items.sort((a, b) => a.when - b.when);
+      return { items: items.slice(0, 25) };
     },
   },
 

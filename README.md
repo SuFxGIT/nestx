@@ -17,6 +17,13 @@ Current cards:
   its card settings: **Posters**, a strip you grab with the mouse and throw sideways with
   momentum, or **List**, one compact line per item with a type chip and "3h ago" timing.
   Artwork is proxied through NestX, so the browser never sees your Tautulli URL or key.
+- **Downloads** (SABnzbd) — the queue with per-item progress, size, status, and time left;
+  header shows queue depth and current speed. List (two lines) or compact (one line) view.
+- **Speed tests** (Speedtest Tracker) — recent results with ↓/↑ Mbps, ping, server, and
+  when they ran; latest result summarized in the header. List or compact view.
+- **Calendar** (Radarr + Sonarr) — the next 14 days: a square date badge (month, day,
+  weekday), title with a movie/series icon, release info (in cinemas / digital / physical
+  or SxxExx), and the exact time.
 - **Jelly requests** (Seerr) — recent Jellyseerr/Overseerr requests with poster, title,
   a color-coded Approved/Pending/Rejected badge, requester, and request time. Pending
   requests can be approved or rejected right from the card.

@@ -16,6 +16,9 @@ const TASK_DEFS = [
   { id: 'recentlyAdded', label: 'Recently added', sourceName: 'Tautulli', desc: 'Feeds the Recently added card', defaultInterval: 300 },
   { id: 'watchHistory', label: 'Watch history', sourceName: 'Tautulli', desc: 'Feeds the Watch history card', defaultInterval: 300 },
   { id: 'jellyRequests', label: 'Jelly requests', sourceName: 'Seerr', desc: 'Feeds the Jelly requests card', defaultInterval: 300 },
+  { id: 'downloads', label: 'Downloads', sourceName: 'SABnzbd', desc: 'Feeds the Downloads card', defaultInterval: 30 },
+  { id: 'speedtests', label: 'Speed tests', sourceName: 'Speedtest Tracker', desc: 'Feeds the Speed tests card', defaultInterval: 1800 },
+  { id: 'calendar', label: 'Calendar', sourceName: 'Radarr + Sonarr', desc: 'Feeds the Calendar card', defaultInterval: 3600 },
   { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900 },
 ];
 
@@ -72,6 +75,9 @@ const DEFAULT_LAYOUT = [
   { id: 'recentlyAdded', x: 6, y: 0, w: 6, h: 304 },
   { id: 'watchHistory', x: 0, y: 304, w: 6, h: 304 },
   { id: 'jellyRequests', x: 6, y: 304, w: 6, h: 304 },
+  { id: 'downloads', x: 0, y: 608, w: 6, h: 304 },
+  { id: 'speedtests', x: 6, y: 608, w: 6, h: 304 },
+  { id: 'calendar', x: 0, y: 912, w: 6, h: 304 },
 ];
 
 const ICONS = {
@@ -85,6 +91,7 @@ const ICONS = {
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.4" height="14" rx="1.2"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.2"/></svg>',
   buffering: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 8h5M2 16h5M17 8h5M17 16h5"/></svg>',
   audio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>',
   cc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M11 10.2a2.6 2.6 0 1 0 0 3.6M17.5 10.2a2.6 2.6 0 1 0 0 3.6"/></svg>',
   video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg>',
@@ -344,7 +351,7 @@ async function saveGeneral(patch) {
   }
 }
 
-const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one' };
+const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one', snap: 20 };
 
 function currentGridPrefs() {
   return { ...DEFAULT_GRID_PREFS, ...(savedConfig.appearance.grid || {}) };
@@ -530,6 +537,19 @@ function fitCardToContent(cardId) {
   if (node && node.h !== rows) grid.update(itemEl, { h: rows });
 }
 
+// Round a manually-sized card's height and vertical position to the snap step,
+// so edges line up with neighboring cards without pixel hunting.
+function snapCard(itemEl) {
+  if (!grid) return;
+  const step = currentGridPrefs().snap;
+  if (!step || step <= 1) return;
+  const node = itemEl.gridstackNode;
+  if (!node) return;
+  const h = Math.max(GRID_MIN_ROWS, Math.round(node.h / step) * step);
+  const y = Math.max(0, Math.round(node.y / step) * step);
+  if (h !== node.h || y !== node.y) grid.update(itemEl, { h, y });
+}
+
 async function saveCardSettings(cardId, patch) {
   const cards = {
     ...savedConfig.cards,
@@ -628,6 +648,38 @@ function openWatchHistorySettings() {
 function openJellyRequestsSettings() {
   openModal('Jelly requests',
     fitContentField('jellyRequests', renderJellyRequestsBody),
+  );
+}
+
+function listCompactSettings(cardId, title, rerender) {
+  const seg = segmented(
+    cardSetting(cardId, 'viewMode', 'list'),
+    [{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact list' }],
+    async (value) => {
+      if (await saveCardSettings(cardId, { viewMode: value })) rerender();
+    },
+  );
+  openModal(title,
+    el('div', { class: 'field' },
+      el('label', {}, 'View mode'),
+      seg,
+      el('p', { class: 'field-hint' }, 'List is two lines per item; Compact list fits each item on one.'),
+    ),
+    fitContentField(cardId, rerender),
+  );
+}
+
+function openDownloadsSettings() {
+  listCompactSettings('downloads', 'Downloads', renderDownloadsBody);
+}
+
+function openSpeedtestsSettings() {
+  listCompactSettings('speedtests', 'Speed tests', renderSpeedtestsBody);
+}
+
+function openCalendarSettings() {
+  openModal('Calendar',
+    fitContentField('calendar', renderCalendarBody),
   );
 }
 
@@ -1175,6 +1227,26 @@ function renderGeneralTab(container) {
           ], (v) => gridPref({ resize: v })),
         ),
       ),
+      (() => {
+        const valueLabel = el('span', { class: 'range-value' }, prefs.snap <= 1 ? 'precise' : `${prefs.snap} px`);
+        const slider = el('input', {
+          type: 'range', class: 'range', min: '1', max: '80', step: '1',
+          value: prefs.snap, 'aria-label': 'Resize snapping step',
+        });
+        slider.addEventListener('input', () => {
+          valueLabel.textContent = Number(slider.value) <= 1 ? 'precise' : `${slider.value} px`;
+        });
+        slider.addEventListener('change', () => gridPref({ snap: Number(slider.value) }));
+        return el('div', { class: 'widget-row' },
+          el('div', { class: 'widget-row-head' },
+            el('div', { class: 'task-info' },
+              el('div', { class: 'card-title' }, 'Resize snapping'),
+              el('div', { class: 'card-sub' }, 'When you release a resized or moved card, its edges round to this step — higher feels snappier and lines cards up faster'),
+            ),
+            el('div', { class: 'range-wrap' }, slider, valueLabel),
+          ),
+        );
+      })(),
     ),
   );
 }
@@ -1382,6 +1454,9 @@ const CARDS = {
   recentlyAdded: { title: 'Recently added', openSettings: openRecentlyAddedSettings },
   watchHistory: { title: 'Watch history', openSettings: openWatchHistorySettings },
   jellyRequests: { title: 'Jelly requests', openSettings: openJellyRequestsSettings },
+  downloads: { title: 'Downloads', openSettings: openDownloadsSettings },
+  speedtests: { title: 'Speed tests', openSettings: openSpeedtestsSettings },
+  calendar: { title: 'Calendar', openSettings: openCalendarSettings },
 };
 
 function cardWidget(pos) {
@@ -1601,10 +1676,10 @@ function renderRecentlyAddedBody() {
 // line 2 = left text, a flexible middle (or spacer), right-aligned trailing nodes.
 // Used by the watch-history and jelly-requests cards — keep new list cards on it.
 
-function listRow({ thumbUrl, fallbackChar, title, titleRight, subLeft, subCenter, subRight }) {
-  const art = thumbUrl
-    ? el('img', { class: 'wh-thumb', src: thumbUrl, alt: '', loading: 'lazy', draggable: 'false' })
-    : el('div', { class: 'wh-noart' }, fallbackChar || '?');
+function listRow({ thumbUrl, fallbackChar, lead, title, titleRight, subLeft, subCenter, subRight }) {
+  const art = lead
+    || (thumbUrl ? el('img', { class: 'wh-thumb', src: thumbUrl, alt: '', loading: 'lazy', draggable: 'false' })
+      : fallbackChar ? el('div', { class: 'wh-noart' }, fallbackChar) : null);
   const trailing = (Array.isArray(subRight) ? subRight : [subRight]).filter(Boolean);
   return el('div', { class: 'wh-row' },
     art,
@@ -1624,6 +1699,43 @@ function listRow({ thumbUrl, fallbackChar, title, titleRight, subLeft, subCenter
 
 function agoChip(ts) {
   return el('span', { class: 'chip' }, formatAgo(ts));
+}
+
+// Renders the shared unreachable / not-configured / fetching / error states.
+// Returns true when it handled the body; renderers continue only on false.
+function renderCardStates(body, entry, connectText) {
+  if (!entry) {
+    body.append(el('div', { class: 'widget-empty err' }, 'The NestX server is unreachable'));
+    return true;
+  }
+  if (!entry.ok && entry.error === 'notConfigured') {
+    body.append(el('div', { class: 'widget-empty' },
+      el('p', {}, connectText),
+      el('a', { class: 'btn', href: '#/settings' }, 'Open integrations'),
+    ));
+    return true;
+  }
+  if (!entry.ok && entry.error === 'pending') {
+    body.append(el('div', { class: 'widget-empty' }, 'Fetching…'));
+    return true;
+  }
+  if (!entry.ok) {
+    body.append(el('div', { class: 'widget-empty err' }, entry.error));
+    return true;
+  }
+  return false;
+}
+
+function emptyNest(text) {
+  return el('div', { class: 'widget-empty' }, el('div', { class: 'mini-nest', html: NEST_SVG }), text);
+}
+
+function formatSizeMb(mb) {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
+function formatMbps(mbps) {
+  return mbps >= 100 ? String(Math.round(mbps)) : mbps.toFixed(1);
 }
 
 function slimProgress(percent, titleText) {
@@ -1834,6 +1946,180 @@ function renderJellyRequestsBody() {
   for (const item of items) body.append(renderRequestRow(item));
 }
 
+// ---------- downloads card ----------
+
+const DOWNLOAD_STATUS_CLS = { Downloading: 'good', Paused: 'warn' };
+
+function renderDownloadRow(item) {
+  return listRow({
+    title: item.name,
+    titleRight: el('span', { class: 'chip ' + (DOWNLOAD_STATUS_CLS[item.status] || '') }, item.status),
+    subLeft: `${formatSizeMb(item.sizeMb - item.leftMb)} of ${formatSizeMb(item.sizeMb)}${item.category ? ` · ${item.category}` : ''}`,
+    subCenter: slimProgress(item.percent, `${Math.round(item.percent)}%`),
+    subRight: item.timeleft ? el('span', { class: 'chip' }, item.timeleft) : null,
+  });
+}
+
+function renderDownloadRowCompact(item) {
+  return el('div', { class: 'c-row' },
+    el('span', { class: 'c-title', title: item.name }, item.name),
+    el('div', { class: 'progressbar slim dl-bar', title: `${Math.round(item.percent)}%` },
+      el('div', { class: 'fill', style: `width:${item.percent}%; background:${progressColor(item.percent)}` }),
+    ),
+    el('span', { class: 'c-pct' }, `${Math.round(item.percent)}%`),
+    item.timeleft ? el('span', { class: 'chip' }, item.timeleft) : null,
+  );
+}
+
+let downloadsSig = null;
+
+function renderDownloadsBody() {
+  const body = view.querySelector('[data-widget-body="downloads"]');
+  if (!body) { downloadsSig = null; return; }
+  const count = view.querySelector('[data-widget-count="downloads"]');
+  const entry = lastData && lastData.downloads;
+  const viewMode = cardSetting('downloads', 'viewMode', 'list');
+
+  body.classList.toggle('fit', cardSetting('downloads', 'fitContent', false) === true);
+  queueMicrotask(() => fitCardToContent('downloads'));
+
+  const sig = JSON.stringify([viewMode, entry && entry.ok, entry && entry.error,
+    entry && entry.ok ? [entry.data.speedKbps, entry.data.items.map((i) => `${i.id}:${i.percent}:${i.status}`)] : null]);
+  if (sig === downloadsSig) return;
+  downloadsSig = sig;
+  body.textContent = '';
+
+  if (renderCardStates(body, entry, 'Connect SABnzbd to watch your downloads.')) return;
+
+  const { items, speedKbps, paused } = entry.data;
+  if (count) {
+    count.textContent = '';
+    if (items.length) {
+      count.append(`${items.length} in queue`);
+      if (paused) count.append(el('span', { class: 'chip warn' }, 'Paused'));
+      else if (speedKbps) count.append(el('span', { class: 'chip good' }, `${(speedKbps / 1024).toFixed(1)} MB/s`));
+    }
+  }
+  if (!items.length) {
+    body.append(emptyNest('The queue is empty'));
+    return;
+  }
+  for (const item of items) {
+    body.append(viewMode === 'compact' ? renderDownloadRowCompact(item) : renderDownloadRow(item));
+  }
+}
+
+// ---------- speed tests card ----------
+
+function speedSummary(item) {
+  return `↓ ${formatMbps(item.downloadMbps)} · ↑ ${formatMbps(item.uploadMbps)} Mbps`;
+}
+
+function renderSpeedtestRow(item) {
+  return listRow({
+    title: speedSummary(item),
+    titleRight: el('span', { class: 'chip ' + (item.healthy ? '' : 'bad') }, `${item.ping} ms`),
+    subLeft: item.server || 'Speed test',
+    subRight: agoChip(item.when),
+  });
+}
+
+function renderSpeedtestRowCompact(item) {
+  return el('div', { class: 'c-row' },
+    el('span', { class: 'c-title', title: item.server || '' }, speedSummary(item)),
+    el('span', { class: 'wh-flex' }),
+    el('span', { class: 'chip ' + (item.healthy ? '' : 'bad') }, `${item.ping} ms`),
+    agoChip(item.when),
+  );
+}
+
+let speedtestsSig = null;
+
+function renderSpeedtestsBody() {
+  const body = view.querySelector('[data-widget-body="speedtests"]');
+  if (!body) { speedtestsSig = null; return; }
+  const count = view.querySelector('[data-widget-count="speedtests"]');
+  const entry = lastData && lastData.speedtests;
+  const viewMode = cardSetting('speedtests', 'viewMode', 'list');
+
+  body.classList.toggle('fit', cardSetting('speedtests', 'fitContent', false) === true);
+  queueMicrotask(() => fitCardToContent('speedtests'));
+
+  const sig = JSON.stringify([viewMode, entry && entry.ok, entry && entry.error,
+    entry && entry.ok ? entry.data.items.map((i) => i.id) : null]);
+  if (sig === speedtestsSig) return;
+  speedtestsSig = sig;
+  body.textContent = '';
+
+  if (renderCardStates(body, entry, 'Connect Speedtest Tracker (with an API token) to see results.')) return;
+
+  const { items } = entry.data;
+  if (count) count.textContent = items.length ? speedSummary(items[0]) : '';
+  if (!items.length) {
+    body.append(emptyNest('No speed tests yet'));
+    return;
+  }
+  for (const item of items) {
+    body.append(viewMode === 'compact' ? renderSpeedtestRowCompact(item) : renderSpeedtestRow(item));
+  }
+}
+
+// ---------- calendar card ----------
+
+const CAL_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const CAL_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+function calendarDateBadge(when) {
+  const d = new Date(when);
+  return el('div', { class: 'cal-date', title: d.toLocaleDateString() },
+    el('span', { class: 'cal-month' }, CAL_MONTHS[d.getMonth()]),
+    el('span', { class: 'cal-day' }, String(d.getDate())),
+    el('span', { class: 'cal-dow' }, CAL_DAYS[d.getDay()]),
+  );
+}
+
+function renderCalendarRow(item) {
+  const icon = item.mediaType === 'movie' ? ICONS.film : ICONS.pTv;
+  const label = item.mediaType === 'movie' ? 'Movie' : 'Series';
+  return listRow({
+    lead: calendarDateBadge(item.when),
+    title: item.title,
+    titleRight: el('span', { class: 'chip icon', title: label },
+      el('span', { class: 'chip-ic', html: icon })),
+    subLeft: item.info,
+    subRight: el('span', { class: 'chip' },
+      new Date(item.when).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+  });
+}
+
+let calendarSig = null;
+
+function renderCalendarBody() {
+  const body = view.querySelector('[data-widget-body="calendar"]');
+  if (!body) { calendarSig = null; return; }
+  const count = view.querySelector('[data-widget-count="calendar"]');
+  const entry = lastData && lastData.calendar;
+
+  body.classList.toggle('fit', cardSetting('calendar', 'fitContent', false) === true);
+  queueMicrotask(() => fitCardToContent('calendar'));
+
+  const sig = JSON.stringify([entry && entry.ok, entry && entry.error,
+    entry && entry.ok ? entry.data.items.map((i) => i.id) : null]);
+  if (sig === calendarSig) return;
+  calendarSig = sig;
+  body.textContent = '';
+
+  if (renderCardStates(body, entry, 'Connect Radarr or Sonarr to see upcoming releases.')) return;
+
+  const { items } = entry.data;
+  if (count) count.textContent = items.length ? `next 14 days` : '';
+  if (!items.length) {
+    body.append(emptyNest('Nothing scheduled in the next 14 days'));
+    return;
+  }
+  for (const item of items) body.append(renderCalendarRow(item));
+}
+
 async function refreshData() {
   try {
     const res = await fetch('/api/data');
@@ -1841,11 +2127,18 @@ async function refreshData() {
   } catch {
     lastData = null;
   }
+  renderAllCardBodies();
+  updateWeatherWidget();
+}
+
+function renderAllCardBodies() {
   renderActiveStreamsBody();
   renderRecentlyAddedBody();
   renderWatchHistoryBody();
   renderJellyRequestsBody();
-  updateWeatherWidget();
+  renderDownloadsBody();
+  renderSpeedtestsBody();
+  renderCalendarBody();
 }
 
 function queueLayoutSave() {
@@ -1871,6 +2164,9 @@ function renderDashboard() {
   recentSig = null;
   historySig = null;
   requestsSig = null;
+  downloadsSig = null;
+  speedtestsSig = null;
+  calendarSig = null;
   const prefs = currentGridPrefs();
   const layout = (savedConfig.layout.length ? savedConfig.layout : DEFAULT_LAYOUT)
     .filter((item) => CARDS[item.id]);
@@ -1896,22 +2192,21 @@ function renderDashboard() {
   // NOTE: never call grid.compact() here — it re-packs cards sideways into any open
   // slot on every load. float:false alone gives true vertical-only compaction.
   grid.on('change', queueLayoutSave);
-  // a fit-enabled card snaps back to its content right when a manual resize/drag ends,
-  // instead of waiting for the next data poll
-  const refit = (event, elItem) => {
+  // on release: fit-enabled cards snap back to their content; manual cards snap
+  // to the alignment step from Settings > General
+  const settle = (event, elItem) => {
     const node = elItem && elItem.gridstackNode;
     const id = (node && node.id) || (elItem && elItem.getAttribute('gs-id'));
-    if (id) setTimeout(() => fitCardToContent(id), 60);
+    if (!id) return;
+    setTimeout(() => {
+      if (cardSetting(id, 'fitContent', false) === true) fitCardToContent(id);
+      else snapCard(elItem);
+    }, 60);
   };
-  grid.on('resizestop', refit);
-  grid.on('dragstop', refit);
+  grid.on('resizestop', settle);
+  grid.on('dragstop', settle);
   // paint instantly from the data already in memory, then refresh in the background
-  if (lastData) {
-    renderActiveStreamsBody();
-    renderRecentlyAddedBody();
-    renderWatchHistoryBody();
-    renderJellyRequestsBody();
-  }
+  if (lastData) renderAllCardBodies();
   refreshData();
 }
 
