@@ -711,7 +711,19 @@ a { color: inherit; text-decoration: none; }
 
 .widget-spacer { flex: 1; }
 
-.widget-act { position: static; transform: none; flex: none; display: none; }
+/* card action icons are an overlay: they take no layout space, so nothing shifts */
+.widget-head { position: relative; }
+
+.widget-act {
+  display: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 38px;
+  background: var(--surface);
+}
+
+.widget-act + .widget-act { right: 6px; }
 
 .view.editing .widget-act { display: grid; }
 
@@ -1300,6 +1312,79 @@ a { color: inherit; text-decoration: none; }
   font-family: var(--mono);
   font-size: 11.5px;
   color: var(--faint);
+  white-space: nowrap;
+}
+
+/* watch history: list view — tiny poster left, two lines of detail */
+
+.wh-row { display: flex; align-items: center; gap: 11px; min-width: 0; }
+
+.wh-thumb,
+.wh-noart {
+  width: 34px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  flex: none;
+  display: block;
+  background: var(--surface-2);
+  border: 1px solid var(--line-soft);
+}
+
+.wh-noart {
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--faint);
+}
+
+.wh-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wh-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wh-title {
+  font-weight: 600;
+  font-size: 13.5px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wh-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.wh-sub .progressbar { flex: 1; min-width: 60px; }
+
+/* history badges: compact and square; the time badge right-aligns under the decision chip */
+.wh-row .chip {
+  border-radius: 0;
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.wh-user {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

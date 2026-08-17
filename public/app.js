@@ -14,6 +14,7 @@ const SERVICES = [
 const TASK_DEFS = [
   { id: 'activeStreams', label: 'Active streams', sourceName: 'Tautulli', desc: 'Feeds the Active streams card', defaultInterval: 60 },
   { id: 'recentlyAdded', label: 'Recently added', sourceName: 'Tautulli', desc: 'Feeds the Recently added card', defaultInterval: 300 },
+  { id: 'watchHistory', label: 'Watch history', sourceName: 'Tautulli', desc: 'Feeds the Watch history card', defaultInterval: 300 },
   { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900 },
 ];
 
@@ -68,6 +69,7 @@ const GRID_MIN_ROWS = 95;
 const DEFAULT_LAYOUT = [
   { id: 'activeStreams', x: 0, y: 0, w: 6, h: 304 },
   { id: 'recentlyAdded', x: 6, y: 0, w: 6, h: 304 },
+  { id: 'watchHistory', x: 0, y: 304, w: 12, h: 304 },
 ];
 
 const ICONS = {
@@ -597,6 +599,26 @@ function openRecentlyAddedSettings() {
       el('p', { class: 'field-hint' }, 'Posters is a strip you can drag sideways with the mouse. List is one compact line per item.'),
     ),
     fitContentField('recentlyAdded', renderRecentlyAddedBody),
+  );
+}
+
+function openWatchHistorySettings() {
+  const seg = segmented(
+    cardSetting('watchHistory', 'viewMode', 'list'),
+    [{ value: 'list', label: 'List' }, { value: 'posters', label: 'Posters' }],
+    async (value) => {
+      if (await saveCardSettings('watchHistory', { viewMode: value })) {
+        renderWatchHistoryBody();
+      }
+    },
+  );
+  openModal('Watch history',
+    el('div', { class: 'field' },
+      el('label', {}, 'View mode'),
+      seg,
+      el('p', { class: 'field-hint' }, 'List shows poster, title, play decision, and progress. Posters is the same drag strip as Recently added.'),
+    ),
+    fitContentField('watchHistory', renderWatchHistoryBody),
   );
 }
 
@@ -1349,6 +1371,7 @@ function renderActiveStreamsBody() {
 const CARDS = {
   activeStreams: { title: 'Active streams', openSettings: openActiveStreamsSettings },
   recentlyAdded: { title: 'Recently added', openSettings: openRecentlyAddedSettings },
+  watchHistory: { title: 'Watch history', openSettings: openWatchHistorySettings },
 };
 
 function cardWidget(pos) {
@@ -1563,6 +1586,107 @@ function renderRecentlyAddedBody() {
   }
 }
 
+// ---------- watch history card ----------
+
+function decisionChip(decision) {
+  if (decision === 'transcode') return el('span', { class: 'chip bad' }, 'Transcode');
+  if (decision === 'copy') return el('span', { class: 'chip warn' }, 'Direct Stream');
+  if (decision) return el('span', { class: 'chip good' }, 'Direct Play');
+  return null;
+}
+
+function renderHistoryRow(item) {
+  const art = item.thumb
+    ? el('img', { class: 'wh-thumb', src: artUrl(item.thumb, 80, 120), alt: '', loading: 'lazy', draggable: 'false' })
+    : el('div', { class: 'wh-noart' }, item.title[0] || '?');
+  return el('div', { class: 'wh-row' },
+    art,
+    el('div', { class: 'wh-main' },
+      el('div', { class: 'wh-top' },
+        el('span', { class: 'wh-title', title: item.title }, item.title),
+        decisionChip(item.transcodeDecision),
+      ),
+      el('div', { class: 'wh-sub' },
+        el('span', { class: 'wh-user' }, item.user),
+        el('div', {
+          class: 'progressbar slim',
+          role: 'progressbar',
+          'aria-valuenow': item.percent,
+          'aria-valuemin': '0',
+          'aria-valuemax': '100',
+          title: `${Math.round(item.percent)}% watched`,
+        },
+          el('div', { class: 'fill', style: `width:${item.percent}%; background:${progressColor(item.percent)}` }),
+        ),
+        el('span', { class: 'chip' }, formatAgo(item.watchedAt)),
+      ),
+    ),
+  );
+}
+
+let historySig = null;
+
+function renderWatchHistoryBody() {
+  const body = view.querySelector('[data-widget-body="watchHistory"]');
+  if (!body) { historySig = null; return; }
+  const count = view.querySelector('[data-widget-count="watchHistory"]');
+  const entry = lastData && lastData.watchHistory;
+  const viewMode = cardSetting('watchHistory', 'viewMode', 'list');
+
+  body.classList.toggle('fit', cardSetting('watchHistory', 'fitContent', false) === true);
+  queueMicrotask(() => fitCardToContent('watchHistory'));
+
+  const sig = JSON.stringify([viewMode, entry && entry.ok, entry && entry.error,
+    entry && entry.ok ? entry.data.items.map((i) => i.id) : null]);
+  if (sig === historySig) return;
+  const oldStrip = body.querySelector('.ra-strip');
+  const keepScroll = oldStrip ? oldStrip.scrollLeft : 0;
+  historySig = sig;
+  body.textContent = '';
+
+  if (!entry) {
+    body.append(el('div', { class: 'widget-empty err' }, 'The NestX server is unreachable'));
+    return;
+  }
+  if (!entry.ok && entry.error === 'notConfigured') {
+    body.append(el('div', { class: 'widget-empty' },
+      el('p', {}, 'Connect Tautulli to see what was watched.'),
+      el('a', { class: 'btn', href: '#/settings' }, 'Open integrations'),
+    ));
+    return;
+  }
+  if (!entry.ok && entry.error === 'pending') {
+    body.append(el('div', { class: 'widget-empty' }, 'Fetching…'));
+    return;
+  }
+  if (!entry.ok) {
+    body.append(el('div', { class: 'widget-empty err' }, entry.error));
+    return;
+  }
+  const { items } = entry.data;
+  if (count) count.textContent = items.length ? `${items.length} plays` : '';
+  if (!items.length) {
+    body.append(el('div', { class: 'widget-empty' },
+      el('div', { class: 'mini-nest', html: NEST_SVG }),
+      'Nothing watched yet',
+    ));
+    return;
+  }
+  if (viewMode === 'posters') {
+    body.classList.add('ra-mode');
+    const strip = el('div', { class: 'ra-strip' },
+      ...items.map((i) => renderRecentPoster({
+        thumb: i.thumb, title: i.title, sub: i.user, addedAt: i.watchedAt, mediaType: i.mediaType,
+      })));
+    enableDragScroll(strip);
+    body.append(strip);
+    strip.scrollLeft = keepScroll;
+  } else {
+    body.classList.remove('ra-mode');
+    for (const item of items) body.append(renderHistoryRow(item));
+  }
+}
+
 async function refreshData() {
   try {
     const res = await fetch('/api/data');
@@ -1572,6 +1696,7 @@ async function refreshData() {
   }
   renderActiveStreamsBody();
   renderRecentlyAddedBody();
+  renderWatchHistoryBody();
   updateWeatherWidget();
 }
 
@@ -1596,6 +1721,7 @@ function queueLayoutSave() {
 
 function renderDashboard() {
   recentSig = null;
+  historySig = null;
   const prefs = currentGridPrefs();
   const layout = (savedConfig.layout.length ? savedConfig.layout : DEFAULT_LAYOUT)
     .filter((item) => CARDS[item.id]);
@@ -1634,6 +1760,7 @@ function renderDashboard() {
   if (lastData) {
     renderActiveStreamsBody();
     renderRecentlyAddedBody();
+    renderWatchHistoryBody();
   }
   refreshData();
 }

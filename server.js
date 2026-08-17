@@ -122,6 +122,7 @@ function sanitizeBackground(b) {
 const CARD_SETTINGS = {
   activeStreams: { viewMode: ['normal', 'compact'], fitContent: [true, false] },
   recentlyAdded: { viewMode: ['posters', 'list'], fitContent: [true, false] },
+  watchHistory: { viewMode: ['list', 'posters'], fitContent: [true, false] },
 };
 
 function saveConfig(cfg) {
@@ -357,6 +358,26 @@ function mapRecentItem(i) {
   };
 }
 
+function mapHistoryItem(h) {
+  let title = h.full_title || h.title;
+  if (h.media_type === 'episode') {
+    title = [h.grandparent_title, `S${pad2(h.parent_media_index || 0)}E${pad2(h.media_index || 0)}`, h.title]
+      .filter(Boolean).join(' · ');
+  } else if (h.media_type === 'movie' && h.year) {
+    title = `${h.title} (${h.year})`;
+  }
+  return {
+    id: h.row_id || h.id || `${h.rating_key}-${h.started}`,
+    user: h.friendly_name || h.user || 'Unknown',
+    title: title || 'Unknown',
+    mediaType: h.media_type,
+    watchedAt: (Number(h.stopped) || Number(h.date) || Number(h.started) || 0) * 1000,
+    percent: Math.min(100, Number(h.percent_complete) || 0),
+    transcodeDecision: h.transcode_decision || null,
+    thumb: h.thumb || null,
+  };
+}
+
 // Open-Meteo geocoding results, keyed by lowercased location string.
 const geoCache = {};
 
@@ -424,6 +445,27 @@ const TASKS = {
       const r = json && json.response;
       if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
       const items = ((r.data && r.data.recently_added) || []).map(mapRecentItem);
+      return { items };
+    },
+  },
+
+  watchHistory: {
+    label: 'Watch history',
+    defaultInterval: 300,
+    ready(cfg) {
+      const i = cfg.integrations.tautulli;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const integration = cfg.integrations.tautulli;
+      const url = normalizeUrl(integration.url);
+      const { res, json } = await request(
+        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_history&length=30`
+      );
+      if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
+      const r = json && json.response;
+      if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
+      const items = ((r.data && r.data.data) || []).map(mapHistoryItem);
       return { items };
     },
   },
