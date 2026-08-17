@@ -123,6 +123,7 @@ const CARD_SETTINGS = {
   activeStreams: { viewMode: ['normal', 'compact'], fitContent: [true, false] },
   recentlyAdded: { viewMode: ['posters', 'list'], fitContent: [true, false] },
   watchHistory: { viewMode: ['list', 'posters'], fitContent: [true, false] },
+  jellyRequests: { fitContent: [true, false] },
 };
 
 function saveConfig(cfg) {
@@ -153,8 +154,9 @@ function normalizeUrl(raw) {
   return url;
 }
 
-async function request(url, { headers = {}, timeoutMs = TEST_TIMEOUT_MS } = {}) {
+async function request(url, { headers = {}, timeoutMs = TEST_TIMEOUT_MS, method = 'GET' } = {}) {
   const res = await fetch(url, {
+    method,
     headers: { Accept: 'application/json', ...headers },
     signal: AbortSignal.timeout(timeoutMs),
     redirect: 'follow',
@@ -378,6 +380,29 @@ function mapHistoryItem(h) {
   };
 }
 
+// Seerr request lists carry only tmdb ids; titles/posters come from Seerr's own
+// media endpoints, cached here so each item is looked up once.
+const seerrMediaCache = {};
+
+async function seerrMediaDetails(baseUrl, apiKey, type, tmdbId) {
+  const key = `${type}:${tmdbId}`;
+  if (seerrMediaCache[key]) return seerrMediaCache[key];
+  const path = type === 'tv' ? 'tv' : 'movie';
+  const { res, json } = await request(`${baseUrl}/api/v1/${path}/${tmdbId}`, {
+    headers: { 'X-Api-Key': apiKey },
+  });
+  if (!res.ok || !json) return { title: 'Unknown title', posterPath: null, year: null };
+  const details = {
+    title: json.title || json.name || 'Unknown title',
+    posterPath: json.posterPath || null,
+    year: String(json.releaseDate || json.firstAirDate || '').slice(0, 4) || null,
+  };
+  seerrMediaCache[key] = details;
+  return details;
+}
+
+const REQUEST_STATUS = { 1: 'pending', 2: 'approved', 3: 'declined' };
+
 // Open-Meteo geocoding results, keyed by lowercased location string.
 const geoCache = {};
 
@@ -466,6 +491,45 @@ const TASKS = {
       const r = json && json.response;
       if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
       const items = ((r.data && r.data.data) || []).map(mapHistoryItem);
+      return { items };
+    },
+  },
+
+  jellyRequests: {
+    label: 'Jelly requests',
+    defaultInterval: 300,
+    ready(cfg) {
+      const i = cfg.integrations.seerr;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const integration = cfg.integrations.seerr;
+      const url = normalizeUrl(integration.url);
+      const { res, json } = await request(
+        `${url}/api/v1/request?take=20&sort=added&sortDirection=desc`,
+        { headers: { 'X-Api-Key': integration.apiKey } }
+      );
+      if (res.status === 401 || res.status === 403) fail('The Seerr API key was rejected');
+      if (!res.ok) fail(`Seerr answered HTTP ${res.status}`);
+      const results = (json && json.results) || [];
+      const items = await Promise.all(results.map(async (r) => {
+        const type = (r.media && r.media.mediaType) === 'tv' || r.type === 'tv' ? 'tv' : 'movie';
+        const tmdbId = r.media && r.media.tmdbId;
+        const details = tmdbId
+          ? await seerrMediaDetails(url, integration.apiKey, type, tmdbId).catch(() => ({ title: 'Unknown title', posterPath: null, year: null }))
+          : { title: 'Unknown title', posterPath: null, year: null };
+        const by = r.requestedBy || {};
+        return {
+          id: r.id,
+          status: REQUEST_STATUS[r.status] || 'pending',
+          type,
+          title: details.title,
+          year: details.year,
+          posterPath: details.posterPath,
+          user: by.displayName || by.username || by.plexUsername || 'Unknown',
+          requestedAt: Date.parse(r.createdAt) || 0,
+        };
+      }));
       return { items };
     },
   },
@@ -656,6 +720,28 @@ app.get('/api/data', (req, res) => {
 app.post('/api/tasks/:id/run', async (req, res) => {
   if (!TASKS[req.params.id]) return res.status(404).json({ error: 'Unknown task' });
   res.json(await runTask(req.params.id));
+});
+
+// Approve or decline a Seerr request, then refresh the requests cache.
+app.post('/api/requests/:id/:action', async (req, res) => {
+  const { id, action } = req.params;
+  if (!['approve', 'decline'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action' });
+  if (!/^\d+$/.test(id)) return res.status(400).json({ ok: false, error: 'Bad request id' });
+  const cfg = loadConfig();
+  const s = cfg.integrations.seerr;
+  if (!s || !s.url || !s.apiKey) return res.status(400).json({ ok: false, error: 'Seerr is not configured' });
+  try {
+    const { res: upstream } = await request(
+      `${normalizeUrl(s.url)}/api/v1/request/${id}/${action}`,
+      { headers: { 'X-Api-Key': s.apiKey }, method: 'POST' }
+    );
+    if (upstream.status === 401 || upstream.status === 403) return res.json({ ok: false, error: 'The Seerr API key was rejected' });
+    if (!upstream.ok) return res.json({ ok: false, error: `Seerr answered HTTP ${upstream.status}` });
+    const task = await runTask('jellyRequests');
+    res.json({ ok: true, task });
+  } catch (e) {
+    res.json({ ok: false, error: friendlyError(e) });
+  }
 });
 
 // Poster proxy: streams artwork via Tautulli's pms_image_proxy so the browser

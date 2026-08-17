@@ -17,6 +17,9 @@ Current cards:
   its card settings: **Posters**, a strip you grab with the mouse and throw sideways with
   momentum, or **List**, one compact line per item with a type chip and "3h ago" timing.
   Artwork is proxied through NestX, so the browser never sees your Tautulli URL or key.
+- **Jelly requests** (Seerr) — recent Jellyseerr/Overseerr requests with poster, title,
+  a color-coded Approved/Pending/Rejected badge, requester, and request time. Pending
+  requests can be approved or rejected right from the card.
 - **Watch history** (Tautulli) — recent plays. List view: tiny poster, title with a
   Direct Play/Transcode chip, then user, watched-percent, and when it was watched.
   Posters view: the same drag strip as Recently added with the watched time overlaid.

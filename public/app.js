@@ -15,6 +15,7 @@ const TASK_DEFS = [
   { id: 'activeStreams', label: 'Active streams', sourceName: 'Tautulli', desc: 'Feeds the Active streams card', defaultInterval: 60 },
   { id: 'recentlyAdded', label: 'Recently added', sourceName: 'Tautulli', desc: 'Feeds the Recently added card', defaultInterval: 300 },
   { id: 'watchHistory', label: 'Watch history', sourceName: 'Tautulli', desc: 'Feeds the Watch history card', defaultInterval: 300 },
+  { id: 'jellyRequests', label: 'Jelly requests', sourceName: 'Seerr', desc: 'Feeds the Jelly requests card', defaultInterval: 300 },
   { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900 },
 ];
 
@@ -69,7 +70,8 @@ const GRID_MIN_ROWS = 95;
 const DEFAULT_LAYOUT = [
   { id: 'activeStreams', x: 0, y: 0, w: 6, h: 304 },
   { id: 'recentlyAdded', x: 6, y: 0, w: 6, h: 304 },
-  { id: 'watchHistory', x: 0, y: 304, w: 12, h: 304 },
+  { id: 'watchHistory', x: 0, y: 304, w: 6, h: 304 },
+  { id: 'jellyRequests', x: 6, y: 304, w: 6, h: 304 },
 ];
 
 const ICONS = {
@@ -82,6 +84,7 @@ const ICONS = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.52.86l10.5-6.5a1 1 0 0 0 0-1.72L9.52 4.64A1 1 0 0 0 8 5.5z"/></svg>',
   pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.4" height="14" rx="1.2"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.2"/></svg>',
   buffering: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
   audio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>',
   cc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M11 10.2a2.6 2.6 0 1 0 0 3.6M17.5 10.2a2.6 2.6 0 1 0 0 3.6"/></svg>',
   video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg>',
@@ -619,6 +622,12 @@ function openWatchHistorySettings() {
       el('p', { class: 'field-hint' }, 'List shows poster, title, play decision, and progress. Posters is the same drag strip as Recently added.'),
     ),
     fitContentField('watchHistory', renderWatchHistoryBody),
+  );
+}
+
+function openJellyRequestsSettings() {
+  openModal('Jelly requests',
+    fitContentField('jellyRequests', renderJellyRequestsBody),
   );
 }
 
@@ -1372,6 +1381,7 @@ const CARDS = {
   activeStreams: { title: 'Active streams', openSettings: openActiveStreamsSettings },
   recentlyAdded: { title: 'Recently added', openSettings: openRecentlyAddedSettings },
   watchHistory: { title: 'Watch history', openSettings: openWatchHistorySettings },
+  jellyRequests: { title: 'Jelly requests', openSettings: openJellyRequestsSettings },
 };
 
 function cardWidget(pos) {
@@ -1586,6 +1596,49 @@ function renderRecentlyAddedBody() {
   }
 }
 
+// ---------- shared media list row ----------
+// Poster on the left spanning both lines; line 1 = title + right-aligned badge;
+// line 2 = left text, a flexible middle (or spacer), right-aligned trailing nodes.
+// Used by the watch-history and jelly-requests cards — keep new list cards on it.
+
+function listRow({ thumbUrl, fallbackChar, title, titleRight, subLeft, subCenter, subRight }) {
+  const art = thumbUrl
+    ? el('img', { class: 'wh-thumb', src: thumbUrl, alt: '', loading: 'lazy', draggable: 'false' })
+    : el('div', { class: 'wh-noart' }, fallbackChar || '?');
+  const trailing = (Array.isArray(subRight) ? subRight : [subRight]).filter(Boolean);
+  return el('div', { class: 'wh-row' },
+    art,
+    el('div', { class: 'wh-main' },
+      el('div', { class: 'wh-top' },
+        el('span', { class: 'wh-title', title }, title),
+        titleRight,
+      ),
+      el('div', { class: 'wh-sub' },
+        el('span', { class: 'wh-user' }, subLeft),
+        subCenter || el('span', { class: 'wh-flex' }),
+        ...trailing,
+      ),
+    ),
+  );
+}
+
+function agoChip(ts) {
+  return el('span', { class: 'chip' }, formatAgo(ts));
+}
+
+function slimProgress(percent, titleText) {
+  return el('div', {
+    class: 'progressbar slim',
+    role: 'progressbar',
+    'aria-valuenow': percent,
+    'aria-valuemin': '0',
+    'aria-valuemax': '100',
+    title: titleText,
+  },
+    el('div', { class: 'fill', style: `width:${percent}%; background:${progressColor(percent)}` }),
+  );
+}
+
 // ---------- watch history card ----------
 
 function decisionChip(decision) {
@@ -1596,32 +1649,15 @@ function decisionChip(decision) {
 }
 
 function renderHistoryRow(item) {
-  const art = item.thumb
-    ? el('img', { class: 'wh-thumb', src: artUrl(item.thumb, 80, 120), alt: '', loading: 'lazy', draggable: 'false' })
-    : el('div', { class: 'wh-noart' }, item.title[0] || '?');
-  return el('div', { class: 'wh-row' },
-    art,
-    el('div', { class: 'wh-main' },
-      el('div', { class: 'wh-top' },
-        el('span', { class: 'wh-title', title: item.title }, item.title),
-        decisionChip(item.transcodeDecision),
-      ),
-      el('div', { class: 'wh-sub' },
-        el('span', { class: 'wh-user' }, item.user),
-        el('div', {
-          class: 'progressbar slim',
-          role: 'progressbar',
-          'aria-valuenow': item.percent,
-          'aria-valuemin': '0',
-          'aria-valuemax': '100',
-          title: `${Math.round(item.percent)}% watched`,
-        },
-          el('div', { class: 'fill', style: `width:${item.percent}%; background:${progressColor(item.percent)}` }),
-        ),
-        el('span', { class: 'chip' }, formatAgo(item.watchedAt)),
-      ),
-    ),
-  );
+  return listRow({
+    thumbUrl: item.thumb ? artUrl(item.thumb, 80, 120) : null,
+    fallbackChar: item.title[0],
+    title: item.title,
+    titleRight: decisionChip(item.transcodeDecision),
+    subLeft: item.user,
+    subCenter: slimProgress(item.percent, `${Math.round(item.percent)}% watched`),
+    subRight: agoChip(item.watchedAt),
+  });
 }
 
 let historySig = null;
@@ -1687,6 +1723,114 @@ function renderWatchHistoryBody() {
   }
 }
 
+// ---------- jelly requests card ----------
+
+const REQUEST_BADGES = {
+  approved: ['good', 'Approved'],
+  declined: ['bad', 'Rejected'],
+  pending: ['warn', 'Pending'],
+};
+
+async function actOnRequest(item, action, buttons) {
+  buttons.forEach((b) => { b.disabled = true; });
+  let resp;
+  try {
+    resp = await fetch(`/api/requests/${item.id}/${action}`, { method: 'POST' }).then((r) => r.json());
+  } catch {
+    resp = { ok: false, error: 'The NestX server is unreachable' };
+  }
+  if (resp.ok) {
+    if (lastData && lastData.jellyRequests) {
+      resp.task.interval = lastData.jellyRequests.interval;
+      lastData.jellyRequests = resp.task;
+    }
+    renderJellyRequestsBody();
+    toast(action === 'approve' ? 'Request approved' : 'Request rejected');
+  } else {
+    buttons.forEach((b) => { b.disabled = false; });
+    toast(resp.error || 'Could not update the request');
+  }
+}
+
+function requestActions(item) {
+  const approve = el('button', { type: 'button', class: 'req-btn approve', title: 'Approve', 'aria-label': `Approve ${item.title}`, html: ICONS.check });
+  const decline = el('button', { type: 'button', class: 'req-btn decline', title: 'Reject', 'aria-label': `Reject ${item.title}`, html: ICONS.close });
+  const buttons = [approve, decline];
+  approve.addEventListener('click', () => actOnRequest(item, 'approve', buttons));
+  decline.addEventListener('click', () => actOnRequest(item, 'decline', buttons));
+  return el('div', { class: 'req-actions' }, approve, decline);
+}
+
+function renderRequestRow(item) {
+  const [badgeCls, badgeText] = REQUEST_BADGES[item.status] || REQUEST_BADGES.pending;
+  return listRow({
+    thumbUrl: item.posterPath ? `https://image.tmdb.org/t/p/w185${item.posterPath}` : null,
+    fallbackChar: item.title[0],
+    title: item.year ? `${item.title} (${item.year})` : item.title,
+    titleRight: el('span', { class: 'chip ' + badgeCls }, badgeText),
+    subLeft: item.user,
+    subRight: [
+      item.status === 'pending' ? requestActions(item) : null,
+      agoChip(item.requestedAt),
+    ],
+  });
+}
+
+let requestsSig = null;
+
+function renderJellyRequestsBody() {
+  const body = view.querySelector('[data-widget-body="jellyRequests"]');
+  if (!body) { requestsSig = null; return; }
+  const count = view.querySelector('[data-widget-count="jellyRequests"]');
+  const entry = lastData && lastData.jellyRequests;
+
+  body.classList.toggle('fit', cardSetting('jellyRequests', 'fitContent', false) === true);
+  queueMicrotask(() => fitCardToContent('jellyRequests'));
+
+  const sig = JSON.stringify([entry && entry.ok, entry && entry.error,
+    entry && entry.ok ? entry.data.items.map((i) => `${i.id}:${i.status}`) : null]);
+  if (sig === requestsSig) return;
+  requestsSig = sig;
+  body.textContent = '';
+
+  if (!entry) {
+    body.append(el('div', { class: 'widget-empty err' }, 'The NestX server is unreachable'));
+    return;
+  }
+  if (!entry.ok && entry.error === 'notConfigured') {
+    body.append(el('div', { class: 'widget-empty' },
+      el('p', {}, 'Connect Seerr to manage requests from here.'),
+      el('a', { class: 'btn', href: '#/settings' }, 'Open integrations'),
+    ));
+    return;
+  }
+  if (!entry.ok && entry.error === 'pending') {
+    body.append(el('div', { class: 'widget-empty' }, 'Fetching…'));
+    return;
+  }
+  if (!entry.ok) {
+    body.append(el('div', { class: 'widget-empty err' }, entry.error));
+    return;
+  }
+  const { items } = entry.data;
+  if (count) {
+    count.textContent = '';
+    if (items.length) {
+      count.append(`${items.length} requests`);
+      const pending = items.filter((i) => i.status === 'pending').length;
+      if (pending) count.append(el('span', { class: 'chip warn' }, `${pending} pending`));
+    }
+  }
+  if (!items.length) {
+    body.append(el('div', { class: 'widget-empty' },
+      el('div', { class: 'mini-nest', html: NEST_SVG }),
+      'No requests yet',
+    ));
+    return;
+  }
+  for (const item of items) body.append(renderRequestRow(item));
+}
+
 async function refreshData() {
   try {
     const res = await fetch('/api/data');
@@ -1697,6 +1841,7 @@ async function refreshData() {
   renderActiveStreamsBody();
   renderRecentlyAddedBody();
   renderWatchHistoryBody();
+  renderJellyRequestsBody();
   updateWeatherWidget();
 }
 
@@ -1722,6 +1867,7 @@ function queueLayoutSave() {
 function renderDashboard() {
   recentSig = null;
   historySig = null;
+  requestsSig = null;
   const prefs = currentGridPrefs();
   const layout = (savedConfig.layout.length ? savedConfig.layout : DEFAULT_LAYOUT)
     .filter((item) => CARDS[item.id]);
@@ -1761,6 +1907,7 @@ function renderDashboard() {
     renderActiveStreamsBody();
     renderRecentlyAddedBody();
     renderWatchHistoryBody();
+    renderJellyRequestsBody();
   }
   refreshData();
 }
