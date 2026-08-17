@@ -31,6 +31,11 @@ Current cards:
 - **Calendar** (Radarr + Sonarr) — the next 14 days: a square date badge (month, day,
   weekday), title with a movie/series icon, release info (in cinemas / digital / physical
   or SxxExx), and the exact time.
+- **Poster showcase** (Radarr + Sonarr + Tautulli) — a rotating full-card poster of
+  upcoming releases; while something is playing it can pin the active streams instead,
+  cycling between them with the watch progress overlaid. Rotation speed (5–60s) and
+  transition (fade / slide / zoom) are per-card settings. Starts hidden — add it from
+  Settings → Cards.
 - **Indexers** (Prowlarr) — one line per indexer with protocol and OK/Failing/Disabled
   status; a Test button runs Prowlarr's test-all and pulls the results straight in.
   The Speed tests card has a matching Run test button that triggers a real speed test in

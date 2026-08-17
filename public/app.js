@@ -590,7 +590,7 @@ function segmented(current, options, onPick) {
 
 function cardSetting(cardId, key, fallback) {
   const entry = savedConfig.cards[cardId];
-  return (entry && entry[key]) || fallback;
+  return entry && entry[key] !== undefined ? entry[key] : fallback;
 }
 
 // When a card's "fit to content" is on, measure the body's natural height and
@@ -788,6 +788,52 @@ function openCalendarSettings() {
 function openIndexersSettings() {
   openModal('Indexers',
     fitContentField('indexers', renderIndexersBody),
+  );
+}
+
+function openShowcaseSettings() {
+  const rotateSeg = segmented(
+    cardSetting('showcase', 'rotate', 10),
+    [
+      { value: 5, label: '5s' },
+      { value: 10, label: '10s' },
+      { value: 20, label: '20s' },
+      { value: 30, label: '30s' },
+      { value: 60, label: '60s' },
+    ],
+    async (value) => {
+      if (await saveCardSettings('showcase', { rotate: value })) renderShowcaseBody();
+    },
+  );
+  const transitionSeg = segmented(
+    cardSetting('showcase', 'transition', 'fade'),
+    [
+      { value: 'fade', label: 'Fade' },
+      { value: 'slide', label: 'Slide' },
+      { value: 'zoom', label: 'Zoom' },
+    ],
+    async (value) => {
+      if (await saveCardSettings('showcase', { transition: value })) renderShowcaseBody();
+    },
+  );
+  openModal('Poster showcase',
+    el('div', { class: 'field' },
+      el('label', {}, 'Animate every'),
+      rotateSeg,
+    ),
+    el('div', { class: 'field' },
+      el('label', {}, 'Transition'),
+      transitionSeg,
+    ),
+    el('div', { class: 'field' },
+      el('div', { class: 'field-switch' },
+        el('label', {}, 'Pin active streams'),
+        switchEl(cardSetting('showcase', 'pinStreams', true) === true, 'Pin active streams', async (on) => {
+          if (await saveCardSettings('showcase', { pinStreams: on })) renderShowcaseBody();
+        }),
+      ),
+      el('p', { class: 'field-hint' }, 'While something is playing, the showcase features it — with several streams it rotates between them. Otherwise it shows upcoming releases.'),
+    ),
   );
 }
 
@@ -1860,6 +1906,7 @@ const CARDS = {
   speedtests: { title: 'Speed tests', openSettings: openSpeedtestsSettings, headerAction: speedtestRunButton },
   calendar: { title: 'Calendar', openSettings: openCalendarSettings },
   indexers: { title: 'Indexers', openSettings: openIndexersSettings, headerAction: indexersTestButton },
+  showcase: { title: 'Poster showcase', openSettings: openShowcaseSettings, refreshTask: 'calendar' },
 };
 
 // Header action buttons trigger real work in the source app, then pull the
@@ -1965,7 +2012,7 @@ function cardWidget(pos) {
   refreshBtn.addEventListener('click', async () => {
     refreshBtn.disabled = true;
     try {
-      await fetch(`/api/tasks/${pos.id}/run`, { method: 'POST' });
+      await fetch(`/api/tasks/${card.refreshTask || pos.id}/run`, { method: 'POST' });
       await refreshData();
     } finally {
       refreshBtn.disabled = false;
@@ -2725,6 +2772,108 @@ function renderCalendarBody() {
   for (const item of items) body.append(renderCalendarRow(item));
 }
 
+// ---------- poster showcase card ----------
+// No task of its own: pinned streams come from activeStreams data, upcoming
+// releases from the calendar task. A client-side timer rotates the slides.
+
+let showcaseTimer = null;
+let showcaseSlides = [];
+let showcaseIndex = 0;
+let showcaseSig = null;
+
+function showcaseSlideEl(s) {
+  return el('div', { class: 'sc-slide' },
+    el('div', { class: 'sc-img', style: s.poster ? `background-image:url("${s.poster.replace(/["\\\n]/g, encodeURIComponent)}")` : '' }),
+    el('div', { class: 'sc-info' },
+      el('div', { class: 'sc-title' }, s.title),
+      el('div', { class: 'sc-sub' }, s.sub),
+      s.progress != null
+        ? el('div', { class: 'progressbar slim sc-progress' },
+            el('div', { class: 'fill', style: `width:${s.progress}%; background:${progressColor(s.progress)}` }))
+        : null,
+    ),
+  );
+}
+
+function advanceShowcase() {
+  const stage = view.querySelector('[data-widget-body="showcase"] .sc-stage');
+  if (!stage || showcaseSlides.length < 2) return;
+  showcaseIndex = (showcaseIndex + 1) % showcaseSlides.length;
+  const next = showcaseSlideEl(showcaseSlides[showcaseIndex]);
+  next.classList.add('sc-enter');
+  const prev = stage.querySelector('.sc-slide:not(.sc-enter)');
+  stage.append(next);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    next.classList.remove('sc-enter');
+    if (prev) prev.classList.add('sc-exit');
+  }));
+  setTimeout(() => { if (prev) prev.remove(); }, 800);
+}
+
+function buildShowcaseSlides() {
+  const pin = cardSetting('showcase', 'pinStreams', true) === true;
+  if (pin && lastData && lastData.activeStreams && lastData.activeStreams.ok) {
+    const sessions = lastData.activeStreams.data.sessions.filter((s) => s.thumb);
+    if (sessions.length) {
+      return sessions.map((s) => ({
+        key: `st-${s.id}`,
+        poster: artUrl(s.thumb, 400, 600),
+        title: s.mediaType === 'movie' && s.year ? `${s.title} (${s.year})` : s.title,
+        sub: `${s.user} · ${s.state === 'paused' ? 'Paused' : 'Playing'}`,
+        progress: Math.min(100, Math.max(0, s.progress)),
+      }));
+    }
+  }
+  const cal = lastData && lastData.calendar;
+  if (!cal || !cal.ok) return null; // let the state gate handle it
+  return cal.data.items.filter((i) => i.poster).slice(0, 15).map((i) => ({
+    key: i.id,
+    poster: i.poster,
+    title: i.title,
+    sub: `${i.info} · ${new Date(i.when).toLocaleDateString([], { month: 'short', day: 'numeric' })}`,
+    progress: null,
+  }));
+}
+
+function renderShowcaseBody() {
+  const body = view.querySelector('[data-widget-body="showcase"]');
+  if (!body) {
+    showcaseSig = null;
+    clearInterval(showcaseTimer);
+    showcaseTimer = null;
+    return;
+  }
+  body.classList.add('sc-body');
+  const rotate = cardSetting('showcase', 'rotate', 10);
+  const transition = cardSetting('showcase', 'transition', 'fade');
+  const slides = buildShowcaseSlides();
+
+  const sig = JSON.stringify([rotate, transition, slides && slides.map((s) => s.key)]);
+  if (sig === showcaseSig) {
+    if (slides) showcaseSlides = slides; // keep progress fresh for upcoming rotations
+    return;
+  }
+  showcaseSig = sig;
+  clearInterval(showcaseTimer);
+  showcaseTimer = null;
+  body.textContent = '';
+
+  if (slides === null) {
+    if (renderCardStates(body, lastData && lastData.calendar, 'Connect Radarr or Sonarr to see upcoming posters.')) return;
+  }
+  if (!slides || !slides.length) {
+    body.append(emptyNest('No posters to show yet'));
+    return;
+  }
+
+  showcaseSlides = slides;
+  showcaseIndex = 0;
+  const stage = el('div', { class: 'sc-stage', 'data-effect': transition });
+  stage.append(showcaseSlideEl(slides[0]));
+  body.append(stage);
+  if (slides.length > 1) showcaseTimer = setInterval(advanceShowcase, Math.max(3, rotate) * 1000);
+}
+
 async function refreshData() {
   try {
     const res = await fetch('/api/data');
@@ -2745,6 +2894,7 @@ function renderAllCardBodies() {
   renderSpeedtestsBody();
   renderCalendarBody();
   renderIndexersBody();
+  renderShowcaseBody();
 }
 
 // The layout is serialized at change time (keyed by dashboard id) and only the
@@ -2787,6 +2937,7 @@ function renderDashboard() {
   speedtestsSig = null;
   calendarSig = null;
   indexersSig = null;
+  showcaseSig = null;
   const prefs = currentGridPrefs();
   const dashboards = currentDashboards();
   const active = activeDashboard();

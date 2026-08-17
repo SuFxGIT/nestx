@@ -99,7 +99,7 @@ function sanitizeLayoutEntries(list, bookmarks) {
   const out = [];
   for (const n of Array.isArray(list) ? list : []) {
     if (!n || typeof n.id !== 'string' || seen.has(n.id)) continue;
-    const isCard = !!TASKS[n.id];
+    const isCard = !!TASKS[n.id] || !!CARD_SETTINGS[n.id]; // some cards (showcase) have no task of their own
     const isBookmark = n.id.startsWith('bm-') && bookmarks.some((b) => `bm-${b.id}` === n.id);
     if (!isCard && !isBookmark) continue;
     seen.add(n.id);
@@ -247,6 +247,7 @@ const CARD_SETTINGS = {
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   calendar: { fitContent: [true, false], lookAhead: [3, 7, 14, 30] },
   indexers: { fitContent: [true, false] },
+  showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false] },
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -442,6 +443,7 @@ function mapSession(s) {
     durationMs: Number(s.duration) || 0,
     player: [s.product, s.player].filter(Boolean).join(' · '),
     platform: s.platform || null,
+    thumb: (s.media_type === 'episode' ? (s.grandparent_thumb || s.thumb) : (s.thumb || s.parent_thumb)) || null,
     transcodeDecision: s.transcode_decision, // direct play | copy | transcode
     videoDecision: s.video_decision,
     audioDecision: s.audio_decision,
@@ -750,6 +752,11 @@ const TASKS = {
 
   calendar: {
     label: 'Calendar',
+    // only remote (TMDB/TVDB) poster urls are browser-loadable; arr-local paths are not
+    pickPoster(images) {
+      const p = Array.isArray(images) ? images.find((i) => i.coverType === 'poster') : null;
+      return (p && p.remoteUrl) || null;
+    },
     defaultInterval: 3600,
     ready(cfg) {
       const r = cfg.integrations.radarr;
@@ -776,7 +783,7 @@ const TASKS = {
             for (const [field, label] of [['inCinemas', 'In cinemas'], ['digitalRelease', 'Digital release'], ['physicalRelease', 'Physical release']]) {
               const ts = Date.parse(m[field]);
               if (ts && ts >= start.getTime() - 86400000 && ts <= end.getTime()) {
-                items.push({ id: `m${m.id}-${field}`, mediaType: 'movie', title: m.title, info: label, when: ts });
+                items.push({ id: `m${m.id}-${field}`, mediaType: 'movie', title: m.title, info: label, when: ts, poster: this.pickPoster(m.images) });
               }
             }
           }
@@ -798,6 +805,7 @@ const TASKS = {
               title: (e.series && e.series.title) || e.title,
               info: `S${pad2(e.seasonNumber || 0)}E${pad2(e.episodeNumber || 0)} · ${e.title}`,
               when: Date.parse(e.airDateUtc) || 0,
+              poster: this.pickPoster(e.series && e.series.images),
             });
           }
         } catch (e) { errors.push(friendlyError(e)); }
