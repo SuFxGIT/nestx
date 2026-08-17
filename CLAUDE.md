@@ -30,9 +30,14 @@ Two pieces, no build step, no framework:
 
 - **`server.js`** — single-file Express app. Serves `public/` statically, plus
   `/vendor/gridstack` straight out of `node_modules/gridstack/dist`. All state is one JSON
-  blob (`{ integrations, tasks, layout }`) read/written atomically via
-  `loadConfig()`/`saveConfig()`. `POST /api/config` merges only the top-level sections
-  present in the body — callers send just the section they changed.
+  blob (`{ integrations, tasks, dashboards, bookmarks, cards, widgets, general,
+  appearance }`) read/written atomically via `loadConfig()`/`saveConfig()`.
+  `POST /api/config` merges only the top-level sections present in the body — callers send
+  just the section they changed. Dashboards are named tabs, each with its own layout array
+  (entry ids are card ids or `bm-<bookmarkId>`); a card may appear on several tabs, once
+  per tab; the legacy flat `config.layout` migrates into `dashboards[0]` once. Bookmark
+  icons are base64 data URIs validated by an anchored regex (json body limit is 2mb for
+  this reason). The server owns the default card seed — removed cards stay removed.
 - **`public/app.js`** — vanilla-JS SPA, hash-routed (`#/` dashboard, `#/settings`). DOM is
   built with the `el()` helper, no templates. Settings edits accumulate in a `draft` object
   (survives tab/page switches) and only hit the server via the save bar.
@@ -68,8 +73,12 @@ The dashboard grid is [gridstack](https://github.com/gridstack/gridstack.js) (va
 equivalent of react-grid-layout), locked (`staticGrid`) outside edit mode. The topbar's
 "Edit dashboard" button toggles `editMode` (client state, not persisted): unlocks
 drag/resize via `grid.setStatic()`, and the `.view.editing` class reveals the per-card
-refresh/gear buttons (`.widget-act` is `display:none` otherwise). Layout changes are
-debounced into `POST /api/config { layout }`. Leaving the dashboard exits edit mode.
+refresh/gear/remove buttons (`.widget-act` slots `.act-1/2/3`). Only the active tab's grid
+exists in the DOM; the `.dash-tabs` strip sits above it and the active tab id lives in
+localStorage (`nestx-dash`). Layout changes are captured at gridstack `change` time into
+`pendingLayout` keyed by dashboard id, and only the `POST { dashboards }` is debounced;
+`flushLayoutSave()` runs on every render/tab switch so edits survive navigation. Leaving
+the dashboard exits edit mode.
 
 ## Conventions
 

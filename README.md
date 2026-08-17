@@ -11,6 +11,13 @@ settings buttons, which only show while editing. The layout saves automatically;
 editing** locks the grid again. On phones the grid stacks into one column without touching
 your saved layout.
 
+The dashboard supports multiple **tabs** (Settings → Dashboard; the default tab can be
+renamed but not deleted — deleting another tab moves its cards home). Settings → **Cards**
+chooses which tabs each card appears on — a card can live on several at once, and the X
+button in edit mode removes it from the current tab. Settings → Dashboard also manages
+**bookmarks**: an uploaded icon plus a URL, placeable on any tab as a small tile that opens
+in a new browser tab.
+
 Current cards:
 
 - **Recently added** (Tautulli) — what just landed in your libraries and when. Two views in

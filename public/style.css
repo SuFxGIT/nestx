@@ -742,9 +742,9 @@ a { color: inherit; text-decoration: none; }
   flex: none;
 }
 
-.view.editing .widget-head { cursor: grab; }
+.view.editing .drag-handle { cursor: grab; }
 
-.view.editing .widget-head:active { cursor: grabbing; }
+.view.editing .drag-handle:active { cursor: grabbing; }
 
 .widget-title { font-weight: 600; font-size: 13.5px; white-space: nowrap; }
 
@@ -768,11 +768,12 @@ a { color: inherit; text-decoration: none; }
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  right: 38px;
   background: var(--surface);
 }
 
-.widget-act + .widget-act { right: 6px; }
+.widget-act.act-1 { right: 66px; }
+.widget-act.act-2 { right: 36px; }
+.widget-act.act-3 { right: 6px; }
 
 .view.editing .widget-act { display: grid; }
 
@@ -1586,6 +1587,127 @@ a { color: inherit; text-decoration: none; }
   color: #fff;
   background: rgba(0, 0, 0, 0.62);
   pointer-events: none;
+}
+
+/* dashboard tab strip */
+
+.dash-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.dash-tab {
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--muted);
+  padding: 5px 12px;
+  border: none;
+  background: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dash-tab:hover { color: var(--text); }
+
+.dash-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* bookmark tiles */
+
+.bm-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.view:not(.editing) .bm-tile:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-soft));
+}
+
+.bm-icon {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.bm-noicon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--line-soft);
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--faint);
+}
+
+.bm-name {
+  font-size: 11.5px;
+  color: var(--muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bm-tile .widget-act { top: 14px; right: 6px; }
+
+/* bookmark manager (settings) */
+
+.bm-preview,
+.bm-thumb {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  border: 1px solid var(--line-soft);
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--faint);
+  overflow: hidden;
+}
+
+.bm-preview img,
+.bm-thumb { object-fit: contain; }
+
+.bm-preview img { width: 100%; height: 100%; object-fit: contain; }
+
+.bm-file { font-size: 12.5px; color: var(--muted); }
+
+/* per-card tab toggles (Settings -> Cards) */
+
+.tab-toggles {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.tab-toggle {
+  flex: none;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: 999px;
+  padding: 3px 11px;
+}
+
+.tab-toggle.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* gridstack chrome */

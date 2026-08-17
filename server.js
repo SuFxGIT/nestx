@@ -9,7 +9,7 @@ const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const TEST_TIMEOUT_MS = 8000;
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '2mb' })); // bookmark icons travel as base64 data URIs
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/vendor/gridstack', express.static(path.join(__dirname, 'node_modules/gridstack/dist')));
 
@@ -23,7 +23,6 @@ function loadConfig() {
   if (!cfg || typeof cfg !== 'object') cfg = {};
   if (!cfg.integrations || typeof cfg.integrations !== 'object') cfg.integrations = {};
   if (!cfg.tasks || typeof cfg.tasks !== 'object') cfg.tasks = {};
-  if (!Array.isArray(cfg.layout)) cfg.layout = [];
   if (!cfg.cards || typeof cfg.cards !== 'object') cfg.cards = {};
   if (!cfg.widgets || typeof cfg.widgets !== 'object') cfg.widgets = {};
   if (!cfg.general || typeof cfg.general !== 'object') cfg.general = sanitizeGeneral(null);
@@ -31,9 +30,104 @@ function loadConfig() {
   if (!cfg.appearance.background) cfg.appearance.background = sanitizeBackground(null);
   if (!cfg.appearance.topbar) cfg.appearance.topbar = sanitizeTopbar(null);
   if (!cfg.appearance.grid) cfg.appearance.grid = sanitizeGridPrefs(null);
-  migrateLayoutScale(cfg);
-  migrateLayoutColumns(cfg);
+  if (!Array.isArray(cfg.dashboards) || !cfg.dashboards.length) {
+    // legacy single-dashboard configs: normalize the flat layout before wrapping it
+    if (!Array.isArray(cfg.layout)) cfg.layout = [];
+    migrateLayoutScale(cfg);
+    migrateLayoutColumns(cfg);
+  }
+  migrateDashboards(cfg);
+  if (!Array.isArray(cfg.bookmarks)) cfg.bookmarks = [];
   return cfg;
+}
+
+// Cards live on named dashboard tabs now; the flat config.layout wraps into
+// dashboards[0] ("Home") once, and the server owns the default card seed so
+// removed cards stay removed.
+const DEFAULT_DASHBOARD_LAYOUT = [
+  { id: 'activeStreams', x: 0, y: 0, w: 7, h: 304 },
+  { id: 'recentlyAdded', x: 7, y: 0, w: 7, h: 304 },
+  { id: 'watchHistory', x: 0, y: 304, w: 7, h: 304 },
+  { id: 'jellyRequests', x: 7, y: 304, w: 7, h: 304 },
+  { id: 'downloads', x: 0, y: 608, w: 7, h: 304 },
+  { id: 'speedtests', x: 7, y: 608, w: 7, h: 304 },
+  { id: 'calendar', x: 0, y: 912, w: 7, h: 304 },
+  { id: 'indexers', x: 7, y: 912, w: 7, h: 304 },
+];
+
+function migrateDashboards(cfg) {
+  if (Array.isArray(cfg.dashboards) && cfg.dashboards.length) {
+    delete cfg.layout;
+    return;
+  }
+  const legacy = Array.isArray(cfg.layout) ? cfg.layout : [];
+  cfg.dashboards = [{
+    id: 'home',
+    name: 'Home',
+    layout: legacy.length ? legacy : DEFAULT_DASHBOARD_LAYOUT.map((n) => ({ ...n })),
+  }];
+  const hadLegacy = legacy.length > 0;
+  delete cfg.layout;
+  if (hadLegacy) saveConfig(cfg);
+}
+
+const SAFE_ID_RE = /^[A-Za-z0-9-]{1,40}$/;
+const ICON_DATA_URI_RE = /^data:image\/(png|jpe?g|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/;
+
+function sanitizeBookmarks(list) {
+  const out = [];
+  const seen = new Set();
+  for (const b of Array.isArray(list) ? list : []) {
+    if (!b || !SAFE_ID_RE.test(String(b.id || '')) || seen.has(b.id)) continue;
+    const url = typeof b.url === 'string' ? b.url.trim() : '';
+    if (!/^https?:\/\//i.test(url)) continue;
+    const icon = typeof b.icon === 'string' ? b.icon : '';
+    seen.add(b.id);
+    out.push({
+      id: b.id,
+      name: typeof b.name === 'string' ? b.name.trim().slice(0, 40) : '',
+      url: url.slice(0, 500),
+      icon: icon && icon.length <= 220000 && ICON_DATA_URI_RE.test(icon) ? icon : '',
+    });
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+function sanitizeLayoutEntries(list, bookmarks) {
+  const seen = new Set();
+  const out = [];
+  for (const n of Array.isArray(list) ? list : []) {
+    if (!n || typeof n.id !== 'string' || seen.has(n.id)) continue;
+    const isCard = !!TASKS[n.id];
+    const isBookmark = n.id.startsWith('bm-') && bookmarks.some((b) => `bm-${b.id}` === n.id);
+    if (!isCard && !isBookmark) continue;
+    seen.add(n.id);
+    out.push({
+      id: n.id,
+      x: Math.max(0, Number(n.x) || 0),
+      y: Math.max(0, Number(n.y) || 0),
+      w: Math.max(1, Number(n.w) || 1),
+      h: Math.max(1, Number(n.h) || 1),
+    });
+  }
+  return out;
+}
+
+function sanitizeDashboards(list, bookmarks, prev) {
+  const out = [];
+  const seen = new Set();
+  for (const d of Array.isArray(list) ? list : []) {
+    if (!d || !SAFE_ID_RE.test(String(d.id || '')) || seen.has(d.id)) continue;
+    seen.add(d.id);
+    out.push({
+      id: d.id,
+      name: (typeof d.name === 'string' && d.name.trim().slice(0, 40)) || 'Tab',
+      layout: sanitizeLayoutEntries(d.layout, bookmarks),
+    });
+    if (out.length >= 12) break;
+  }
+  return out.length ? out : prev;
 }
 
 // The grid widened from 12 to 14 columns; rescale stored x/w once.
@@ -866,17 +960,22 @@ app.post('/api/config', (req, res) => {
     touched = true;
   }
 
-  if (Array.isArray(body.layout)) {
-    cfg.layout = body.layout
-      .filter((n) => n && TASKS[n.id])
-      .map((n) => ({
-        id: n.id,
-        x: Math.max(0, Number(n.x) || 0),
-        y: Math.max(0, Number(n.y) || 0),
-        w: Math.max(1, Number(n.w) || 1),
-        h: Math.max(1, Number(n.h) || 1),
-      }));
+  if (Array.isArray(body.bookmarks)) {
+    cfg.bookmarks = sanitizeBookmarks(body.bookmarks);
     touched = true;
+  }
+
+  if (Array.isArray(body.dashboards)) {
+    cfg.dashboards = sanitizeDashboards(body.dashboards, cfg.bookmarks, cfg.dashboards);
+    touched = true;
+  }
+
+  if (Array.isArray(body.bookmarks) || Array.isArray(body.dashboards)) {
+    // placements of bookmarks that no longer exist are pruned everywhere
+    cfg.dashboards = cfg.dashboards.map((d) => ({
+      ...d,
+      layout: d.layout.filter((n) => !n.id.startsWith('bm-') || cfg.bookmarks.some((b) => `bm-${b.id}` === n.id)),
+    }));
   }
 
   if (body.cards && typeof body.cards === 'object') {
@@ -925,7 +1024,7 @@ app.post('/api/config', (req, res) => {
   }
 
   if (!touched) {
-    return res.status(400).json({ error: 'Expected integrations, tasks, layout, cards, or appearance' });
+    return res.status(400).json({ error: 'Expected integrations, tasks, dashboards, bookmarks, cards, widgets, general, or appearance' });
   }
   saveConfig(cfg);
   if (reschedule) scheduleTasks();

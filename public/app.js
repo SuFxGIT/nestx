@@ -74,16 +74,9 @@ const GRID_MIN_ROWS = 95;
 const GRID_COLUMNS = 14;
 const SNAP_STEP = 20; // px — heights round to this on release so cards line up
 
-const DEFAULT_LAYOUT = [
-  { id: 'activeStreams', x: 0, y: 0, w: 7, h: 304 },
-  { id: 'recentlyAdded', x: 7, y: 0, w: 7, h: 304 },
-  { id: 'watchHistory', x: 0, y: 304, w: 7, h: 304 },
-  { id: 'jellyRequests', x: 7, y: 304, w: 7, h: 304 },
-  { id: 'downloads', x: 0, y: 608, w: 7, h: 304 },
-  { id: 'speedtests', x: 7, y: 608, w: 7, h: 304 },
-  { id: 'calendar', x: 0, y: 912, w: 7, h: 304 },
-  { id: 'indexers', x: 7, y: 912, w: 7, h: 304 },
-];
+// size used when a card is (re-)added to a tab; the server seeds fresh installs
+const DEFAULT_CARD_SIZE = { w: 7, h: 304 };
+const BOOKMARK_SIZE = { w: 2, h: 95 };
 
 const ICONS = {
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
@@ -154,7 +147,7 @@ const editBtn = document.getElementById('edit-btn');
 
 let editMode = false;
 
-let savedConfig = { integrations: {}, tasks: {}, layout: [], cards: {}, widgets: {}, general: {}, appearance: {} };
+let savedConfig = { integrations: {}, tasks: {}, dashboards: [], bookmarks: [], cards: {}, widgets: {}, general: {}, appearance: {} };
 let draft = null; // unsaved settings edits; survives tab and page switches
 let settingsTab = 'integrations';
 let results = {}; // last connection-test result per service
@@ -383,6 +376,45 @@ async function saveGridPrefs(patch) {
   if (!(await saveAppearance({ grid: gridPrefs }))) return false;
   render();
   return true;
+}
+
+// ---------- dashboards & bookmarks ----------
+
+function currentDashboards() {
+  return savedConfig.dashboards.length ? savedConfig.dashboards : [{ id: 'home', name: 'Home', layout: [] }];
+}
+
+function activeDashboard() {
+  const dashboards = currentDashboards();
+  let id = null;
+  try { id = localStorage.getItem('nestx-dash'); } catch {}
+  return dashboards.find((d) => d.id === id) || dashboards[0];
+}
+
+function setActiveDashboard(id) {
+  try { localStorage.setItem('nestx-dash', id); } catch {}
+}
+
+function getBookmark(id) {
+  return savedConfig.bookmarks.find((b) => b.id === id) || null;
+}
+
+async function saveDashboards(dashboards, bookmarks) {
+  const body = { dashboards };
+  if (bookmarks) body.bookmarks = bookmarks;
+  try {
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error();
+    savedConfig = await res.json();
+    return true;
+  } catch {
+    toast('Could not save');
+    return false;
+  }
 }
 
 function currentWidgets() {
@@ -1402,6 +1434,221 @@ function renderGeneralTab(container) {
   );
 }
 
+function renderDashboardTab(container) {
+  const dashboards = currentDashboards();
+
+  const tabRows = dashboards.map((d, index) => {
+    const nameInput = el('input', { type: 'text', class: 'text-input', value: d.name, 'aria-label': 'Tab name' });
+    nameInput.addEventListener('change', async () => {
+      const name = nameInput.value.trim().slice(0, 40) || d.name;
+      const next = currentDashboards().map((x) => (x.id === d.id ? { ...x, name } : x));
+      if (await saveDashboards(next)) toast('Tab renamed');
+    });
+    let deleteBtn = null;
+    if (index !== 0) {
+      deleteBtn = el('button', { type: 'button', class: 'btn head-btn' }, 'Delete');
+      deleteBtn.addEventListener('click', async () => {
+        const all = currentDashboards();
+        const victim = all.find((x) => x.id === d.id);
+        if (!victim) return;
+        const target = all[0];
+        let y = target.layout.reduce((m, n) => Math.max(m, n.y + n.h), 0);
+        const moved = [];
+        for (const n of victim.layout) {
+          if (target.layout.some((t) => t.id === n.id)) continue;
+          moved.push({ ...n, x: 0, y });
+          y += n.h;
+        }
+        const next = all.filter((x) => x.id !== d.id)
+          .map((x, i) => (i === 0 ? { ...x, layout: [...x.layout, ...moved] } : x));
+        if (await saveDashboards(next)) {
+          try { if (localStorage.getItem('nestx-dash') === d.id) localStorage.removeItem('nestx-dash'); } catch {}
+          toast(`Tab deleted — its cards moved to ${target.name}`);
+          render();
+        }
+      });
+    }
+    return el('div', { class: 'task-row' },
+      el('div', { class: 'field grow' },
+        el('label', {}, index === 0 ? 'Default tab (cannot be deleted)' : 'Tab name'),
+        nameInput,
+      ),
+      deleteBtn,
+    );
+  });
+
+  const newName = el('input', { type: 'text', class: 'text-input', placeholder: 'e.g. Media' });
+  const addTabBtn = el('button', { type: 'button', class: 'btn' }, 'New tab');
+  addTabBtn.addEventListener('click', async () => {
+    const name = newName.value.trim().slice(0, 40);
+    if (!name) { toast('Give the tab a name first'); newName.focus(); return; }
+    if (currentDashboards().length >= 12) { toast('That’s the limit — 12 tabs'); return; }
+    const next = [...currentDashboards(), { id: crypto.randomUUID(), name, layout: [] }];
+    if (await saveDashboards(next)) { toast(`Tab “${name}” created`); render(); }
+  });
+
+  container.append(
+    el('h2', { class: 'appearance-h' }, 'Tabs'),
+    el('p', { class: 'integrations-note' },
+      'Dashboard tabs appear as a strip above the grid. Renaming saves as you leave the field.'),
+    el('div', { class: 'task-list' },
+      ...tabRows,
+      el('div', { class: 'task-row' },
+        el('div', { class: 'field grow' }, el('label', {}, 'New tab'), newName),
+        addTabBtn,
+      ),
+    ),
+  );
+
+  renderBookmarksSection(container);
+}
+
+function renderBookmarksSection(container) {
+  const dashboards = currentDashboards();
+
+  let iconData = '';
+  const nameIn = el('input', { type: 'text', class: 'text-input', placeholder: 'e.g. Unraid' });
+  const urlIn = el('input', { type: 'url', class: 'text-input', placeholder: 'https://192.168.1.10', spellcheck: 'false' });
+  const preview = el('div', { class: 'bm-preview' }, '?');
+  const fileIn = el('input', { type: 'file', accept: 'image/*', class: 'bm-file', 'aria-label': 'Bookmark icon' });
+  fileIn.addEventListener('change', () => {
+    const file = fileIn.files && fileIn.files[0];
+    if (!file) return;
+    if (file.size > 150 * 1024) {
+      toast('Pick an image under 150 KB — favicons and small PNGs work best');
+      fileIn.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      iconData = String(reader.result || '');
+      preview.textContent = '';
+      preview.append(el('img', { src: iconData, alt: '' }));
+    };
+    reader.readAsDataURL(file);
+  });
+  const createBtn = el('button', { type: 'button', class: 'btn btn-primary' }, 'Add bookmark');
+  createBtn.addEventListener('click', async () => {
+    const url = urlIn.value.trim();
+    if (!/^https?:\/\//i.test(url)) {
+      toast('Enter a full URL, starting with http:// or https://');
+      urlIn.focus();
+      return;
+    }
+    const bookmarks = [...savedConfig.bookmarks, {
+      id: crypto.randomUUID(),
+      name: nameIn.value.trim().slice(0, 40),
+      url,
+      icon: iconData,
+    }];
+    if (await saveDashboards(currentDashboards(), bookmarks)) {
+      toast('Bookmark added');
+      render();
+    }
+  });
+
+  const rows = savedConfig.bookmarks.map((bm) => {
+    const dashSelect = el('select', { class: 'select', 'aria-label': 'Which tab to add it to' },
+      ...dashboards.map((d) => el('option', { value: d.id }, d.name)));
+    const addBtn = el('button', { type: 'button', class: 'btn head-btn' }, 'Add');
+    addBtn.addEventListener('click', async () => {
+      const dashId = dashSelect.value;
+      const dash = currentDashboards().find((d) => d.id === dashId);
+      if (dash && dash.layout.some((n) => n.id === `bm-${bm.id}`)) {
+        toast('Already on that tab');
+        return;
+      }
+      const next = currentDashboards().map((d) => {
+        if (d.id !== dashId) return d;
+        const bottom = d.layout.reduce((m, n) => Math.max(m, n.y + n.h), 0);
+        return { ...d, layout: [...d.layout, { id: `bm-${bm.id}`, x: 0, y: bottom, ...BOOKMARK_SIZE }] };
+      });
+      if (await saveDashboards(next)) {
+        toast(`Added to ${(dashboards.find((d) => d.id === dashId) || {}).name || 'tab'}`);
+      }
+    });
+    const delBtn = el('button', {
+      type: 'button', class: 'req-btn decline', title: 'Delete bookmark',
+      'aria-label': `Delete ${bm.name || 'bookmark'}`, html: ICONS.close,
+    });
+    delBtn.addEventListener('click', async () => {
+      const bookmarks = savedConfig.bookmarks.filter((b) => b.id !== bm.id);
+      if (await saveDashboards(currentDashboards(), bookmarks)) {
+        toast('Bookmark deleted');
+        render();
+      }
+    });
+    return el('div', { class: 'task-row' },
+      bm.icon
+        ? el('img', { class: 'bm-thumb', src: bm.icon, alt: '' })
+        : el('div', { class: 'bm-thumb bm-noicon' }, (bm.name || '?')[0]),
+      el('div', { class: 'task-info' },
+        el('div', { class: 'card-title' }, bm.name || bm.url),
+        el('div', { class: 'card-sub' }, bm.url),
+      ),
+      dashSelect,
+      addBtn,
+      delBtn,
+    );
+  });
+
+  container.append(
+    el('div', { class: 'appearance-block' },
+      el('h2', { class: 'appearance-h' }, 'Bookmarks'),
+      el('p', { class: 'integrations-note' },
+        'A bookmark is an icon-and-link tile you can place on any tab. It opens in a new browser tab.'),
+      el('div', { class: 'task-list' },
+        el('div', { class: 'widget-row' },
+          el('div', { class: 'widget-row-head' },
+            preview,
+            el('div', { class: 'field grow' }, el('label', {}, 'Name'), nameIn),
+            el('div', { class: 'field grow' }, el('label', {}, 'URL'), urlIn),
+          ),
+          el('div', { class: 'widget-row-body' },
+            el('div', { class: 'field grow' }, el('label', {}, 'Icon (optional, under 150 KB)'), fileIn),
+            createBtn,
+          ),
+        ),
+        ...rows,
+      ),
+    ),
+  );
+}
+
+function renderCardsTab(container) {
+  const dashboards = currentDashboards();
+  container.append(el('p', { class: 'integrations-note' },
+    'Choose which tabs each card appears on — a card can live on several at once. Removing a card from every tab hides it.'));
+  const rows = Object.entries(CARDS).map(([id, card]) => {
+    const toggles = el('div', { class: 'tab-toggles' }, ...dashboards.map((d) => {
+      const on = d.layout.some((n) => n.id === id);
+      const btn = el('button', {
+        type: 'button',
+        class: 'seg-btn tab-toggle' + (on ? ' active' : ''),
+        'aria-pressed': String(on),
+      }, d.name);
+      btn.addEventListener('click', async () => {
+        const next = currentDashboards().map((dash) => {
+          if (dash.id !== d.id) return dash;
+          if (on) return { ...dash, layout: dash.layout.filter((n) => n.id !== id) };
+          const bottom = dash.layout.reduce((m, n) => Math.max(m, n.y + n.h), 0);
+          return { ...dash, layout: [...dash.layout, { id, x: 0, y: bottom, ...DEFAULT_CARD_SIZE }] };
+        });
+        if (await saveDashboards(next)) {
+          toast(on ? `${card.title} removed from ${d.name}` : `${card.title} added to ${d.name}`);
+          render();
+        }
+      });
+      return btn;
+    }));
+    return el('div', { class: 'task-row' },
+      el('div', { class: 'task-info' }, el('div', { class: 'card-title' }, card.title)),
+      toggles,
+    );
+  });
+  container.append(el('div', { class: 'task-list' }, ...rows));
+}
+
 function renderAppearanceTab(container) {
   const active = currentTheme();
   container.append(
@@ -1456,6 +1703,8 @@ function renderSettings() {
     el('header', { class: 'settings-head' }, el('h1', {}, 'Settings')),
     el('div', { class: 'tabs', role: 'tablist' },
       tabButton('general', 'General'),
+      tabButton('dashboard', 'Dashboard'),
+      tabButton('cards', 'Cards'),
       tabButton('integrations', 'Integrations'),
       tabButton('widgets', 'Widgets'),
       tabButton('tasks', 'Tasks'),
@@ -1464,6 +1713,8 @@ function renderSettings() {
     content,
   );
   if (settingsTab === 'general') renderGeneralTab(content);
+  else if (settingsTab === 'dashboard') renderDashboardTab(content);
+  else if (settingsTab === 'cards') renderCardsTab(content);
   else if (settingsTab === 'tasks') renderTasksTab(content);
   else if (settingsTab === 'widgets') renderWidgetsTab(content);
   else if (settingsTab === 'appearance') renderAppearanceTab(content);
@@ -1678,23 +1929,38 @@ function cardWidget(pos) {
   const card = CARDS[pos.id];
   const refreshBtn = el('button', {
     type: 'button',
-    class: 'input-btn widget-act',
+    class: 'input-btn widget-act act-1',
     title: 'Refresh now',
     'aria-label': 'Refresh now',
     html: ICONS.refresh,
   });
   const gearBtn = el('button', {
     type: 'button',
-    class: 'input-btn widget-act',
+    class: 'input-btn widget-act act-2',
     title: 'Card settings',
     'aria-label': 'Card settings',
     html: ICONS.gear,
     onclick: card.openSettings,
   });
+  const removeBtn = el('button', {
+    type: 'button',
+    class: 'input-btn widget-act act-3',
+    title: 'Remove from this tab',
+    'aria-label': `Remove ${card.title} from this tab`,
+    html: ICONS.close,
+  });
+  removeBtn.addEventListener('click', () => {
+    const itemEl = removeBtn.closest('.grid-stack-item');
+    if (!grid || !itemEl) return;
+    grid.removeWidget(itemEl);
+    queueLayoutSave();
+    toast('Card removed — bring it back in Settings → Cards');
+  });
   // keep clicks on the buttons from starting a grid drag (the head is the handle)
   for (const evt of ['pointerdown', 'mousedown', 'touchstart']) {
     refreshBtn.addEventListener(evt, (e) => e.stopPropagation());
     gearBtn.addEventListener(evt, (e) => e.stopPropagation());
+    removeBtn.addEventListener(evt, (e) => e.stopPropagation());
   }
   refreshBtn.addEventListener('click', async () => {
     refreshBtn.disabled = true;
@@ -1713,19 +1979,66 @@ function cardWidget(pos) {
     'gs-min-w': '2', 'gs-min-h': '95',
   },
     el('div', { class: 'grid-stack-item-content widget' },
-      el('div', { class: 'widget-head' },
+      el('div', { class: 'widget-head drag-handle' },
         el('span', { class: 'widget-title' }, card.title),
         el('span', { class: 'widget-count', 'data-widget-count': pos.id }),
         el('span', { class: 'widget-spacer' }),
         card.headerAction ? card.headerAction() : null,
         refreshBtn,
         gearBtn,
+        removeBtn,
       ),
       el('div', { class: 'widget-body', 'data-widget-body': pos.id },
         el('div', { class: 'widget-empty' }, 'Fetching…'),
       ),
     ),
   );
+}
+
+// ---------- bookmark tiles ----------
+
+function bookmarkTile(pos, bm) {
+  const removeBtn = el('button', {
+    type: 'button',
+    class: 'input-btn widget-act act-3 bm-remove',
+    title: 'Remove from this tab',
+    'aria-label': `Remove ${bm.name || 'bookmark'} from this tab`,
+    html: ICONS.close,
+  });
+  for (const evt of ['pointerdown', 'mousedown', 'touchstart']) {
+    removeBtn.addEventListener(evt, (e) => e.stopPropagation());
+  }
+  removeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const itemEl = removeBtn.closest('.grid-stack-item');
+    if (!grid || !itemEl) return;
+    grid.removeWidget(itemEl);
+    queueLayoutSave();
+    toast('Removed from this tab — the bookmark stays in Settings → Dashboard');
+  });
+
+  const open = () => { if (!editMode) window.open(bm.url, '_blank', 'noopener'); };
+  const tile = el('div', {
+    class: 'grid-stack-item-content widget bm-tile drag-handle',
+    role: 'link',
+    tabindex: '0',
+    title: bm.url,
+    onclick: open,
+  },
+    bm.icon
+      ? el('img', { class: 'bm-icon', src: bm.icon, alt: '', draggable: 'false' })
+      : el('div', { class: 'bm-noicon' }, (bm.name || '?')[0]),
+    el('span', { class: 'bm-name' }, bm.name || bm.url),
+    removeBtn,
+  );
+  tile.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+
+  return el('div', {
+    class: 'grid-stack-item',
+    'gs-id': `bm-${bm.id}`,
+    'gs-x': pos.x, 'gs-y': pos.y, 'gs-w': pos.w, 'gs-h': pos.h,
+    'gs-min-w': '1', 'gs-min-h': '95',
+  }, tile);
 }
 
 // ---------- recently added card ----------
@@ -2434,23 +2747,36 @@ function renderAllCardBodies() {
   renderIndexersBody();
 }
 
-function queueLayoutSave() {
-  clearTimeout(layoutSaveTimer);
-  layoutSaveTimer = setTimeout(async () => {
-    // don't persist the squashed single-column phone layout
-    if (!grid || grid.getColumn() !== GRID_COLUMNS) return;
-    const layout = grid.save(false).map((n) => ({
+// The layout is serialized at change time (keyed by dashboard id) and only the
+// POST is debounced — so a quick tab switch can't save one tab's grid into
+// another tab's slot, and flushLayoutSave() can fire pending edits on navigation.
+let pendingLayout = null;
+
+function captureLayout() {
+  // don't persist the squashed single-column phone layout
+  if (!grid || grid.getColumn() !== GRID_COLUMNS) return;
+  pendingLayout = {
+    dashId: activeDashboard().id,
+    layout: grid.save(false).map((n) => ({
       id: n.id, x: n.x || 0, y: n.y || 0, w: n.w || 1, h: n.h || 1,
-    }));
-    try {
-      const res = await fetch('/api/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ layout }),
-      });
-      if (res.ok) savedConfig = await res.json();
-    } catch {}
-  }, 600);
+    })),
+  };
+}
+
+function queueLayoutSave() {
+  captureLayout();
+  clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = setTimeout(flushLayoutSave, 600);
+}
+
+async function flushLayoutSave() {
+  clearTimeout(layoutSaveTimer);
+  if (!pendingLayout) return;
+  const { dashId, layout } = pendingLayout;
+  pendingLayout = null;
+  const dashboards = currentDashboards().map((d) => (d.id === dashId ? { ...d, layout } : d));
+  savedConfig.dashboards = dashboards; // optimistic, so an immediate re-render shows the new positions
+  await saveDashboards(dashboards);
 }
 
 function renderDashboard() {
@@ -2462,16 +2788,46 @@ function renderDashboard() {
   calendarSig = null;
   indexersSig = null;
   const prefs = currentGridPrefs();
-  const layout = (savedConfig.layout.length ? savedConfig.layout : DEFAULT_LAYOUT)
-    .filter((item) => CARDS[item.id]);
-  // cards added since the layout was last saved slot in below the existing ones
-  const bottom = layout.reduce((max, n) => Math.max(max, n.y + n.h), 0);
-  for (const def of DEFAULT_LAYOUT) {
-    if (!layout.some((n) => n.id === def.id)) layout.push({ ...def, x: 0, y: bottom });
+  const dashboards = currentDashboards();
+  const active = activeDashboard();
+
+  if (dashboards.length > 1 || editMode) {
+    view.append(el('div', { class: 'dash-tabs' },
+      ...dashboards.map((d) => {
+        const btn = el('button', {
+          type: 'button',
+          class: 'dash-tab' + (d.id === active.id ? ' active' : ''),
+          'aria-pressed': String(d.id === active.id),
+        }, d.name);
+        btn.addEventListener('click', () => {
+          if (d.id === active.id) return;
+          flushLayoutSave();
+          setActiveDashboard(d.id);
+          render();
+        });
+        return btn;
+      }),
+    ));
+  }
+
+  const layout = active.layout.filter((item) =>
+    CARDS[item.id] || (item.id.startsWith('bm-') && getBookmark(item.id.slice(3))));
+
+  if (!layout.length) {
+    view.append(el('section', { class: 'roost' },
+      el('div', { html: NEST_SVG }),
+      el('h1', {}, 'Nothing on this tab'),
+      el('p', {}, 'Add cards in Settings → Cards, or place a bookmark from Settings → Dashboard.'),
+      el('a', { class: 'btn btn-primary', href: '#/settings' }, 'Open settings'),
+    ));
+    refreshData();
+    return;
   }
 
   const wrap = el('div', { class: 'grid-stack' });
-  for (const item of layout) wrap.append(cardWidget(item));
+  for (const item of layout) {
+    wrap.append(CARDS[item.id] ? cardWidget(item) : bookmarkTile(item, getBookmark(item.id.slice(3))));
+  }
   view.append(wrap);
   grid = GridStack.init({
     cellHeight: GRID_CELL,
@@ -2481,7 +2837,7 @@ function renderDashboard() {
     float: prefs.compaction === 'none',
     resizable: { handles: prefs.resize === 'all' ? 'se,sw,ne,nw' : 'se' },
     staticGrid: !editMode,
-    handle: '.widget-head',
+    handle: '.drag-handle',
     columnOpts: { breakpointForWindow: true, breakpoints: [{ w: 720, c: 1 }] },
   }, wrap);
   // NOTE: never call grid.compact() here — it re-packs cards sideways into any open
@@ -2509,6 +2865,7 @@ function renderDashboard() {
 function render() {
   const route = location.hash.startsWith('#/settings') ? 'settings' : 'dashboard';
   closeModal();
+  flushLayoutSave();
   if (grid) {
     grid.destroy(false);
     grid = null;
@@ -2554,7 +2911,8 @@ greetingEl.addEventListener('blur', () => {
       savedConfig = {
         integrations: cfg.integrations || {},
         tasks: cfg.tasks || {},
-        layout: cfg.layout || [],
+        dashboards: cfg.dashboards || [],
+        bookmarks: cfg.bookmarks || [],
         cards: cfg.cards || {},
         widgets: cfg.widgets || {},
         general: cfg.general || {},
