@@ -1,0 +1,98 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+NestX is a self-hosted home dashboard (Homarr/homepage style) for a homelab. It shows data
+cards from the user's services (Tautulli, Radarr, Sonarr, Prowlarr, SABnzbd, Seerr,
+Speedtest Tracker, TMDB) and is deployed as a Docker container on port **6910**.
+
+## Commands
+
+```bash
+npm install                 # deps (express, gridstack)
+node server.js              # run locally on :6910 (PORT / DATA_DIR env override)
+node --check public/app.js  # syntax check (there is no build step, linter, or test suite)
+
+docker compose up -d --build          # build + run the container (name: nestx)
+docker build -t nestx:latest .        # image only
+```
+
+Runtime state lives in `data/config.json` (bind-mounted to `/app/data`); delete it to reset.
+The dev host is the user's Unraid server — their real services run on the same box at
+`<server-ip>`, and a `nestx` container is usually already running (`docker restart nestx`
+after rebuilding the image).
+
+## Architecture
+
+Two pieces, no build step, no framework:
+
+- **`server.js`** — single-file Express app. Serves `public/` statically, plus
+  `/vendor/gridstack` straight out of `node_modules/gridstack/dist`. All state is one JSON
+  blob (`{ integrations, tasks, layout }`) read/written atomically via
+  `loadConfig()`/`saveConfig()`. `POST /api/config` merges only the top-level sections
+  present in the body — callers send just the section they changed.
+- **`public/app.js`** — vanilla-JS SPA, hash-routed (`#/` dashboard, `#/settings`). DOM is
+  built with the `el()` helper, no templates. Settings edits accumulate in a `draft` object
+  (survives tab/page switches) and only hit the server via the save bar.
+
+Two subsystems span both files; understand them before touching cards or settings:
+
+1. **Integration testers** (`TESTERS` in server.js). Every "Test connection" runs
+   server-side to dodge CORS, calls the service's real API, and returns
+   `{ ok, version, detail | error }`. Errors are pre-humanized on the server
+   (`friendlyError()` maps ECONNREFUSED etc.); the client renders them verbatim.
+   Service metadata for the UI (default ports, key labels, brand colors) is the
+   `SERVICES` array in app.js — ids must match `TESTERS` keys exactly.
+
+2. **Task scheduler + data cache** (`TASKS` in server.js). Each dashboard card or data
+   widget is fed by a named task polled on a per-task interval
+   (`config.tasks[id].interval`, seconds; presets offered in Settings → Tasks). A task
+   declares `ready(cfg)` (its precondition — an integration for activeStreams, the enabled
+   widget + location for weather) and `run(cfg)`. Results land in an in-memory cache
+   served by `GET /api/data`; the browser polls that cheap cached endpoint globally every
+   ~10s (topbar widgets need it on every page, not just the dashboard). `scheduleTasks()`
+   reruns when integrations/tasks/widgets change. Tasks map raw upstream responses to lean
+   display shapes on the server — never ship whole third-party payloads to the client.
+
+3. **Topbar widgets** (`config.widgets`, Settings → Widgets tab, draft/save-bar flow like
+   integrations). Rendered by `renderTopWidgets()` into two topbar slots (`#tw-center` for
+   the search bar, `#tw-info` for weather + clock beside the nav) present on every page:
+   search (client-side redirect, `{query}` template), weather (Open-Meteo
+   via the `weather` task; geocoding cached in-memory per location string), and a locale
+   clock. The topbar's own look (`appearance.topbar`: theme|color|transparent + blur) and
+   the page background (`appearance.background`) are shared across dashboard and settings.
+
+The dashboard grid is [gridstack](https://github.com/gridstack/gridstack.js) (vanilla
+equivalent of react-grid-layout), locked (`staticGrid`) outside edit mode. The topbar's
+"Edit dashboard" button toggles `editMode` (client state, not persisted): unlocks
+drag/resize via `grid.setStatic()`, and the `.view.editing` class reveals the per-card
+refresh/gear buttons (`.widget-act` is `display:none` otherwise). Layout changes are
+debounced into `POST /api/config { layout }`. Leaving the dashboard exits edit mode.
+
+## Conventions
+
+- Adding a card = a `TASKS` entry (server: fetch + map) + a widget renderer keyed off the
+  task id (client) + a default layout entry. Adding an integration = a `TESTERS` entry +
+  a `SERVICES` entry. Per-card options (gear button in the widget head) are whitelisted in
+  `CARD_SETTINGS` on the server and read via `cardSetting()` on the client; they save
+  instantly, bypassing the save bar.
+- The whole app is themed through tokens: every theme is one `:root[data-theme="…"]` block
+  in `public/style.css` redefining the same token set (grounds, ink, accent, status, twigs);
+  `THEME_IDS` (server) and `THEMES` (client, with preview swatches) must list the same ids.
+  Status tokens (`--ok`/`--err`) are deliberately vibrant in every theme. Two things are
+  theme-independent: progress bars color by progress (`progressColor()` in app.js, hue
+  8→142), and the dashboard background (`config.appearance.background`: color | gradient |
+  image | theme, default near-black `#0f1013`, sanitized server-side against CSS/URL
+  injection, applied to `body` only on the dashboard route).
+  New UI must use tokens, never ad-hoc colors — soft tints derive via `color-mix`. The
+  nest/egg motif is the app's signature (status "eggs", empty states, twig tokens).
+  A published artifact documents all six palettes:
+  https://claude.ai/code/artifact/91c30e0c-1574-4112-92e3-00ee0007f78c — update it
+  (pass that URL as `url` to the Artifact tool) when themes change.
+- Copy is plain and specific ("Connection refused — nothing is listening on that port");
+  errors never apologize and always say what to do next.
+- API keys live in plain text in `config.json` by design (LAN-only app). The permission
+  classifier blocks reading the user's service API keys from appdata or probing their live
+  services — leave live-key testing to the user in the UI.

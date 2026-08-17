@@ -1,0 +1,655 @@
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const pkg = require('./package.json');
+
+const PORT = process.env.PORT || 6910;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
+const TEST_TIMEOUT_MS = 8000;
+
+const app = express();
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/vendor/gridstack', express.static(path.join(__dirname, 'node_modules/gridstack/dist')));
+
+// ---------- config persistence ----------
+
+function loadConfig() {
+  let cfg = null;
+  try {
+    cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+  } catch {}
+  if (!cfg || typeof cfg !== 'object') cfg = {};
+  if (!cfg.integrations || typeof cfg.integrations !== 'object') cfg.integrations = {};
+  if (!cfg.tasks || typeof cfg.tasks !== 'object') cfg.tasks = {};
+  if (!Array.isArray(cfg.layout)) cfg.layout = [];
+  if (!cfg.cards || typeof cfg.cards !== 'object') cfg.cards = {};
+  if (!cfg.widgets || typeof cfg.widgets !== 'object') cfg.widgets = {};
+  if (!cfg.general || typeof cfg.general !== 'object') cfg.general = sanitizeGeneral(null);
+  if (!cfg.appearance || typeof cfg.appearance !== 'object') cfg.appearance = {};
+  if (!cfg.appearance.background) cfg.appearance.background = sanitizeBackground(null);
+  if (!cfg.appearance.topbar) cfg.appearance.topbar = sanitizeTopbar(null);
+  if (!cfg.appearance.grid) cfg.appearance.grid = sanitizeGridPrefs(null);
+  migrateLayoutScale(cfg);
+  return cfg;
+}
+
+function sanitizeGeneral(g) {
+  if (!g || typeof g !== 'object') g = {};
+  return { showScrollbars: !!g.showScrollbars };
+}
+
+function sanitizeGridPrefs(g) {
+  if (!g || typeof g !== 'object') g = {};
+  return {
+    compaction: ['none', 'vertical'].includes(g.compaction) ? g.compaction : 'none',
+    resize: ['one', 'all'].includes(g.resize) ? g.resize : 'one',
+  };
+}
+
+// Grid rows shrank from 76px to 19px for finer resizing; rescale stored layouts once.
+const LAYOUT_SCALE = 4;
+
+function migrateLayoutScale(cfg) {
+  const current = Number(cfg.layoutScale) || 1;
+  if (current === LAYOUT_SCALE) return;
+  const factor = LAYOUT_SCALE / current;
+  cfg.layout = cfg.layout.map((n) => ({
+    ...n,
+    y: Math.round(n.y * factor),
+    h: Math.round(n.h * factor),
+  }));
+  cfg.layoutScale = LAYOUT_SCALE;
+  if (cfg.layout.length) saveConfig(cfg);
+}
+
+function sanitizeTopbar(t) {
+  if (!t || typeof t !== 'object') t = {};
+  return {
+    style: ['theme', 'color', 'transparent'].includes(t.style) ? t.style : 'theme',
+    color: isHexColor(t.color) ? t.color : '#101014',
+    blur: t.blur !== false,
+  };
+}
+
+function sanitizeWidgets(w) {
+  if (!w || typeof w !== 'object') w = {};
+  const s = w.search || {};
+  const we = w.weather || {};
+  const dt = w.datetime || {};
+  return {
+    search: {
+      enabled: !!s.enabled,
+      url: typeof s.url === 'string' && /^https?:\/\//i.test(s.url.trim())
+        ? s.url.trim().slice(0, 500)
+        : 'https://www.google.com/search?q=',
+      placeholder: typeof s.placeholder === 'string' ? s.placeholder.slice(0, 60) : 'Search the web…',
+    },
+    weather: {
+      enabled: !!we.enabled,
+      location: typeof we.location === 'string' ? we.location.trim().slice(0, 80) : '',
+      units: we.units === 'fahrenheit' ? 'fahrenheit' : 'celsius',
+    },
+    datetime: { enabled: !!dt.enabled },
+  };
+}
+
+const THEME_IDS = ['canopy', 'dawn', 'slate', 'ember', 'moss', 'plum'];
+const BG_TYPES = ['theme', 'color', 'gradient', 'image'];
+const BG_ANGLES = ['180deg', '90deg', '135deg', '45deg'];
+const DEFAULT_BG_COLOR = '#0f1013'; // near-black, deliberately not pure black
+
+function isHexColor(v) {
+  return typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v);
+}
+
+function sanitizeBackground(b) {
+  if (!b || typeof b !== 'object') b = {};
+  return {
+    type: BG_TYPES.includes(b.type) ? b.type : 'color',
+    color: isHexColor(b.color) ? b.color : DEFAULT_BG_COLOR,
+    from: isHexColor(b.from) ? b.from : DEFAULT_BG_COLOR,
+    to: isHexColor(b.to) ? b.to : '#1a1f2b',
+    angle: BG_ANGLES.includes(b.angle) ? b.angle : '180deg',
+    url: typeof b.url === 'string' && /^https?:\/\//i.test(b.url.trim())
+      ? b.url.trim().slice(0, 1000)
+      : '',
+  };
+}
+
+// Per-card settings whitelist: card id -> setting key -> allowed values.
+const CARD_SETTINGS = {
+  activeStreams: { viewMode: ['normal', 'compact'], fitContent: [true, false] },
+  recentlyAdded: { viewMode: ['posters', 'list'], fitContent: [true, false] },
+};
+
+function saveConfig(cfg) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = CONFIG_PATH + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2));
+  fs.renameSync(tmp, CONFIG_PATH);
+}
+
+// ---------- helpers ----------
+
+// Errors thrown by testers carry a user-facing message; network errors get mapped.
+function fail(message) {
+  const err = new Error(message);
+  err.friendly = true;
+  throw err;
+}
+
+function normalizeUrl(raw) {
+  let url = (raw || '').trim().replace(/\/+$/, '');
+  if (!url) fail('Enter a URL first');
+  if (!/^https?:\/\//i.test(url)) url = 'http://' + url;
+  try {
+    new URL(url);
+  } catch {
+    fail('That URL is not valid');
+  }
+  return url;
+}
+
+async function request(url, { headers = {}, timeoutMs = TEST_TIMEOUT_MS } = {}) {
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json', ...headers },
+    signal: AbortSignal.timeout(timeoutMs),
+    redirect: 'follow',
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch {}
+  return { res, json };
+}
+
+function friendlyError(e) {
+  if (e.friendly) return e.message;
+  if (e.name === 'TimeoutError' || e.name === 'AbortError') {
+    return `No response after ${TEST_TIMEOUT_MS / 1000}s — check the host and port`;
+  }
+  const cause = e.cause || {};
+  if (/bad port/i.test(cause.message || '')) return 'That port is on the browser/fetch blocked list — check the port number';
+  const code = cause.code || (cause.errors && cause.errors[0] && cause.errors[0].code) || e.code;
+  switch (code) {
+    case 'ECONNREFUSED': return 'Connection refused — nothing is listening on that port';
+    case 'ENOTFOUND':
+    case 'EAI_AGAIN': return 'Host not found — check the address';
+    case 'EHOSTUNREACH':
+    case 'ENETUNREACH': return 'Host unreachable from the NestX container';
+    case 'ECONNRESET': return 'Connection was reset — is that the right port and protocol?';
+    case 'DEPTH_ZERO_SELF_SIGNED_CERT':
+    case 'SELF_SIGNED_CERT_IN_CHAIN':
+    case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':
+    case 'ERR_TLS_CERT_ALTNAME_INVALID':
+    case 'CERT_HAS_EXPIRED':
+      return 'HTTPS certificate could not be verified — try http:// on the LAN';
+    default: return e.message || 'Connection failed';
+  }
+}
+
+// ---------- integration testers ----------
+// Each tester resolves to { version, detail? } or throws a friendly error.
+
+function arrTester(name, apiVersion) {
+  return async ({ url, apiKey }) => {
+    if (!apiKey) fail('Enter the API key (Settings → General in ' + name + ')');
+    const { res, json } = await request(`${url}/api/${apiVersion}/system/status`, {
+      headers: { 'X-Api-Key': apiKey },
+    });
+    if (res.status === 401 || res.status === 403) fail('The API key was rejected');
+    if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
+    if (!json || !json.version) fail(`Reached the host, but it does not answer like ${name}`);
+    if (json.appName && json.appName.toLowerCase() !== name.toLowerCase()) {
+      fail(`That URL answers as ${json.appName}, not ${name}`);
+    }
+    return { version: json.version };
+  };
+}
+
+const TESTERS = {
+  radarr: arrTester('Radarr', 'v3'),
+  sonarr: arrTester('Sonarr', 'v3'),
+  prowlarr: arrTester('Prowlarr', 'v1'),
+
+  seerr: async ({ url, apiKey }) => {
+    if (!apiKey) fail('Enter the API key (Settings → General)');
+    const { res, json } = await request(`${url}/api/v1/settings/about`, {
+      headers: { 'X-Api-Key': apiKey },
+    });
+    if (res.status === 401 || res.status === 403) fail('The API key was rejected');
+    if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
+    if (!json || !json.version) fail('Reached the host, but it does not answer like Overseerr/Jellyseerr');
+    return { version: json.version };
+  },
+
+  sabnzbd: async ({ url, apiKey }) => {
+    if (!apiKey) fail('Enter the API key (Config → General)');
+    const { res, json } = await request(
+      `${url}/api?mode=queue&output=json&apikey=${encodeURIComponent(apiKey)}`
+    );
+    if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
+    if (json && json.error) fail(/api ?key/i.test(json.error) ? 'The API key was rejected' : json.error);
+    if (!json || !json.queue || !json.queue.version) {
+      fail('Reached the host, but it does not answer like SABnzbd');
+    }
+    return { version: json.queue.version };
+  },
+
+  tautulli: async ({ url, apiKey }) => {
+    if (!apiKey) fail('Enter the API key (Settings → Web Interface)');
+    const { res, json } = await request(
+      `${url}/api/v2?apikey=${encodeURIComponent(apiKey)}&cmd=get_tautulli_info`
+    );
+    if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
+    const r = json && json.response;
+    if (!r) fail('Reached the host, but it does not answer like Tautulli');
+    if (r.result !== 'success') fail(r.message || 'The API key was rejected');
+    return { version: r.data && r.data.tautulli_version };
+  },
+
+  speedtest: async ({ url, apiKey }) => {
+    const { res, json } = await request(`${url}/api/healthcheck`);
+    if (!res.ok || !json || !json.message) {
+      fail('Reached the host, but it does not answer like Speedtest Tracker');
+    }
+    if (apiKey) {
+      const check = await request(`${url}/api/v1/results/latest`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (check.res.status === 401 || check.res.status === 403) fail('The API token was rejected');
+      return { version: null, detail: 'Healthy, API token accepted' };
+    }
+    // The Speedtest Tracker API does not expose a version number.
+    return { version: null, detail: 'Healthy (no API token to verify)' };
+  },
+
+  tmdb: async ({ url, apiKey }) => {
+    if (!apiKey) fail('Enter an API key or v4 read access token');
+    const base = url || 'https://api.themoviedb.org/3';
+    const isV4Token = apiKey.startsWith('eyJ');
+    const target = isV4Token
+      ? `${base}/configuration`
+      : `${base}/configuration?api_key=${encodeURIComponent(apiKey)}`;
+    const { res, json } = await request(target, {
+      headers: isV4Token ? { Authorization: `Bearer ${apiKey}` } : {},
+    });
+    if (res.status === 401) fail('The API key was rejected');
+    if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
+    if (!json || !json.images) fail('Reached the host, but it does not answer like the TMDB API');
+    return { version: null, detail: isV4Token ? 'API v3, v4 token accepted' : 'API v3, key accepted' };
+  },
+};
+
+// ---------- tasks: scheduled fetchers feeding dashboard cards ----------
+// Each task polls its source integration on config.tasks[id].interval (seconds)
+// and stores a lean display shape in an in-memory cache served by GET /api/data.
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function sessionTitle(s) {
+  if (s.media_type === 'episode') {
+    const code = `S${pad2(s.parent_media_index || 0)}E${pad2(s.media_index || 0)}`;
+    return [s.grandparent_title, code, s.title].filter(Boolean).join(' · ');
+  }
+  if (s.media_type === 'track') {
+    return [s.grandparent_title, s.title].filter(Boolean).join(' · ');
+  }
+  return s.full_title || s.title || 'Unknown';
+}
+
+function mapSession(s) {
+  return {
+    id: s.session_key,
+    user: s.friendly_name || s.username || 'Unknown',
+    title: sessionTitle(s),
+    year: s.year || null,
+    mediaType: s.media_type,
+    state: s.state, // playing | paused | buffering
+    progress: Number(s.progress_percent) || 0,
+    viewOffsetMs: Number(s.view_offset) || 0,
+    durationMs: Number(s.duration) || 0,
+    player: [s.product, s.player].filter(Boolean).join(' · '),
+    transcodeDecision: s.transcode_decision, // direct play | copy | transcode
+    videoDecision: s.video_decision,
+    audioDecision: s.audio_decision,
+    container: s.container || null,
+    streamContainer: s.stream_container || null,
+    resolution: s.video_full_resolution || s.video_resolution || null,
+    streamResolution: s.stream_video_full_resolution || null,
+    audioCodec: s.audio_codec || null,
+    streamAudioCodec: s.stream_audio_codec || null,
+    subtitleLanguage: s.subtitle_language || null,
+    subtitleCode: s.subtitle_language_code || null,
+    location: s.location || null, // lan | wan
+    bandwidthKbps: Number(s.bandwidth) || 0,
+    qualityProfile: s.quality_profile || null,
+  };
+}
+
+function mapRecentItem(i) {
+  const mt = i.media_type;
+  let title = i.title;
+  let sub = '';
+  if (mt === 'movie') { title = i.title; sub = i.year ? String(i.year) : 'Movie'; }
+  else if (mt === 'episode') { title = i.grandparent_title; sub = `S${pad2(i.parent_media_index || 0)}E${pad2(i.media_index || 0)} · ${i.title}`; }
+  else if (mt === 'season') { title = i.parent_title; sub = i.title; }
+  else if (mt === 'show') { title = i.title; sub = 'New series'; }
+  else if (mt === 'album') { title = i.parent_title; sub = i.title; }
+  else if (mt === 'track') { title = i.grandparent_title; sub = i.title; }
+  const thumb = (mt === 'episode' || mt === 'season')
+    ? (i.grandparent_thumb || i.parent_thumb || i.thumb)
+    : (i.thumb || i.parent_thumb);
+  return {
+    id: i.rating_key,
+    mediaType: mt,
+    title: title || i.full_title || 'Unknown',
+    sub,
+    addedAt: (Number(i.added_at) || 0) * 1000,
+    thumb: thumb || null,
+    library: i.library_name || null,
+  };
+}
+
+// Open-Meteo geocoding results, keyed by lowercased location string.
+const geoCache = {};
+
+async function geocode(name) {
+  const key = name.toLowerCase();
+  if (geoCache[key]) return geoCache[key];
+  const { res, json } = await request(
+    `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(name)}`
+  );
+  const hit = res.ok && json && json.results && json.results[0];
+  if (!hit) fail(`Could not find “${name}” — try a plain city name`);
+  geoCache[key] = {
+    lat: hit.latitude,
+    lon: hit.longitude,
+    label: [hit.name, hit.country_code].filter(Boolean).join(', '),
+  };
+  return geoCache[key];
+}
+
+const TASKS = {
+  activeStreams: {
+    label: 'Active streams',
+    defaultInterval: 60,
+    ready(cfg) {
+      const i = cfg.integrations.tautulli;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const integration = cfg.integrations.tautulli;
+      const url = normalizeUrl(integration.url);
+      const { res, json } = await request(
+        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_activity`
+      );
+      if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
+      const r = json && json.response;
+      if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
+      const d = r.data || {};
+      const sessions = (d.sessions || []).map(mapSession);
+      return {
+        streamCount: Number(d.stream_count) || sessions.length,
+        totalBandwidthKbps: Number(d.total_bandwidth) || 0,
+        sessions,
+      };
+    },
+  },
+
+  recentlyAdded: {
+    label: 'Recently added',
+    defaultInterval: 300,
+    ready(cfg) {
+      const i = cfg.integrations.tautulli;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const integration = cfg.integrations.tautulli;
+      const url = normalizeUrl(integration.url);
+      const { res, json } = await request(
+        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_recently_added&count=30`
+      );
+      if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
+      const r = json && json.response;
+      if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
+      const items = ((r.data && r.data.recently_added) || []).map(mapRecentItem);
+      return { items };
+    },
+  },
+
+  weather: {
+    label: 'Weather',
+    defaultInterval: 900,
+    ready(cfg) {
+      const w = cfg.widgets.weather;
+      return !!(w && w.enabled && w.location);
+    },
+    async run(cfg) {
+      const w = cfg.widgets.weather;
+      const geo = await geocode(w.location);
+      const units = w.units === 'fahrenheit' ? 'fahrenheit' : 'celsius';
+      const { res, json } = await request(
+        `https://api.open-meteo.com/v1/forecast?latitude=${geo.lat}&longitude=${geo.lon}` +
+        `&current=temperature_2m,weather_code,is_day&temperature_unit=${units}`
+      );
+      if (!res.ok || !json || !json.current) fail('Open-Meteo did not answer as expected');
+      return {
+        temp: Math.round(json.current.temperature_2m),
+        unit: units === 'fahrenheit' ? '°F' : '°C',
+        code: json.current.weather_code,
+        isDay: !!json.current.is_day,
+        place: geo.label,
+      };
+    },
+  },
+};
+
+const dataCache = {};
+const taskTimers = {};
+
+function taskInterval(cfg, id) {
+  const entry = cfg.tasks[id];
+  const secs = entry && Number(entry.interval);
+  return Math.max(10, secs || TASKS[id].defaultInterval);
+}
+
+async function runTask(id) {
+  const cfg = loadConfig();
+  const task = TASKS[id];
+  if (!task.ready(cfg)) {
+    dataCache[id] = { ok: false, error: 'notConfigured', fetchedAt: Date.now() };
+    return dataCache[id];
+  }
+  try {
+    const data = await task.run(cfg);
+    dataCache[id] = { ok: true, data, fetchedAt: Date.now() };
+  } catch (e) {
+    dataCache[id] = { ok: false, error: friendlyError(e), fetchedAt: Date.now() };
+  }
+  return dataCache[id];
+}
+
+function scheduleTasks() {
+  const cfg = loadConfig();
+  for (const id of Object.keys(TASKS)) {
+    clearInterval(taskTimers[id]);
+    runTask(id);
+    taskTimers[id] = setInterval(() => runTask(id), taskInterval(cfg, id) * 1000);
+  }
+}
+
+// ---------- routes ----------
+
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', app: 'NestX', version: pkg.version });
+});
+
+app.get('/api/config', (req, res) => {
+  res.json(loadConfig());
+});
+
+// Merges only the top-level sections present in the body: integrations, tasks, layout.
+app.post('/api/config', (req, res) => {
+  const body = req.body || {};
+  const cfg = loadConfig();
+  let touched = false;
+  let reschedule = false;
+
+  if (body.integrations && typeof body.integrations === 'object') {
+    const integrations = {};
+    for (const [id, value] of Object.entries(body.integrations)) {
+      if (!TESTERS[id] || !value || typeof value !== 'object') continue;
+      integrations[id] = {
+        url: String(value.url || '').trim(),
+        apiKey: String(value.apiKey || '').trim(),
+      };
+    }
+    reschedule = reschedule || JSON.stringify(integrations) !== JSON.stringify(cfg.integrations);
+    cfg.integrations = integrations;
+    touched = true;
+  }
+
+  if (body.tasks && typeof body.tasks === 'object') {
+    const tasks = {};
+    for (const [id, value] of Object.entries(body.tasks)) {
+      if (!TASKS[id] || !value || typeof value !== 'object') continue;
+      const interval = Number(value.interval);
+      if (!Number.isFinite(interval)) continue;
+      tasks[id] = { interval: Math.min(86400, Math.max(10, Math.round(interval))) };
+    }
+    reschedule = reschedule || JSON.stringify(tasks) !== JSON.stringify(cfg.tasks);
+    cfg.tasks = tasks;
+    touched = true;
+  }
+
+  if (Array.isArray(body.layout)) {
+    cfg.layout = body.layout
+      .filter((n) => n && TASKS[n.id])
+      .map((n) => ({
+        id: n.id,
+        x: Math.max(0, Number(n.x) || 0),
+        y: Math.max(0, Number(n.y) || 0),
+        w: Math.max(1, Number(n.w) || 1),
+        h: Math.max(1, Number(n.h) || 1),
+      }));
+    touched = true;
+  }
+
+  if (body.cards && typeof body.cards === 'object') {
+    const cards = {};
+    for (const [id, value] of Object.entries(body.cards)) {
+      const allowed = CARD_SETTINGS[id];
+      if (!allowed || !value || typeof value !== 'object') continue;
+      const entry = {};
+      for (const [key, values] of Object.entries(allowed)) {
+        if (values.includes(value[key])) entry[key] = value[key];
+      }
+      cards[id] = entry;
+    }
+    cfg.cards = cards;
+    touched = true;
+  }
+
+  if (body.general && typeof body.general === 'object') {
+    cfg.general = sanitizeGeneral(body.general);
+    touched = true;
+  }
+
+  if (body.widgets && typeof body.widgets === 'object') {
+    const widgets = sanitizeWidgets(body.widgets);
+    reschedule = reschedule || JSON.stringify(widgets) !== JSON.stringify(cfg.widgets);
+    cfg.widgets = widgets;
+    touched = true;
+  }
+
+  if (body.appearance && typeof body.appearance === 'object') {
+    cfg.appearance = {
+      theme: THEME_IDS.includes(body.appearance.theme)
+        ? body.appearance.theme
+        : (cfg.appearance.theme || 'canopy'),
+      background: sanitizeBackground(
+        body.appearance.background !== undefined ? body.appearance.background : cfg.appearance.background
+      ),
+      topbar: sanitizeTopbar(
+        body.appearance.topbar !== undefined ? body.appearance.topbar : cfg.appearance.topbar
+      ),
+      grid: sanitizeGridPrefs(
+        body.appearance.grid !== undefined ? body.appearance.grid : cfg.appearance.grid
+      ),
+    };
+    touched = true;
+  }
+
+  if (!touched) {
+    return res.status(400).json({ error: 'Expected integrations, tasks, layout, cards, or appearance' });
+  }
+  saveConfig(cfg);
+  if (reschedule) scheduleTasks();
+  res.json(cfg);
+});
+
+app.get('/api/data', (req, res) => {
+  const cfg = loadConfig();
+  const out = {};
+  for (const id of Object.keys(TASKS)) {
+    out[id] = {
+      ...(dataCache[id] || { ok: false, error: 'pending', fetchedAt: null }),
+      interval: taskInterval(cfg, id),
+    };
+  }
+  res.json(out);
+});
+
+app.post('/api/tasks/:id/run', async (req, res) => {
+  if (!TASKS[req.params.id]) return res.status(404).json({ error: 'Unknown task' });
+  res.json(await runTask(req.params.id));
+});
+
+// Poster proxy: streams artwork via Tautulli's pms_image_proxy so the browser
+// never needs the Tautulli URL or API key. Only Plex-style paths are accepted.
+app.get('/api/art', async (req, res) => {
+  const cfg = loadConfig();
+  const t = cfg.integrations.tautulli;
+  const img = String(req.query.img || '');
+  if (!t || !t.url || !t.apiKey || !img.startsWith('/')) return res.status(404).end();
+  const w = Math.min(600, Math.max(50, parseInt(req.query.w, 10) || 300));
+  const h = Math.min(900, Math.max(50, parseInt(req.query.h, 10) || 450));
+  try {
+    const url = `${normalizeUrl(t.url)}/api/v2?apikey=${encodeURIComponent(t.apiKey)}` +
+      `&cmd=pms_image_proxy&img=${encodeURIComponent(img)}&width=${w}&height=${h}`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return res.status(502).end();
+    res.set('Content-Type', r.headers.get('content-type') || 'image/jpeg');
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.send(Buffer.from(await r.arrayBuffer()));
+  } catch {
+    res.status(502).end();
+  }
+});
+
+app.post('/api/test', async (req, res) => {
+  const { service, url, apiKey } = req.body || {};
+  const tester = TESTERS[service];
+  if (!tester) return res.status(400).json({ ok: false, error: 'Unknown service' });
+  try {
+    const input = {
+      url: service === 'tmdb' && !(url || '').trim()
+        ? 'https://api.themoviedb.org/3'
+        : normalizeUrl(url),
+      apiKey: String(apiKey || '').trim(),
+    };
+    const result = await tester(input);
+    res.json({ ok: true, version: result.version || null, detail: result.detail || null });
+  } catch (e) {
+    res.json({ ok: false, error: friendlyError(e) });
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`NestX v${pkg.version} listening on port ${PORT}`);
+  scheduleTasks();
+});

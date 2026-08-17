@@ -1,0 +1,99 @@
+# NestX
+
+A self-hosted home dashboard where your services come home to roost. Runs on port **6910**.
+
+## Dashboard
+
+Cards live on a grid ([gridstack.js](https://github.com/gridstack/gridstack.js)) that is
+locked during normal use. Hover the topbar and choose **Edit dashboard** to unlock it: drag
+cards by their header, resize from the bottom-right corner, and use the per-card refresh and
+settings buttons, which only show while editing. The layout saves automatically; **Done
+editing** locks the grid again. On phones the grid stacks into one column without touching
+your saved layout.
+
+Current cards:
+
+- **Recently added** (Tautulli) — what just landed in your libraries and when. Two views in
+  its card settings: **Posters**, a strip you grab with the mouse and throw sideways with
+  momentum, or **List**, one compact line per item with a type chip and "3h ago" timing.
+  Artwork is proxied through NestX, so the browser never sees your Tautulli URL or key.
+- **Active streams** (Tautulli) — one row per stream with progress bar, elapsed/total time,
+  username and player, plus badges for play state, Direct Play / Direct Stream / Transcode,
+  container (`mkv → mp4` when converting), resolution, subtitle language, LAN/WAN, and
+  bandwidth. The header shows total stream count and bandwidth, when the data was last
+  fetched, and a refresh-now button.
+
+Data is fetched by server-side tasks on a schedule (Settings → **Tasks**, presets from every
+15 seconds to every 24 hours). The browser only polls NestX's cached copy, so short
+intervals don't hammer your services from every open tab.
+
+Each card has a gear button with its own settings — Active streams offers a **view mode**:
+Normal (badges, player, timing) or Compact (one slim line per stream).
+
+Settings → **Appearance** themes the entire app — dashboard, cards, and settings — with six
+palettes: Night Canopy (default), First Light (light), Midnight Slate, Ember, Mossbed, and
+Plum Dusk. Themes are token sets in `public/style.css`; adding one is a single CSS block
+plus matching entries in `THEME_IDS` (server.js) and `THEMES` (app.js).
+
+The background is separate from the theme and shared by every page — dashboard and
+settings alike: a near-black color by default (`#0f1013`), or your own color, two-color
+gradient, or image URL (Appearance → Background). The top bar is also customizable there
+(theme strip, solid color, or fully transparent, with optional blur) and likewise spans
+every page. Stream progress bars are large and color themselves by progress — red-orange
+early, amber midway, vibrant green near the end.
+
+## Top bar widgets
+
+Settings → **Widgets** toggles what lives in the top bar on every page:
+
+- **Search bar** — type and press Enter to search in a new tab. Configure the redirect URL
+  (terms are appended, or replace `{query}`) and the placeholder text.
+- **Weather** — current conditions from [Open-Meteo](https://open-meteo.com), no API key
+  needed. Set a location name and °C/°F; fetched on the Tasks schedule (15 min default).
+- **Date & time** — a clock in your device's locale format.
+
+## Run it
+
+```bash
+docker compose up -d --build
+```
+
+Then open `http://<your-server-ip>:6910`.
+
+Or without compose:
+
+```bash
+docker build -t nestx .
+docker run -d --name nestx -p 6910:6910 -v /path/to/appdata/nestx:/app/data --restart unless-stopped nestx
+```
+
+Settings are stored in `/app/data/config.json` — mount it to keep them across updates.
+
+## Integrations
+
+Settings → Integrations connects NestX to:
+
+| Service | Default port | Test endpoint | Shows |
+| --- | --- | --- | --- |
+| Seerr (Overseerr/Jellyseerr) | 5055 | `/api/v1/settings/about` | version |
+| Prowlarr | 9696 | `/api/v1/system/status` | version |
+| Radarr | 7878 | `/api/v3/system/status` | version |
+| SABnzbd | 8080 | `/api?mode=queue` | version |
+| Sonarr | 8989 | `/api/v3/system/status` | version |
+| Speedtest Tracker | 2216 | `/api/healthcheck` + token check | health (its API exposes no version) |
+| Tautulli | 8181 | `/api/v2?cmd=get_tautulli_info` | version |
+| TMDB | cloud | `/3/configuration` | key validity (v3 key or v4 token) |
+
+Connection tests run from the NestX server, not your browser, so there are no CORS issues —
+but it also means the URLs must be reachable **from the container**. Use LAN IPs
+(e.g. `http://192.168.1.10:7878`), not `localhost`.
+
+Tips in the URL fields:
+
+- Type a bare IP and it becomes `http://ip:defaultport` when you leave the field.
+- The copy button next to any URL applies that host to every other service with its default port.
+
+## Notes
+
+- API keys are stored in plain text in `config.json`, same as most dashboard apps — keep NestX on your LAN.
+- Self-signed HTTPS certificates are rejected; use `http://` on the LAN or a trusted cert.

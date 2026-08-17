@@ -1,0 +1,16 @@
+{
+  "name": "nestx",
+  "version": "0.1.0",
+  "description": "NestX — a self-hosted home dashboard where your services come home to roost.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "gridstack": "^13.0.2"
+  }
+}

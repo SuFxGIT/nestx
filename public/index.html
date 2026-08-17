@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" class="hide-scrollbars">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NestX</title>
+  <script>try{var t=localStorage.getItem('nestx-theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/vendor/gridstack/gridstack.min.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="wordmark" href="#/" aria-label="NestX dashboard">Nest<span class="wordmark-x">X</span></a>
+    <div class="topwidgets-center" id="tw-center"></div>
+    <div class="topbar-right">
+      <div class="topwidgets-info" id="tw-info"></div>
+      <nav class="topnav" aria-label="Main">
+        <a href="#/" data-nav="dashboard">Dashboard</a>
+        <button id="edit-btn" type="button" aria-pressed="false">Edit dashboard</button>
+        <a href="#/settings" data-nav="settings">Settings</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="view" class="view" tabindex="-1"></main>
+
+  <div id="savebar" class="savebar" hidden>
+    <span class="savebar-text">You have unsaved changes</span>
+    <div class="savebar-actions">
+      <button id="discard-btn" class="btn btn-ghost" type="button">Discard</button>
+      <button id="save-btn" class="btn btn-primary" type="button">Save changes</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/vendor/gridstack/gridstack-all.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

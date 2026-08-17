@@ -1,0 +1,1635 @@
+'use strict';
+
+const SERVICES = [
+  { id: 'seerr', name: 'Seerr', sub: 'Overseerr / Jellyseerr', port: 5055, color: '#6f6cf1', keyLabel: 'API key' },
+  { id: 'prowlarr', name: 'Prowlarr', sub: 'Indexer manager', port: 9696, color: '#e66000', keyLabel: 'API key' },
+  { id: 'radarr', name: 'Radarr', sub: 'Movies', port: 7878, color: '#ffc230', keyLabel: 'API key' },
+  { id: 'sabnzbd', name: 'SABnzbd', sub: 'Usenet downloads', port: 8080, color: '#fbb03b', keyLabel: 'API key' },
+  { id: 'sonarr', name: 'Sonarr', sub: 'Series', port: 8989, color: '#35c5f0', keyLabel: 'API key' },
+  { id: 'speedtest', name: 'Speedtest Tracker', sub: 'Speed history', port: 2216, color: '#38bdf8', keyLabel: 'API token (optional)' },
+  { id: 'tautulli', name: 'Tautulli', sub: 'Plex activity', port: 8181, color: '#e5a00d', keyLabel: 'API key' },
+  { id: 'tmdb', name: 'TMDB', sub: 'The Movie Database', color: '#01b4e4', keyLabel: 'API key or v4 token', fixedUrl: 'https://api.themoviedb.org/3' },
+];
+
+const TASK_DEFS = [
+  { id: 'activeStreams', label: 'Active streams', sourceName: 'Tautulli', desc: 'Feeds the Active streams card', defaultInterval: 60 },
+  { id: 'recentlyAdded', label: 'Recently added', sourceName: 'Tautulli', desc: 'Feeds the Recently added card', defaultInterval: 300 },
+  { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900 },
+];
+
+const MEDIA_TYPE_LABELS = { movie: 'Movie', episode: 'Episode', season: 'Season', show: 'Series', album: 'Album', track: 'Track' };
+
+const WIDGET_DEFAULTS = {
+  search: { enabled: false, url: 'https://www.google.com/search?q=', placeholder: 'Search the web…' },
+  weather: { enabled: false, location: '', units: 'celsius' },
+  datetime: { enabled: false },
+};
+
+const WMO_LABELS = {
+  0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Rime fog',
+  51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle',
+  61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain',
+  71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains',
+  80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Snow showers',
+  95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm',
+};
+
+function weatherEmoji(code, isDay) {
+  if (code === 0) return isDay ? '☀️' : '🌙';
+  if (code === 1 || code === 2) return isDay ? '🌤️' : '☁️';
+  if (code === 3) return '☁️';
+  if (code === 45 || code === 48) return '🌫️';
+  if (code >= 51 && code <= 57) return '🌦️';
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return '🌧️';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return '🌨️';
+  if (code >= 95) return '⛈️';
+  return '🌡️';
+}
+
+const INTERVAL_PRESETS = [
+  { value: 15, label: 'Every 15 seconds' },
+  { value: 30, label: 'Every 30 seconds' },
+  { value: 60, label: 'Every minute' },
+  { value: 300, label: 'Every 5 minutes' },
+  { value: 900, label: 'Every 15 minutes' },
+  { value: 1800, label: 'Every 30 minutes' },
+  { value: 3600, label: 'Every hour' },
+  { value: 21600, label: 'Every 6 hours' },
+  { value: 43200, label: 'Every 12 hours' },
+  { value: 86400, label: 'Every 24 hours' },
+];
+
+// 19px rows (LAYOUT_SCALE 4 on the server) — fine-grained vertical resizing
+const GRID_CELL = 19;
+const GRID_MARGIN = 6;
+const GRID_MIN_ROWS = 8;
+
+const DEFAULT_LAYOUT = [
+  { id: 'activeStreams', x: 0, y: 0, w: 6, h: 16 },
+  { id: 'recentlyAdded', x: 6, y: 0, w: 6, h: 16 },
+];
+
+const ICONS = {
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.52.86l10.5-6.5a1 1 0 0 0 0-1.72L9.52 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.4" height="14" rx="1.2"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.2"/></svg>',
+  buffering: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>',
+};
+
+const THEMES = [
+  { id: 'canopy', name: 'Night Canopy', desc: 'Deep pine and egg amber — the default.', sw: { bg: '#0e1411', surface: '#151d19', text: '#e9ede7', muted: '#90a295', accent: '#e8a33d', ok: '#3ddc64', err: '#ff5c47' } },
+  { id: 'dawn', name: 'First Light', desc: 'Warm paper and straw for daylight rooms.', sw: { bg: '#f4f1e8', surface: '#fbf9f3', text: '#262d24', muted: '#6d745f', accent: '#b0730f', ok: '#13a544', err: '#dd2f1f' } },
+  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent.', sw: { bg: '#0e1116', surface: '#151a21', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#2ee08a', err: '#ff5d52' } },
+  { id: 'ember', name: 'Ember', desc: 'Warm charcoal and banked-fire orange.', sw: { bg: '#151010', surface: '#1d1614', text: '#ede7e3', muted: '#a39288', accent: '#e0763a', ok: '#4fdd66', err: '#ff4f43' } },
+  { id: 'moss', name: 'Mossbed', desc: 'Green on green, only the lichen glows.', sw: { bg: '#0c110c', surface: '#131a12', text: '#e7ece5', muted: '#8fa189', accent: '#97c46a', ok: '#3ee06a', err: '#ff6248' } },
+  { id: 'plum', name: 'Plum Dusk', desc: 'Violet dusk with a heather accent.', sw: { bg: '#120f16', surface: '#191521', text: '#eae6ef', muted: '#9a91a8', accent: '#b88ae0', ok: '#3ce072', err: '#ff5a4d' } },
+];
+
+const NEST_SVG = `
+<svg viewBox="0 0 200 120" role="img" aria-label="An empty nest with two eggs">
+  <ellipse cx="86" cy="52" rx="13" ry="17" fill="var(--accent)" transform="rotate(-8 86 52)"/>
+  <ellipse cx="113" cy="55" rx="11.5" ry="15.5" fill="var(--muted)" transform="rotate(7 113 55)"/>
+  <path d="M18 58 C 40 108, 160 108, 182 58" fill="none" stroke="var(--twig1)" stroke-width="9" stroke-linecap="round"/>
+  <path d="M34 64 C 55 100, 145 100, 166 64" fill="none" stroke="var(--twig2)" stroke-width="7" stroke-linecap="round"/>
+  <path d="M52 70 C 70 94, 130 94, 148 70" fill="none" stroke="var(--twig3)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M18 58 l -12 -7 M30 70 l -13 -3 M182 58 l 12 -7 M170 70 l 13 -3" fill="none" stroke="var(--twig1)" stroke-width="3" stroke-linecap="round"/>
+</svg>`;
+
+const view = document.getElementById('view');
+const savebar = document.getElementById('savebar');
+const toastEl = document.getElementById('toast');
+const editBtn = document.getElementById('edit-btn');
+
+let editMode = false;
+
+let savedConfig = { integrations: {}, tasks: {}, layout: [], cards: {}, widgets: {}, general: {}, appearance: {} };
+let draft = null; // unsaved settings edits; survives tab and page switches
+let settingsTab = 'integrations';
+let results = {}; // last connection-test result per service
+let toastTimer = null;
+
+let grid = null;
+let pollTimer = null;
+let layoutSaveTimer = null;
+let lastData = null;
+
+// ---------- utilities ----------
+
+function toast(message) {
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
+}
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') node.className = v;
+    else if (k === 'html') node.innerHTML = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const child of children) {
+    if (child == null) continue;
+    node.append(child.nodeType ? child : document.createTextNode(child));
+  }
+  return node;
+}
+
+function getService(id) {
+  return SERVICES.find((s) => s.id === id);
+}
+
+function getInput(serviceId, field) {
+  return view.querySelector(`[data-service="${serviceId}"] input[data-field="${field}"]`);
+}
+
+function formatClock(ms) {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function formatAgo(ts) {
+  if (!ts) return '';
+  const secs = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (secs < 60) return `${secs}s ago`;
+  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
+  if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`;
+  return `${Math.floor(secs / 86400)}d ago`;
+}
+
+// Progress-driven color: red-orange at the start, through amber, to vibrant green at the end.
+function progressHue(p) {
+  return Math.round(8 + (Math.min(100, Math.max(0, p)) / 100) * 134);
+}
+
+function progressColor(p) {
+  return `hsl(${progressHue(p)} 85% 55%)`;
+}
+
+function progressGlow(p) {
+  return `0 0 14px hsl(${progressHue(p)} 85% 55% / 0.35)`;
+}
+
+function intervalLabel(secs) {
+  const preset = INTERVAL_PRESETS.find((p) => p.value === secs);
+  if (preset) return preset.label.replace('Every ', 'every ');
+  return `every ${secs}s`;
+}
+
+// ---------- dashboard edit mode ----------
+
+function updateEditButton() {
+  editBtn.textContent = editMode ? 'Done editing' : 'Edit dashboard';
+  editBtn.classList.toggle('active', editMode);
+  editBtn.setAttribute('aria-pressed', String(editMode));
+}
+
+function toggleEditMode() {
+  if (location.hash.startsWith('#/settings')) {
+    editMode = true;
+    location.hash = '#/'; // render() picks up the edit state
+  } else {
+    editMode = !editMode;
+    view.classList.toggle('editing', editMode);
+    if (grid) grid.setStatic(!editMode);
+    updateEditButton();
+  }
+  if (editMode) toast('Drag cards by their header; resize from the corner');
+}
+
+// ---------- theme ----------
+
+function currentTheme() {
+  return savedConfig.appearance.theme || 'canopy';
+}
+
+function applyTheme(id) {
+  document.documentElement.dataset.theme = id;
+  try { localStorage.setItem('nestx-theme', id); } catch {}
+}
+
+async function saveAppearance(patch) {
+  const appearance = { ...savedConfig.appearance, ...patch };
+  try {
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appearance }),
+    });
+    if (!res.ok) throw new Error();
+    savedConfig = await res.json();
+    return true;
+  } catch {
+    toast('Could not save appearance');
+    return false;
+  }
+}
+
+async function selectTheme(theme) {
+  applyTheme(theme.id);
+  if (await saveAppearance({ theme: theme.id })) toast(`Theme: ${theme.name}`);
+  if (location.hash.startsWith('#/settings')) render();
+}
+
+// ---------- dashboard background ----------
+
+const DEFAULT_BACKGROUND = { type: 'color', color: '#0f1013', from: '#0f1013', to: '#1a1f2b', angle: '180deg', url: '' };
+
+function currentBackground() {
+  return { ...DEFAULT_BACKGROUND, ...(savedConfig.appearance.background || {}) };
+}
+
+function resolveBackground(bg) {
+  if (!bg || bg.type === 'theme') return '';
+  if (bg.type === 'color') return bg.color;
+  if (bg.type === 'gradient') return `linear-gradient(${bg.angle}, ${bg.from}, ${bg.to})`;
+  if (bg.type === 'image' && bg.url) {
+    const url = bg.url.replace(/["\\\n]/g, encodeURIComponent);
+    return `url("${url}") center / cover no-repeat fixed, ${DEFAULT_BACKGROUND.color}`;
+  }
+  return '';
+}
+
+// The custom background is shared: it sits behind the dashboard and settings alike.
+function applyBackground() {
+  document.body.style.background = resolveBackground(currentBackground());
+}
+
+// ---------- top bar: customization + widgets ----------
+
+const DEFAULT_TOPBAR = { style: 'theme', color: '#101014', blur: true };
+
+function currentTopbar() {
+  return { ...DEFAULT_TOPBAR, ...(savedConfig.appearance.topbar || {}) };
+}
+
+function applyTopbar() {
+  const tb = currentTopbar();
+  const header = document.querySelector('.topbar');
+  header.style.background = tb.style === 'color' ? tb.color : tb.style === 'transparent' ? 'transparent' : '';
+  header.style.backdropFilter = tb.blur ? '' : 'none';
+  header.style.webkitBackdropFilter = tb.blur ? '' : 'none';
+}
+
+// ---------- general settings ----------
+
+function currentGeneral() {
+  return { showScrollbars: false, ...(savedConfig.general || {}) };
+}
+
+function applyGeneral() {
+  document.documentElement.classList.toggle('hide-scrollbars', !currentGeneral().showScrollbars);
+}
+
+async function saveGeneral(patch) {
+  const general = { ...currentGeneral(), ...patch };
+  try {
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ general }),
+    });
+    if (!res.ok) throw new Error();
+    savedConfig = await res.json();
+    applyGeneral();
+    return true;
+  } catch {
+    toast('Could not save');
+    return false;
+  }
+}
+
+const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one' };
+
+function currentGridPrefs() {
+  return { ...DEFAULT_GRID_PREFS, ...(savedConfig.appearance.grid || {}) };
+}
+
+async function saveGridPrefs(patch) {
+  const gridPrefs = { ...currentGridPrefs(), ...patch };
+  if (await saveAppearance({ grid: gridPrefs })) render();
+}
+
+function currentWidgets() {
+  const widgets = {};
+  for (const [id, defaults] of Object.entries(WIDGET_DEFAULTS)) {
+    widgets[id] = { ...defaults, ...(savedConfig.widgets[id] || {}) };
+  }
+  return widgets;
+}
+
+function searchTarget(template, query) {
+  const encoded = encodeURIComponent(query);
+  return template.includes('{query}') ? template.replace('{query}', encoded) : template + encoded;
+}
+
+function updateClockWidget() {
+  const clock = document.querySelector('[data-widget="clock"]');
+  if (!clock) return;
+  const now = new Date();
+  clock.querySelector('.tw-time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  clock.querySelector('.tw-date').textContent = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function updateWeatherWidget() {
+  const chip = document.querySelector('[data-widget="weather"]');
+  if (!chip) return;
+  const entry = lastData && lastData.weather;
+  if (!entry || (!entry.ok && entry.error === 'pending')) {
+    chip.textContent = '…';
+    chip.title = 'Fetching the weather';
+    return;
+  }
+  if (!entry.ok) {
+    chip.textContent = '⚠︎';
+    chip.title = entry.error === 'notConfigured'
+      ? 'Set a location in Settings → Widgets'
+      : entry.error;
+    return;
+  }
+  const { temp, unit, code, isDay, place } = entry.data;
+  chip.textContent = `${weatherEmoji(code, isDay)} ${temp}${unit}`;
+  chip.title = `${WMO_LABELS[code] || 'Weather'} · ${place}`;
+}
+
+function renderTopWidgets() {
+  const center = document.getElementById('tw-center');
+  const info = document.getElementById('tw-info');
+  const widgets = currentWidgets();
+  center.textContent = '';
+  info.textContent = '';
+
+  if (widgets.search.enabled) {
+    const input = el('input', {
+      type: 'search',
+      class: 'topsearch-input',
+      placeholder: widgets.search.placeholder,
+      'aria-label': 'Search',
+      spellcheck: 'false',
+    });
+    const form = el('form', { class: 'topsearch' }, input);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (!q) return;
+      window.open(searchTarget(widgets.search.url, q), '_blank', 'noopener');
+      input.value = '';
+    });
+    center.append(form);
+  }
+
+  if (widgets.weather.enabled) {
+    info.append(el('span', { class: 'tw-chip', 'data-widget': 'weather' }, '…'));
+    updateWeatherWidget();
+  }
+
+  if (widgets.datetime.enabled) {
+    info.append(el('span', { class: 'tw-chip', 'data-widget': 'clock' },
+      el('span', { class: 'tw-time' }),
+      el('span', { class: 'tw-date' }),
+    ));
+    updateClockWidget();
+  }
+}
+
+// ---------- modal ----------
+
+let modalEl = null;
+
+function onModalKeydown(e) {
+  if (e.key === 'Escape') closeModal();
+}
+
+function closeModal() {
+  if (!modalEl) return;
+  modalEl.remove();
+  modalEl = null;
+  document.removeEventListener('keydown', onModalKeydown);
+}
+
+function openModal(title, ...content) {
+  closeModal();
+  modalEl = el('div', {
+    class: 'modal-overlay',
+    onclick: (e) => { if (e.target === modalEl) closeModal(); },
+  },
+    el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      el('div', { class: 'modal-head' },
+        el('span', { class: 'modal-title' }, title),
+        el('button', { type: 'button', class: 'input-btn modal-close', 'aria-label': 'Close', html: ICONS.close, onclick: closeModal }),
+      ),
+      el('div', { class: 'modal-body' }, ...content),
+    ),
+  );
+  document.body.append(modalEl);
+  document.addEventListener('keydown', onModalKeydown);
+}
+
+function segmented(current, options, onPick) {
+  const wrap = el('div', { class: 'seg', role: 'radiogroup' });
+  for (const opt of options) {
+    const btn = el('button', {
+      type: 'button',
+      class: 'seg-btn' + (current === opt.value ? ' active' : ''),
+      role: 'radio',
+      'aria-checked': String(current === opt.value),
+    }, opt.label);
+    btn.addEventListener('click', () => {
+      wrap.querySelectorAll('.seg-btn').forEach((b) => {
+        b.classList.remove('active');
+        b.setAttribute('aria-checked', 'false');
+      });
+      btn.classList.add('active');
+      btn.setAttribute('aria-checked', 'true');
+      onPick(opt.value);
+    });
+    wrap.append(btn);
+  }
+  return wrap;
+}
+
+// ---------- per-card settings ----------
+
+function cardSetting(cardId, key, fallback) {
+  const entry = savedConfig.cards[cardId];
+  return (entry && entry[key]) || fallback;
+}
+
+// When a card's "fit to content" is on, measure the body's natural height and
+// resize the grid item to match — gridstack animates the change.
+function fitCardToContent(cardId) {
+  if (!grid || cardSetting(cardId, 'fitContent', false) !== true) return;
+  const itemEl = view.querySelector(`.grid-stack-item[gs-id="${cardId}"]`);
+  if (!itemEl) return;
+  if (itemEl.classList.contains('ui-draggable-dragging') || itemEl.classList.contains('ui-resizable-resizing')) return;
+  const head = itemEl.querySelector('.widget-head');
+  const body = itemEl.querySelector('.widget-body');
+  if (!head || !body) return;
+  // collapse the body for a beat so scrollHeight reports intrinsic content height
+  const prevHeight = body.style.height;
+  const prevFlex = body.style.flex;
+  body.style.height = '0px';
+  body.style.flex = '0 0 auto';
+  const intrinsic = body.scrollHeight;
+  body.style.height = prevHeight;
+  body.style.flex = prevFlex;
+  const needed = head.offsetHeight + intrinsic + 2; // + card borders
+  const rows = Math.max(GRID_MIN_ROWS, Math.ceil((needed + GRID_MARGIN * 2) / GRID_CELL));
+  const node = itemEl.gridstackNode;
+  if (node && node.h !== rows) grid.update(itemEl, { h: rows });
+}
+
+async function saveCardSettings(cardId, patch) {
+  const cards = {
+    ...savedConfig.cards,
+    [cardId]: { ...(savedConfig.cards[cardId] || {}), ...patch },
+  };
+  try {
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cards }),
+    });
+    if (!res.ok) throw new Error();
+    savedConfig = await res.json();
+    return true;
+  } catch {
+    toast('Could not save card settings');
+    return false;
+  }
+}
+
+function fitContentField(cardId, rerenderBody) {
+  return el('div', { class: 'field' },
+    el('div', { class: 'field-switch' },
+      el('label', {}, 'Fit height to content'),
+      switchEl(cardSetting(cardId, 'fitContent', false) === true, 'Fit height to content', async (on) => {
+        if (await saveCardSettings(cardId, { fitContent: on })) {
+          rerenderBody();
+          fitCardToContent(cardId);
+        }
+      }),
+    ),
+    el('p', { class: 'field-hint' }, 'The card grows and shrinks with what’s inside — a new stream stretches it live.'),
+  );
+}
+
+function openActiveStreamsSettings() {
+  const seg = segmented(
+    cardSetting('activeStreams', 'viewMode', 'normal'),
+    [{ value: 'normal', label: 'Normal' }, { value: 'compact', label: 'Compact' }],
+    async (value) => {
+      if (await saveCardSettings('activeStreams', { viewMode: value })) {
+        renderActiveStreamsBody();
+      }
+    },
+  );
+  openModal('Active streams',
+    el('div', { class: 'field' },
+      el('label', {}, 'View mode'),
+      seg,
+      el('p', { class: 'field-hint' }, 'Normal is two lines with the progress bar inline. Compact fits each stream on one slim line.'),
+    ),
+    fitContentField('activeStreams', renderActiveStreamsBody),
+  );
+}
+
+function openRecentlyAddedSettings() {
+  const seg = segmented(
+    cardSetting('recentlyAdded', 'viewMode', 'posters'),
+    [{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }],
+    async (value) => {
+      if (await saveCardSettings('recentlyAdded', { viewMode: value })) {
+        renderRecentlyAddedBody();
+      }
+    },
+  );
+  openModal('Recently added',
+    el('div', { class: 'field' },
+      el('label', {}, 'View mode'),
+      seg,
+      el('p', { class: 'field-hint' }, 'Posters is a strip you can drag sideways with the mouse. List is one compact line per item.'),
+    ),
+    fitContentField('recentlyAdded', renderRecentlyAddedBody),
+  );
+}
+
+// ---------- settings draft ----------
+
+function settingsFromSaved() {
+  const integrations = {};
+  for (const s of SERVICES) {
+    const saved = savedConfig.integrations[s.id] || {};
+    integrations[s.id] = {
+      url: saved.url || s.fixedUrl || '',
+      apiKey: saved.apiKey || '',
+    };
+  }
+  const tasks = {};
+  for (const t of TASK_DEFS) {
+    const saved = savedConfig.tasks[t.id] || {};
+    tasks[t.id] = { interval: Number(saved.interval) || t.defaultInterval };
+  }
+  const widgets = {};
+  for (const [id, defaults] of Object.entries(WIDGET_DEFAULTS)) {
+    widgets[id] = { ...defaults, ...(savedConfig.widgets[id] || {}) };
+  }
+  return { integrations, tasks, widgets };
+}
+
+function ensureDraft() {
+  if (!draft) draft = settingsFromSaved();
+  return draft;
+}
+
+function updateSaveBar() {
+  const dirty = draft && JSON.stringify(draft) !== JSON.stringify(settingsFromSaved());
+  savebar.hidden = !(dirty && location.hash.startsWith('#/settings'));
+}
+
+async function saveDraft() {
+  if (!draft) return;
+  const btn = document.getElementById('save-btn');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ integrations: draft.integrations, tasks: draft.tasks, widgets: draft.widgets }),
+    });
+    if (!res.ok) throw new Error();
+    savedConfig = await res.json();
+    draft = null;
+    updateSaveBar();
+    renderTopWidgets();
+    toast('Settings saved');
+  } catch {
+    toast('Could not save — is the NestX server running?');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function discardDraft() {
+  draft = null;
+  updateSaveBar();
+  if (location.hash.startsWith('#/settings')) render();
+}
+
+// ---------- smart URL handling ----------
+
+function normalizeUrlValue(service, raw) {
+  let value = (raw || '').trim();
+  if (!value) return '';
+  if (!/^https?:\/\//i.test(value)) value = 'http://' + value;
+  try {
+    const url = new URL(value);
+    if (!url.port && service.port && url.protocol === 'http:') {
+      url.port = service.port;
+    }
+    return url.href.replace(/\/+$/, '');
+  } catch {
+    return raw.trim(); // the server reports invalid URLs on test
+  }
+}
+
+function propagateHost(fromService) {
+  const d = ensureDraft();
+  const source = getInput(fromService.id, 'url');
+  let value = source.value.trim();
+  if (!value) {
+    toast('Type a host or IP here first');
+    source.focus();
+    return;
+  }
+  if (!/^https?:\/\//i.test(value)) value = 'http://' + value;
+  let host, protocol;
+  try {
+    const url = new URL(value);
+    host = url.hostname;
+    protocol = url.protocol;
+  } catch {
+    toast('Could not read a host from that URL');
+    return;
+  }
+  source.value = d.integrations[fromService.id].url = normalizeUrlValue(fromService, source.value);
+  let changed = 0;
+  for (const s of SERVICES) {
+    if (s.id === fromService.id || s.fixedUrl) continue;
+    const next = `${protocol}//${host}:${s.port}`;
+    if (d.integrations[s.id].url !== next) {
+      d.integrations[s.id].url = next;
+      const input = getInput(s.id, 'url');
+      if (input) input.value = next;
+      changed++;
+    }
+  }
+  updateSaveBar();
+  toast(changed
+    ? `${host} applied to ${changed} other service${changed === 1 ? '' : 's'}`
+    : `Every service already points at ${host}`);
+}
+
+// ---------- connection testing ----------
+
+function setStatus(serviceId, kind, message, version) {
+  results[serviceId] = { kind, message, version };
+  const status = view.querySelector(`[data-service="${serviceId}"] .status`);
+  if (!status) return;
+  status.className = 'status' + (kind ? ' ' + kind : '');
+  const msg = status.querySelector('.msg');
+  msg.textContent = '';
+  msg.append(message);
+  if (version) {
+    msg.append(' — ');
+    msg.append(el('span', { class: 'version' }, 'v' + String(version).replace(/^v/i, '')));
+  }
+}
+
+async function testConnection(service, button) {
+  const d = ensureDraft();
+  const { url, apiKey } = d.integrations[service.id];
+  button.disabled = true;
+  setStatus(service.id, 'testing', 'Testing…');
+  let result;
+  try {
+    const res = await fetch('/api/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ service: service.id, url, apiKey }),
+    });
+    result = await res.json();
+  } catch {
+    result = { ok: false, error: 'The NestX server is unreachable' };
+  }
+  button.disabled = false;
+  if (result.ok) {
+    if (result.version) setStatus(service.id, 'ok', 'Connected', result.version);
+    else setStatus(service.id, 'ok', result.detail ? `Connected — ${result.detail}` : 'Connected');
+  } else {
+    setStatus(service.id, 'err', result.error || 'Connection failed');
+  }
+}
+
+// ---------- settings views ----------
+
+function renderIntegrationCard(service) {
+  const d = ensureDraft();
+  const urlField = el('input', {
+    type: 'url',
+    'data-field': 'url',
+    value: d.integrations[service.id].url,
+    placeholder: service.fixedUrl || `http://192.168.1.100:${service.port}`,
+    spellcheck: 'false',
+    autocomplete: 'off',
+    oninput: () => { d.integrations[service.id].url = urlField.value.trim(); updateSaveBar(); },
+  });
+  urlField.addEventListener('blur', () => {
+    if (service.fixedUrl) return;
+    urlField.value = d.integrations[service.id].url = normalizeUrlValue(service, urlField.value);
+    updateSaveBar();
+  });
+
+  const urlWrap = el('div', { class: 'input-wrap' }, urlField);
+  if (!service.fixedUrl) {
+    urlWrap.append(el('button', {
+      type: 'button',
+      class: 'input-btn',
+      title: 'Use this host for every service',
+      'aria-label': 'Use this host for every service',
+      html: ICONS.copy,
+      onclick: () => propagateHost(service),
+    }));
+  }
+
+  const keyField = el('input', {
+    type: 'password',
+    'data-field': 'apiKey',
+    value: d.integrations[service.id].apiKey,
+    placeholder: '••••••••••••••••',
+    spellcheck: 'false',
+    autocomplete: 'off',
+    oninput: () => { d.integrations[service.id].apiKey = keyField.value.trim(); updateSaveBar(); },
+  });
+  const revealBtn = el('button', {
+    type: 'button',
+    class: 'input-btn',
+    title: 'Show key',
+    'aria-label': 'Show key',
+    html: ICONS.eye,
+    onclick: () => {
+      const hidden = keyField.type === 'password';
+      keyField.type = hidden ? 'text' : 'password';
+      revealBtn.innerHTML = hidden ? ICONS.eyeOff : ICONS.eye;
+      revealBtn.title = revealBtn.ariaLabel = hidden ? 'Hide key' : 'Show key';
+    },
+  });
+
+  const testBtn = el('button', { type: 'button', class: 'btn' }, 'Test connection');
+  testBtn.addEventListener('click', () => testConnection(service, testBtn));
+
+  const card = el('article', { class: 'card', 'data-service': service.id },
+    el('div', { class: 'card-head' },
+      el('div', {
+        class: 'badge-mono',
+        style: `background:color-mix(in srgb, ${service.color} 16%, transparent); color:${service.color}`,
+      }, service.name[0]),
+      el('div', {},
+        el('div', { class: 'card-title' }, service.name),
+        el('div', { class: 'card-sub' }, service.sub),
+      ),
+      el('span', { class: 'port-chip' }, service.fixedUrl ? 'cloud' : ':' + service.port),
+    ),
+    el('div', { class: 'field' }, el('label', {}, 'URL'), urlWrap),
+    el('div', { class: 'field' },
+      el('label', {}, service.keyLabel),
+      el('div', { class: 'input-wrap' }, keyField, revealBtn),
+    ),
+    el('div', { class: 'card-foot' },
+      testBtn,
+      el('div', { class: 'status' }, el('span', { class: 'egg' }), el('span', { class: 'msg' }, 'Not tested')),
+    ),
+  );
+
+  const last = results[service.id];
+  if (last && last.kind !== 'testing') {
+    queueMicrotask(() => setStatus(service.id, last.kind, last.message, last.version));
+  }
+  return card;
+}
+
+function renderIntegrationsTab(container) {
+  container.append(
+    el('p', { class: 'integrations-note' },
+      'Point NestX at your services. Type one host, then use the ',
+      el('span', { html: ICONS.copy, style: 'display:inline-block;width:13px;height:13px;vertical-align:-2px;color:var(--accent)' }),
+      ' button to fill it into every other URL — default ports are added for you.'),
+    el('div', { class: 'cards' }, ...SERVICES.map(renderIntegrationCard)),
+  );
+}
+
+function renderTasksTab(container) {
+  const d = ensureDraft();
+  const rows = TASK_DEFS.map((t) => {
+    const select = el('select', { class: 'select', 'aria-label': `Fetch interval for ${t.label}` },
+      ...INTERVAL_PRESETS.map((p) =>
+        el('option', { value: p.value, ...(d.tasks[t.id].interval === p.value ? { selected: '' } : {}) }, p.label)),
+    );
+    select.addEventListener('change', () => {
+      d.tasks[t.id].interval = Number(select.value);
+      updateSaveBar();
+    });
+    return el('div', { class: 'task-row' },
+      el('div', { class: 'task-info' },
+        el('div', { class: 'card-title' }, t.label),
+        el('div', { class: 'card-sub' }, t.desc),
+      ),
+      el('span', { class: 'port-chip' }, t.sourceName),
+      select,
+    );
+  });
+  container.append(
+    el('p', { class: 'integrations-note' },
+      'How often NestX fetches fresh data from each service. Shorter intervals mean fresher cards and a little more chatter on your network.'),
+    el('div', { class: 'task-list' }, ...rows),
+  );
+}
+
+function renderBackgroundSection(container) {
+  const bg = currentBackground();
+  const preview = el('div', { class: 'bg-preview' });
+  const controls = el('div', { class: 'bg-controls' });
+
+  const setPreview = () => {
+    preview.style.background = resolveBackground(bg) || 'var(--bg)';
+  };
+  const commit = async () => {
+    if (await saveAppearance({ background: { ...bg } })) toast('Background saved');
+    applyBackground();
+  };
+  const colorField = (label, key) => {
+    const input = el('input', { type: 'color', class: 'color-input', value: bg[key], 'aria-label': label });
+    input.addEventListener('input', () => { bg[key] = input.value; setPreview(); });
+    input.addEventListener('change', () => { bg[key] = input.value; commit(); });
+    return el('div', { class: 'field' }, el('label', {}, label), input);
+  };
+
+  const renderControls = () => {
+    controls.textContent = '';
+    if (bg.type === 'theme') {
+      controls.append(el('p', { class: 'field-hint' }, 'Uses the theme’s own background color.'));
+    } else if (bg.type === 'color') {
+      controls.append(colorField('Color', 'color'));
+    } else if (bg.type === 'gradient') {
+      const angle = el('select', { class: 'select', 'aria-label': 'Gradient direction' },
+        ...[['180deg', 'Top → bottom'], ['90deg', 'Left → right'], ['135deg', 'Diagonal ↘'], ['45deg', 'Diagonal ↗']]
+          .map(([v, label]) => el('option', { value: v, ...(bg.angle === v ? { selected: '' } : {}) }, label)));
+      angle.addEventListener('change', () => { bg.angle = angle.value; setPreview(); commit(); });
+      controls.append(
+        colorField('From', 'from'),
+        colorField('To', 'to'),
+        el('div', { class: 'field' }, el('label', {}, 'Direction'), angle),
+      );
+    } else if (bg.type === 'image') {
+      const url = el('input', {
+        type: 'url',
+        class: 'text-input',
+        value: bg.url,
+        placeholder: 'https://example.com/wallpaper.jpg',
+        spellcheck: 'false',
+      });
+      url.addEventListener('change', () => { bg.url = url.value.trim(); setPreview(); commit(); });
+      controls.append(
+        el('div', { class: 'field grow' }, el('label', {}, 'Image URL'), url),
+        el('p', { class: 'field-hint' }, 'The image loads in your browser, so any URL your devices can reach works.'),
+      );
+    }
+    setPreview();
+  };
+
+  const seg = segmented(bg.type, [
+    { value: 'theme', label: 'Theme' },
+    { value: 'color', label: 'Color' },
+    { value: 'gradient', label: 'Gradient' },
+    { value: 'image', label: 'Image' },
+  ], (value) => { bg.type = value; renderControls(); commit(); });
+
+  renderControls();
+  container.append(
+    el('div', { class: 'appearance-block' },
+      el('h2', { class: 'appearance-h' }, 'Background'),
+      el('p', { class: 'integrations-note' }, 'A color, gradient, or image behind every page — dashboard and settings share it.'),
+      el('div', { class: 'bg-editor' }, seg, controls, preview),
+    ),
+  );
+}
+
+function renderTopbarSection(container) {
+  const tb = currentTopbar();
+  const controls = el('div', { class: 'bg-controls' });
+  const commit = async () => {
+    if (await saveAppearance({ topbar: { ...tb } })) toast('Top bar saved');
+    applyTopbar();
+  };
+  const renderControls = () => {
+    controls.textContent = '';
+    if (tb.style === 'color') {
+      const input = el('input', { type: 'color', class: 'color-input', value: tb.color, 'aria-label': 'Top bar color' });
+      input.addEventListener('input', () => { tb.color = input.value; applyTopbarPreview(); });
+      input.addEventListener('change', () => { tb.color = input.value; commit(); });
+      controls.append(el('div', { class: 'field' }, el('label', {}, 'Color'), input));
+    } else if (tb.style === 'transparent') {
+      controls.append(el('p', { class: 'field-hint' }, 'The top bar disappears into the background; only its contents remain.'));
+    } else {
+      controls.append(el('p', { class: 'field-hint' }, 'A translucent strip of the theme’s ground color.'));
+    }
+    controls.append(
+      el('div', { class: 'field' },
+        el('label', {}, 'Blur'),
+        switchEl(tb.blur, 'Blur what scrolls behind the top bar', (on) => { tb.blur = on; commit(); }),
+      ),
+    );
+  };
+  // live preview straight on the real top bar — it's visible right above
+  const applyTopbarPreview = () => {
+    const header = document.querySelector('.topbar');
+    header.style.background = tb.style === 'color' ? tb.color : tb.style === 'transparent' ? 'transparent' : '';
+  };
+  const seg = segmented(tb.style, [
+    { value: 'theme', label: 'Theme' },
+    { value: 'color', label: 'Color' },
+    { value: 'transparent', label: 'Transparent' },
+  ], (value) => { tb.style = value; renderControls(); applyTopbarPreview(); commit(); });
+
+  renderControls();
+  container.append(
+    el('div', { class: 'appearance-block' },
+      el('h2', { class: 'appearance-h' }, 'Top bar'),
+      el('p', { class: 'integrations-note' }, 'One top bar spans dashboard and settings; this styles it everywhere.'),
+      el('div', { class: 'bg-editor' }, seg, controls),
+    ),
+  );
+}
+
+function switchEl(checked, ariaLabel, onChange) {
+  const input = el('input', { type: 'checkbox', ...(checked ? { checked: '' } : {}), 'aria-label': ariaLabel });
+  input.addEventListener('change', () => onChange(input.checked));
+  return el('label', { class: 'switch' }, input, el('span', { class: 'knob' }));
+}
+
+function widgetField(label, input) {
+  return el('div', { class: 'field grow' }, el('label', {}, label), input);
+}
+
+function renderWidgetsTab(container) {
+  const d = ensureDraft();
+  const rerender = () => { container.textContent = ''; buildRows(); };
+
+  const buildRows = () => {
+    container.append(
+      el('p', { class: 'integrations-note' },
+        'Widgets live in the top bar on every page. Flip one on, tune it, then save.'),
+    );
+
+    const rows = el('div', { class: 'task-list' });
+
+    // search
+    const searchRow = el('div', { class: 'widget-row' },
+      el('div', { class: 'widget-row-head' },
+        el('div', { class: 'task-info' },
+          el('div', { class: 'card-title' }, 'Search bar'),
+          el('div', { class: 'card-sub' }, 'Type, press Enter, and the search opens in a new tab'),
+        ),
+        switchEl(d.widgets.search.enabled, 'Enable search bar', (on) => {
+          d.widgets.search.enabled = on;
+          updateSaveBar();
+          rerender();
+        }),
+      ),
+    );
+    if (d.widgets.search.enabled) {
+      const url = el('input', { type: 'url', class: 'text-input', value: d.widgets.search.url, spellcheck: 'false', placeholder: 'https://www.google.com/search?q=' });
+      url.addEventListener('input', () => { d.widgets.search.url = url.value.trim(); updateSaveBar(); });
+      const ph = el('input', { type: 'text', class: 'text-input', value: d.widgets.search.placeholder, placeholder: 'Search the web…' });
+      ph.addEventListener('input', () => { d.widgets.search.placeholder = ph.value; updateSaveBar(); });
+      searchRow.append(
+        el('div', { class: 'widget-row-body' },
+          widgetField('Redirect URL', url),
+          widgetField('Placeholder text', ph),
+          el('p', { class: 'field-hint' }, 'Search terms are appended to the URL, or replace {query} if it appears.'),
+        ),
+      );
+    }
+    rows.append(searchRow);
+
+    // weather
+    const weatherRow = el('div', { class: 'widget-row' },
+      el('div', { class: 'widget-row-head' },
+        el('div', { class: 'task-info' },
+          el('div', { class: 'card-title' }, 'Weather'),
+          el('div', { class: 'card-sub' }, 'Current conditions from Open-Meteo — no API key needed'),
+        ),
+        switchEl(d.widgets.weather.enabled, 'Enable weather', (on) => {
+          d.widgets.weather.enabled = on;
+          updateSaveBar();
+          rerender();
+        }),
+      ),
+    );
+    if (d.widgets.weather.enabled) {
+      const loc = el('input', { type: 'text', class: 'text-input', value: d.widgets.weather.location, placeholder: 'e.g. Amsterdam', spellcheck: 'false' });
+      loc.addEventListener('input', () => { d.widgets.weather.location = loc.value; updateSaveBar(); });
+      const units = segmented(d.widgets.weather.units, [
+        { value: 'celsius', label: '°C' },
+        { value: 'fahrenheit', label: '°F' },
+      ], (v) => { d.widgets.weather.units = v; updateSaveBar(); });
+      weatherRow.append(
+        el('div', { class: 'widget-row-body' },
+          widgetField('Location', loc),
+          el('div', { class: 'field' }, el('label', {}, 'Units'), units),
+        ),
+      );
+    }
+    rows.append(weatherRow);
+
+    // date & time
+    rows.append(el('div', { class: 'widget-row' },
+      el('div', { class: 'widget-row-head' },
+        el('div', { class: 'task-info' },
+          el('div', { class: 'card-title' }, 'Date & time'),
+          el('div', { class: 'card-sub' }, 'A clock in the top bar, in your device’s format'),
+        ),
+        switchEl(d.widgets.datetime.enabled, 'Enable date & time', (on) => {
+          d.widgets.datetime.enabled = on;
+          updateSaveBar();
+        }),
+      ),
+    ));
+
+    container.append(rows);
+  };
+
+  buildRows();
+}
+
+function renderGeneralTab(container) {
+  container.append(
+    el('div', { class: 'task-list' },
+      el('div', { class: 'widget-row' },
+        el('div', { class: 'widget-row-head' },
+          el('div', { class: 'task-info' },
+            el('div', { class: 'card-title' }, 'Show scroll bars'),
+            el('div', { class: 'card-sub' }, 'Scroll bars are hidden everywhere by default — scrolling itself always works'),
+          ),
+          switchEl(currentGeneral().showScrollbars, 'Show scroll bars', async (on) => {
+            if (await saveGeneral({ showScrollbars: on })) {
+              toast(on ? 'Scroll bars shown' : 'Scroll bars hidden');
+            }
+          }),
+        ),
+      ),
+    ),
+  );
+}
+
+function renderAppearanceTab(container) {
+  const active = currentTheme();
+  container.append(
+    el('h2', { class: 'appearance-h' }, 'Theme'),
+    el('p', { class: 'integrations-note' },
+      'Themes restyle everything — dashboard, cards, and these settings pages. Picking one applies and saves it instantly.'),
+    el('div', { class: 'themes' }, ...THEMES.map((t) => {
+      const btn = el('button', {
+        type: 'button',
+        class: 'theme-card' + (t.id === active ? ' active' : ''),
+        'aria-pressed': String(t.id === active),
+      },
+        el('div', { class: 'theme-preview', style: `background:${t.sw.bg}` },
+          el('div', { class: 'tp-top', style: `background:${t.sw.surface}` },
+            el('span', { class: 'tp-mark', style: `color:${t.sw.accent}` }, 'N')),
+          el('div', { class: 'tp-card', style: `background:${t.sw.surface}` },
+            el('span', { class: 'tp-line', style: `background:${t.sw.text}` }),
+            el('span', { class: 'tp-line short', style: `background:${t.sw.muted}` }),
+            el('span', { class: 'tp-prog', style: `background:${t.sw.accent}` }),
+          ),
+        ),
+        el('div', { class: 'theme-name' }, t.name, t.id === 'canopy' ? el('span', { class: 'theme-default' }, 'default') : null),
+        el('div', { class: 'theme-desc' }, t.desc),
+        el('div', { class: 'theme-swatches' },
+          ...Object.values(t.sw).map((c) => el('span', { class: 'swatch', style: `background:${c}` }))),
+      );
+      btn.addEventListener('click', () => selectTheme(t));
+      return btn;
+    })),
+  );
+  renderBackgroundSection(container);
+  renderTopbarSection(container);
+}
+
+function renderSettings() {
+  ensureDraft();
+  const content = el('div', {});
+  const tabButton = (id, label) => {
+    const btn = el('button', {
+      class: 'tab' + (settingsTab === id ? ' active' : ''),
+      role: 'tab',
+      'aria-selected': String(settingsTab === id),
+    }, label);
+    btn.addEventListener('click', () => {
+      if (settingsTab === id) return;
+      settingsTab = id;
+      render();
+    });
+    return btn;
+  };
+  view.append(
+    el('header', { class: 'settings-head' }, el('h1', {}, 'Settings')),
+    el('div', { class: 'tabs', role: 'tablist' },
+      tabButton('general', 'General'),
+      tabButton('integrations', 'Integrations'),
+      tabButton('widgets', 'Widgets'),
+      tabButton('tasks', 'Tasks'),
+      tabButton('appearance', 'Appearance'),
+    ),
+    content,
+  );
+  if (settingsTab === 'general') renderGeneralTab(content);
+  else if (settingsTab === 'tasks') renderTasksTab(content);
+  else if (settingsTab === 'widgets') renderWidgetsTab(content);
+  else if (settingsTab === 'appearance') renderAppearanceTab(content);
+  else renderIntegrationsTab(content);
+  updateSaveBar();
+}
+
+// ---------- dashboard ----------
+
+function streamBadges(s) {
+  const badges = [];
+  const add = (cls, text, title) => badges.push(el('span', { class: 'chip ' + cls, ...(title ? { title } : {}) }, text));
+
+  if (s.transcodeDecision === 'transcode') add('bad', 'Transcode');
+  else if (s.transcodeDecision === 'copy') add('warn', 'Direct Stream');
+  else if (s.transcodeDecision) add('good', 'Direct Play');
+
+  if (s.container) {
+    const converting = s.streamContainer && s.streamContainer !== s.container;
+    add('', converting ? `${s.container} → ${s.streamContainer}` : s.container);
+  }
+  const res = s.streamResolution && s.streamResolution !== s.resolution
+    ? `${s.resolution} → ${s.streamResolution}`
+    : s.resolution;
+  if (res) add('', res);
+  if (s.audioCodec) {
+    const converting = s.streamAudioCodec && s.streamAudioCodec !== s.audioCodec;
+    add('', (converting ? `${s.audioCodec} → ${s.streamAudioCodec}` : s.audioCodec).toUpperCase());
+  }
+  if (s.subtitleLanguage || s.subtitleCode) {
+    const code = (s.subtitleCode || s.subtitleLanguage.slice(0, 3)).toUpperCase();
+    add('', code, `Subtitles · ${s.subtitleLanguage || code}`);
+  }
+  if (s.location) add(s.location === 'wan' ? 'warn' : '', s.location.toUpperCase());
+  if (s.bandwidthKbps) add('', `${(s.bandwidthKbps / 1000).toFixed(1)} Mbps`);
+  return badges;
+}
+
+// Normal view: a state icon spanning both lines on the left, then two lines —
+// title + chips up top; user · player, inline progress bar, and the clock below.
+function renderStream(s) {
+  const stateCls = s.state === 'playing' ? 'good' : s.state === 'paused' ? '' : 'warn';
+  const stateLabel = s.state ? s.state[0].toUpperCase() + s.state.slice(1) : 'Unknown';
+  const stateIcon = s.state === 'paused' ? ICONS.pause : s.state === 'buffering' ? ICONS.buffering : ICONS.play;
+  const title = s.mediaType === 'movie' && s.year ? `${s.title} (${s.year})` : s.title;
+  return el('div', { class: 'stream' + (s.state === 'paused' ? ' paused' : '') },
+    el('div', { class: 'stream-state ' + stateCls, html: stateIcon, role: 'img', title: stateLabel, 'aria-label': stateLabel }),
+    el('div', { class: 'stream-main' },
+      el('div', { class: 'stream-top' },
+        el('span', { class: 'stream-title', title }, title),
+        el('div', { class: 'chips' }, ...streamBadges(s)),
+      ),
+      el('div', { class: 'stream-line2' },
+        el('span', { class: 'stream-sub' }, `${s.user} · ${s.player || 'Unknown player'}`),
+        el('div', { class: 'progressbar', role: 'progressbar', 'aria-valuenow': s.progress, 'aria-valuemin': '0', 'aria-valuemax': '100' },
+          el('div', { class: 'fill', style: `width:${Math.min(100, Math.max(0, s.progress))}%; background:${progressColor(s.progress)}; box-shadow:${progressGlow(s.progress)}` }),
+          el('span', { class: 'pct' }, `${Math.round(Math.min(100, Math.max(0, s.progress)))}%`),
+        ),
+        el('span', { class: 'stream-time' }, `${formatClock(s.viewOffsetMs)} / ${formatClock(s.durationMs)}`),
+      ),
+    ),
+  );
+}
+
+function renderStreamCompact(s) {
+  const stateCls = s.state === 'playing' ? 'good' : s.state === 'paused' ? '' : 'warn';
+  const tc = s.transcodeDecision === 'transcode' ? ['bad', 'TC', 'Transcode']
+    : s.transcodeDecision === 'copy' ? ['warn', 'DS', 'Direct Stream']
+    : s.transcodeDecision ? ['good', 'DP', 'Direct Play'] : null;
+  return el('div', { class: 'stream compact' + (s.state === 'paused' ? ' paused' : '') },
+    el('div', { class: 'c-row' },
+      el('span', { class: 'sdot ' + stateCls, title: s.state || '' }),
+      el('span', { class: 'c-user' }, s.user),
+      el('span', { class: 'c-title', title: s.title }, s.title),
+      tc ? el('span', { class: 'chip ' + tc[0], title: tc[2] }, tc[1]) : null,
+      el('span', { class: 'c-pct' }, `${Math.round(s.progress)}%`),
+    ),
+    el('div', { class: 'progressbar slim', role: 'progressbar', 'aria-valuenow': s.progress, 'aria-valuemin': '0', 'aria-valuemax': '100' },
+      el('div', { class: 'fill', style: `width:${Math.min(100, Math.max(0, s.progress))}%; background:${progressColor(s.progress)}` }),
+    ),
+  );
+}
+
+function renderActiveStreamsBody() {
+  const body = view.querySelector('[data-widget-body="activeStreams"]');
+  if (!body) return;
+  const compact = cardSetting('activeStreams', 'viewMode', 'normal') === 'compact';
+  body.classList.toggle('compact', compact);
+  queueMicrotask(() => fitCardToContent('activeStreams'));
+  const meta = view.querySelector('[data-widget-meta="activeStreams"]');
+  const entry = lastData && lastData.activeStreams;
+  body.textContent = '';
+
+  if (!entry) {
+    body.append(el('div', { class: 'widget-empty err' }, 'The NestX server is unreachable'));
+    return;
+  }
+  if (meta) {
+    meta.textContent = entry.fetchedAt
+      ? `${formatAgo(entry.fetchedAt)} · ${intervalLabel(entry.interval)}`
+      : intervalLabel(entry.interval);
+  }
+  if (!entry.ok && entry.error === 'notConfigured') {
+    body.append(el('div', { class: 'widget-empty' },
+      el('p', {}, 'Connect Tautulli to see who is watching.'),
+      el('a', { class: 'btn', href: '#/settings' }, 'Open integrations'),
+    ));
+    return;
+  }
+  if (!entry.ok && entry.error === 'pending') {
+    body.append(el('div', { class: 'widget-empty' }, 'Fetching…'));
+    return;
+  }
+  if (!entry.ok) {
+    body.append(el('div', { class: 'widget-empty err' }, entry.error));
+    return;
+  }
+  const { sessions, streamCount, totalBandwidthKbps } = entry.data;
+  const count = view.querySelector('[data-widget-count="activeStreams"]');
+  if (count) {
+    count.textContent = streamCount
+      ? `${streamCount} stream${streamCount === 1 ? '' : 's'} · ${(totalBandwidthKbps / 1000).toFixed(1)} Mbps`
+      : '';
+  }
+  if (!sessions.length) {
+    body.append(el('div', { class: 'widget-empty' },
+      el('div', { class: 'mini-nest', html: NEST_SVG }),
+      'No active streams',
+    ));
+    return;
+  }
+  for (const s of sessions) body.append(compact ? renderStreamCompact(s) : renderStream(s));
+}
+
+const CARDS = {
+  activeStreams: { title: 'Active streams', openSettings: openActiveStreamsSettings },
+  recentlyAdded: { title: 'Recently added', openSettings: openRecentlyAddedSettings },
+};
+
+function cardWidget(pos) {
+  const card = CARDS[pos.id];
+  const refreshBtn = el('button', {
+    type: 'button',
+    class: 'input-btn widget-act',
+    title: 'Refresh now',
+    'aria-label': 'Refresh now',
+    html: ICONS.refresh,
+  });
+  const gearBtn = el('button', {
+    type: 'button',
+    class: 'input-btn widget-act',
+    title: 'Card settings',
+    'aria-label': 'Card settings',
+    html: ICONS.gear,
+    onclick: card.openSettings,
+  });
+  // keep clicks on the buttons from starting a grid drag (the head is the handle)
+  for (const evt of ['pointerdown', 'mousedown', 'touchstart']) {
+    refreshBtn.addEventListener(evt, (e) => e.stopPropagation());
+    gearBtn.addEventListener(evt, (e) => e.stopPropagation());
+  }
+  refreshBtn.addEventListener('click', async () => {
+    refreshBtn.disabled = true;
+    try {
+      await fetch(`/api/tasks/${pos.id}/run`, { method: 'POST' });
+      await refreshData();
+    } finally {
+      refreshBtn.disabled = false;
+    }
+  });
+
+  return el('div', {
+    class: 'grid-stack-item',
+    'gs-id': pos.id,
+    'gs-x': pos.x, 'gs-y': pos.y, 'gs-w': pos.w, 'gs-h': pos.h,
+    'gs-min-w': '3', 'gs-min-h': '8',
+  },
+    el('div', { class: 'grid-stack-item-content widget' },
+      el('div', { class: 'widget-head' },
+        el('span', { class: 'widget-title' }, card.title),
+        el('span', { class: 'widget-count', 'data-widget-count': pos.id }),
+        el('span', { class: 'widget-meta', 'data-widget-meta': pos.id }),
+        refreshBtn,
+        gearBtn,
+      ),
+      el('div', { class: 'widget-body', 'data-widget-body': pos.id },
+        el('div', { class: 'widget-empty' }, 'Fetching…'),
+      ),
+    ),
+  );
+}
+
+// ---------- recently added card ----------
+
+// Momentum drag-scroll for the poster strip: 1:1 tracking while held, then an
+// iOS-style glide — velocity measured over the last ~80ms of movement, decayed
+// exponentially in real time, so a flick sails and eases out instead of stalling.
+function enableDragScroll(strip) {
+  let down = false;
+  let dragging = false;
+  let startX = 0;
+  let startScroll = 0;
+  let velocity = 0; // px/sec
+  let raf = null;
+  const samples = [];
+
+  const stopGlide = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = null;
+  };
+
+  strip.addEventListener('pointerdown', (e) => {
+    down = true;
+    dragging = false;
+    startX = e.clientX;
+    startScroll = strip.scrollLeft;
+    samples.length = 0;
+    samples.push({ x: e.clientX, t: performance.now() });
+    stopGlide();
+  });
+
+  strip.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const dx = e.clientX - startX;
+    if (!dragging) {
+      if (Math.abs(dx) < 4) return;
+      dragging = true;
+      strip.classList.add('dragging');
+      strip.setPointerCapture(e.pointerId);
+    }
+    strip.scrollLeft = startScroll - dx;
+    const now = performance.now();
+    samples.push({ x: e.clientX, t: now });
+    while (samples.length > 2 && now - samples[0].t > 80) samples.shift();
+  });
+
+  const release = () => {
+    if (!down) return;
+    down = false;
+    if (!dragging) return;
+    strip.classList.remove('dragging');
+    const first = samples[0];
+    const last = samples[samples.length - 1];
+    const dt = last.t - first.t;
+    if (samples.length < 2 || dt <= 0) return;
+    velocity = ((last.x - first.x) / dt) * 1000;
+    let prev = performance.now();
+    const glide = (now) => {
+      const elapsed = Math.min(0.05, (now - prev) / 1000);
+      prev = now;
+      strip.scrollLeft -= velocity * elapsed;
+      velocity *= Math.exp(-elapsed / 0.45);
+      if (Math.abs(velocity) > 15) raf = requestAnimationFrame(glide);
+      else raf = null;
+    };
+    raf = requestAnimationFrame(glide);
+  };
+
+  strip.addEventListener('pointerup', release);
+  strip.addEventListener('pointercancel', release);
+  strip.addEventListener('wheel', stopGlide, { passive: true });
+}
+
+function artUrl(thumb, w, h) {
+  return `/api/art?img=${encodeURIComponent(thumb)}&w=${w}&h=${h}`;
+}
+
+function renderRecentRow(item) {
+  return el('div', { class: 'ra-row' },
+    el('span', { class: 'chip' }, MEDIA_TYPE_LABELS[item.mediaType] || item.mediaType),
+    el('span', { class: 'ra-main', title: `${item.title}${item.sub ? ' · ' + item.sub : ''}` },
+      el('strong', {}, item.title),
+      item.sub ? ` · ${item.sub}` : '',
+    ),
+    el('span', { class: 'ra-ago' }, formatAgo(item.addedAt)),
+  );
+}
+
+function renderRecentPoster(item) {
+  const art = item.thumb
+    ? el('img', { src: artUrl(item.thumb, 240, 360), alt: '', loading: 'lazy', draggable: 'false' })
+    : el('div', { class: 'ra-noart' }, item.title[0] || '?');
+  return el('div', { class: 'ra-poster', title: `${item.title}${item.sub ? ' · ' + item.sub : ''}` },
+    art,
+    el('span', { class: 'ra-when' }, formatAgo(item.addedAt)),
+  );
+}
+
+let recentSig = null;
+
+function renderRecentlyAddedBody() {
+  const body = view.querySelector('[data-widget-body="recentlyAdded"]');
+  if (!body) { recentSig = null; return; }
+  const meta = view.querySelector('[data-widget-meta="recentlyAdded"]');
+  const count = view.querySelector('[data-widget-count="recentlyAdded"]');
+  const entry = lastData && lastData.recentlyAdded;
+  const viewMode = cardSetting('recentlyAdded', 'viewMode', 'posters');
+
+  if (entry && meta) {
+    meta.textContent = entry.fetchedAt
+      ? `${formatAgo(entry.fetchedAt)} · ${intervalLabel(entry.interval)}`
+      : intervalLabel(entry.interval);
+  }
+
+  body.classList.toggle('fit', cardSetting('recentlyAdded', 'fitContent', false) === true);
+  queueMicrotask(() => fitCardToContent('recentlyAdded'));
+
+  // skip the rebuild when nothing changed, so a browsing scroll position survives polling
+  const sig = JSON.stringify([viewMode, entry && entry.ok, entry && entry.error,
+    entry && entry.ok ? entry.data.items.map((i) => i.id) : null]);
+  if (sig === recentSig) return;
+  const oldStrip = body.querySelector('.ra-strip');
+  const keepScroll = oldStrip ? oldStrip.scrollLeft : 0;
+  recentSig = sig;
+  body.textContent = '';
+
+  if (!entry) {
+    body.append(el('div', { class: 'widget-empty err' }, 'The NestX server is unreachable'));
+    return;
+  }
+  if (!entry.ok && entry.error === 'notConfigured') {
+    body.append(el('div', { class: 'widget-empty' },
+      el('p', {}, 'Connect Tautulli to see what just landed.'),
+      el('a', { class: 'btn', href: '#/settings' }, 'Open integrations'),
+    ));
+    return;
+  }
+  if (!entry.ok && entry.error === 'pending') {
+    body.append(el('div', { class: 'widget-empty' }, 'Fetching…'));
+    return;
+  }
+  if (!entry.ok) {
+    body.append(el('div', { class: 'widget-empty err' }, entry.error));
+    return;
+  }
+  const { items } = entry.data;
+  if (count) count.textContent = items.length ? `${items.length} items` : '';
+  if (!items.length) {
+    body.append(el('div', { class: 'widget-empty' },
+      el('div', { class: 'mini-nest', html: NEST_SVG }),
+      'Nothing new in the nest',
+    ));
+    return;
+  }
+  if (viewMode === 'list') {
+    body.classList.add('compact');
+    body.classList.remove('ra-mode');
+    for (const item of items) body.append(renderRecentRow(item));
+  } else {
+    body.classList.remove('compact');
+    body.classList.add('ra-mode');
+    const strip = el('div', { class: 'ra-strip' }, ...items.map(renderRecentPoster));
+    enableDragScroll(strip);
+    body.append(strip);
+    strip.scrollLeft = keepScroll;
+  }
+}
+
+async function refreshData() {
+  try {
+    const res = await fetch('/api/data');
+    lastData = res.ok ? await res.json() : null;
+  } catch {
+    lastData = null;
+  }
+  renderActiveStreamsBody();
+  renderRecentlyAddedBody();
+  updateWeatherWidget();
+}
+
+function queueLayoutSave() {
+  clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = setTimeout(async () => {
+    // don't persist the squashed single-column phone layout
+    if (!grid || grid.getColumn() !== 12) return;
+    const layout = grid.save(false).map((n) => ({
+      id: n.id, x: n.x || 0, y: n.y || 0, w: n.w || 1, h: n.h || 1,
+    }));
+    try {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ layout }),
+      });
+      if (res.ok) savedConfig = await res.json();
+    } catch {}
+  }, 600);
+}
+
+function renderDashboard() {
+  recentSig = null;
+  const prefs = currentGridPrefs();
+  const layout = (savedConfig.layout.length ? savedConfig.layout : DEFAULT_LAYOUT)
+    .filter((item) => CARDS[item.id]);
+  // cards added since the layout was last saved slot in below the existing ones
+  const bottom = layout.reduce((max, n) => Math.max(max, n.y + n.h), 0);
+  for (const def of DEFAULT_LAYOUT) {
+    if (!layout.some((n) => n.id === def.id)) layout.push({ ...def, x: 0, y: bottom });
+  }
+
+  view.append(el('div', { class: 'edit-toolbar' },
+    el('span', { class: 'et-label' }, 'Compaction'),
+    segmented(prefs.compaction, [
+      { value: 'none', label: 'None' },
+      { value: 'vertical', label: 'Vertical' },
+    ], (v) => saveGridPrefs({ compaction: v })),
+    el('span', { class: 'et-label' }, 'Resize'),
+    segmented(prefs.resize, [
+      { value: 'one', label: 'One corner' },
+      { value: 'all', label: 'All corners' },
+    ], (v) => saveGridPrefs({ resize: v })),
+  ));
+
+  const wrap = el('div', { class: 'grid-stack' });
+  for (const item of layout) wrap.append(cardWidget(item));
+  view.append(wrap);
+  grid = GridStack.init({
+    cellHeight: GRID_CELL,
+    margin: GRID_MARGIN,
+    animate: true,
+    float: prefs.compaction === 'none',
+    resizable: { handles: prefs.resize === 'all' ? 'se,sw,ne,nw' : 'se' },
+    staticGrid: !editMode,
+    handle: '.widget-head',
+    columnOpts: { breakpointForWindow: true, breakpoints: [{ w: 720, c: 1 }] },
+  }, wrap);
+  // NOTE: never call grid.compact() here — it re-packs cards sideways into any open
+  // slot on every load. float:false alone gives true vertical-only compaction.
+  grid.on('change', queueLayoutSave);
+  refreshData();
+}
+
+// ---------- router ----------
+
+function render() {
+  const route = location.hash.startsWith('#/settings') ? 'settings' : 'dashboard';
+  closeModal();
+  if (grid) {
+    grid.destroy(false);
+    grid = null;
+  }
+  view.textContent = '';
+  document.querySelectorAll('.topnav a').forEach((a) => {
+    a.classList.toggle('active', a.dataset.nav === route);
+  });
+  if (route === 'settings') {
+    editMode = false;
+    renderSettings();
+  } else {
+    renderDashboard();
+  }
+  view.classList.toggle('editing', editMode && route === 'dashboard');
+  applyBackground();
+  updateEditButton();
+  updateSaveBar();
+}
+
+// ---------- boot ----------
+
+document.getElementById('save-btn').addEventListener('click', saveDraft);
+document.getElementById('discard-btn').addEventListener('click', discardDraft);
+editBtn.addEventListener('click', toggleEditMode);
+window.addEventListener('hashchange', render);
+
+(async function boot() {
+  try {
+    const res = await fetch('/api/config');
+    if (res.ok) {
+      const cfg = await res.json();
+      savedConfig = {
+        integrations: cfg.integrations || {},
+        tasks: cfg.tasks || {},
+        layout: cfg.layout || [],
+        cards: cfg.cards || {},
+        widgets: cfg.widgets || {},
+        general: cfg.general || {},
+        appearance: cfg.appearance || {},
+      };
+    }
+  } catch {}
+  applyTheme(currentTheme());
+  applyGeneral();
+  applyTopbar();
+  renderTopWidgets();
+  render();
+  refreshData();
+  pollTimer = setInterval(refreshData, 10000);
+  setInterval(updateClockWidget, 5000);
+})();

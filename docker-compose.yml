@@ -1,0 +1,10 @@
+services:
+  nestx:
+    build: .
+    image: nestx:latest
+    container_name: nestx
+    ports:
+      - "6910:6910"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
