@@ -399,6 +399,13 @@ function getBookmark(id) {
   return savedConfig.bookmarks.find((b) => b.id === id) || null;
 }
 
+// crypto.randomUUID only exists in secure contexts — NestX usually runs on plain
+// http over the LAN, so fall back to a timestamp+random id there.
+function uid() {
+  if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 async function saveDashboards(dashboards, bookmarks) {
   const body = { dashboards };
   if (bookmarks) body.bookmarks = bookmarks;
@@ -1524,14 +1531,16 @@ function renderDashboardTab(container) {
   });
 
   const newName = el('input', { type: 'text', class: 'text-input', placeholder: 'e.g. Media' });
-  const addTabBtn = el('button', { type: 'button', class: 'btn' }, 'New tab');
-  addTabBtn.addEventListener('click', async () => {
+  const addTabBtn = el('button', { type: 'button', class: 'btn btn-primary' }, 'Add tab');
+  const addTab = async () => {
     const name = newName.value.trim().slice(0, 40);
     if (!name) { toast('Give the tab a name first'); newName.focus(); return; }
     if (currentDashboards().length >= 12) { toast('That’s the limit — 12 tabs'); return; }
-    const next = [...currentDashboards(), { id: crypto.randomUUID(), name, layout: [] }];
-    if (await saveDashboards(next)) { toast(`Tab “${name}” created`); render(); }
-  });
+    const next = [...currentDashboards(), { id: uid(), name, layout: [] }];
+    if (await saveDashboards(next)) { toast(`Tab “${name}” added`); render(); }
+  };
+  addTabBtn.addEventListener('click', addTab);
+  newName.addEventListener('keydown', (e) => { if (e.key === 'Enter') addTab(); });
 
   container.append(
     el('h2', { class: 'appearance-h' }, 'Tabs'),
@@ -1540,7 +1549,7 @@ function renderDashboardTab(container) {
     el('div', { class: 'task-list' },
       ...tabRows,
       el('div', { class: 'task-row' },
-        el('div', { class: 'field grow' }, el('label', {}, 'New tab'), newName),
+        el('div', { class: 'field grow' }, el('label', {}, 'Add a tab'), newName),
         addTabBtn,
       ),
     ),
@@ -1582,7 +1591,7 @@ function renderBookmarksSection(container) {
       return;
     }
     const bookmarks = [...savedConfig.bookmarks, {
-      id: crypto.randomUUID(),
+      id: uid(),
       name: nameIn.value.trim().slice(0, 40),
       url,
       icon: iconData,
@@ -1646,11 +1655,11 @@ function renderBookmarksSection(container) {
       el('div', { class: 'task-list' },
         el('div', { class: 'widget-row' },
           el('div', { class: 'widget-row-head' },
-            preview,
             el('div', { class: 'field grow' }, el('label', {}, 'Name'), nameIn),
             el('div', { class: 'field grow' }, el('label', {}, 'URL'), urlIn),
           ),
           el('div', { class: 'widget-row-body' },
+            preview,
             el('div', { class: 'field grow' }, el('label', {}, 'Icon (optional, under 150 KB)'), fileIn),
             createBtn,
           ),
