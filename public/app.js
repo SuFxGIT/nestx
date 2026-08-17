@@ -550,6 +550,20 @@ function snapCard(itemEl) {
   if (h !== node.h || y !== node.y) grid.update(itemEl, { h, y });
 }
 
+// Snap every manually-sized card after an interaction. Neighbors pushed around
+// during a drag keep odd pixel offsets otherwise — and gridstack only swaps two
+// cards when their sizes match, so aligning all heights makes swapping reliable.
+function snapAllCards() {
+  if (!grid) return;
+  const nodes = [...grid.engine.nodes].sort((a, b) => a.y - b.y);
+  for (const node of nodes) {
+    if (!node.el) continue;
+    const id = node.id || node.el.getAttribute('gs-id');
+    if (id && cardSetting(id, 'fitContent', false) === true) continue;
+    snapCard(node.el);
+  }
+}
+
 async function saveCardSettings(cardId, patch) {
   const cards = {
     ...savedConfig.cards,
@@ -2197,10 +2211,9 @@ function renderDashboard() {
   const settle = (event, elItem) => {
     const node = elItem && elItem.gridstackNode;
     const id = (node && node.id) || (elItem && elItem.getAttribute('gs-id'));
-    if (!id) return;
     setTimeout(() => {
-      if (cardSetting(id, 'fitContent', false) === true) fitCardToContent(id);
-      else snapCard(elItem);
+      if (id && cardSetting(id, 'fitContent', false) === true) fitCardToContent(id);
+      snapAllCards();
     }, 60);
   };
   grid.on('resizestop', settle);
