@@ -403,6 +403,19 @@ async function seerrMediaDetails(baseUrl, apiKey, type, tmdbId) {
 
 const REQUEST_STATUS = { 1: 'pending', 2: 'approved', 3: 'declined' };
 
+// What Seerr users actually see is media availability, not just request approval:
+// media.status — 3 processing, 4 partially available, 5 available.
+function requestDisplayStatus(r) {
+  const req = REQUEST_STATUS[r.status] || 'pending';
+  const media = r.media ? Number(r.media.status) : 0;
+  if (req === 'declined') return 'declined';
+  if (media === 5) return 'available';
+  if (media === 4) return 'partial';
+  if (req === 'pending') return 'pending';
+  if (media === 3) return 'processing';
+  return 'approved';
+}
+
 // Open-Meteo geocoding results, keyed by lowercased location string.
 const geoCache = {};
 
@@ -521,7 +534,7 @@ const TASKS = {
         const by = r.requestedBy || {};
         return {
           id: r.id,
-          status: REQUEST_STATUS[r.status] || 'pending',
+          status: requestDisplayStatus(r),
           type,
           title: details.title,
           year: details.year,

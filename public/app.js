@@ -1726,6 +1726,9 @@ function renderWatchHistoryBody() {
 // ---------- jelly requests card ----------
 
 const REQUEST_BADGES = {
+  available: ['good', 'Available'],
+  partial: ['good', 'Partial'],
+  processing: ['warn', 'Processing'],
   approved: ['good', 'Approved'],
   declined: ['bad', 'Rejected'],
   pending: ['warn', 'Pending'],
