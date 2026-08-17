@@ -69,7 +69,7 @@ const INTERVAL_PRESETS = [
 // 1px rows (LAYOUT_SCALE 76 on the server) — heights are continuous, so
 // fit-to-content cards match their cell exactly and card gaps stay uniform
 const GRID_CELL = 1;
-const GRID_MARGIN = 6;
+const GRID_MARGIN = 5;
 const GRID_MIN_ROWS = 95;
 
 const DEFAULT_LAYOUT = [
