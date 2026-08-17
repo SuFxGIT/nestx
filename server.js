@@ -607,7 +607,8 @@ const TASKS = {
     async run(cfg) {
       const integration = cfg.integrations.speedtest;
       const url = normalizeUrl(integration.url);
-      const { res, json } = await request(`${url}/api/v1/results?per_page=20`, {
+      // sort=-created_at is essential: without it the API returns the OLDEST results
+      const { res, json } = await request(`${url}/api/v1/results?per_page=20&sort=-created_at`, {
         headers: { Authorization: `Bearer ${integration.apiKey}` },
       });
       if (res.status === 401 || res.status === 403) fail('The API token was rejected');
@@ -710,15 +711,21 @@ const TASKS = {
       const integration = cfg.integrations.prowlarr;
       const url = normalizeUrl(integration.url);
       const headers = { 'X-Api-Key': integration.apiKey };
-      const [list, status] = await Promise.all([
+      const [list, status, stats] = await Promise.all([
         request(`${url}/api/v1/indexer`, { headers }),
         request(`${url}/api/v1/indexerstatus`, { headers }),
+        request(`${url}/api/v1/indexerstats`, { headers }).catch(() => ({ json: null })),
       ]);
       if (list.res.status === 401 || list.res.status === 403) fail('The Prowlarr API key was rejected');
       if (!list.res.ok || !Array.isArray(list.json)) fail(`Prowlarr answered HTTP ${list.res.status}`);
       const failing = new Set(
         (Array.isArray(status.json) ? status.json : []).map((s) => s.indexerId)
       );
+      const statRows = (stats.json && (stats.json.indexers || stats.json)) || [];
+      const byId = {};
+      for (const s of Array.isArray(statRows) ? statRows : []) {
+        byId[s.indexerId] = { grabs: Number(s.numberOfGrabs) || 0, queries: Number(s.numberOfQueries) || 0 };
+      }
       const items = list.json.map((i) => ({
         id: i.id,
         name: i.name,
@@ -726,7 +733,9 @@ const TASKS = {
         privacy: i.privacy || null,
         enabled: !!i.enable,
         failing: failing.has(i.id),
-      })).sort((a, b) => a.name.localeCompare(b.name));
+        grabs: byId[i.id] ? byId[i.id].grabs : null,
+        queries: byId[i.id] ? byId[i.id].queries : null,
+      })).sort((a, b) => (a.enabled === b.enabled ? a.name.localeCompare(b.name) : a.enabled ? -1 : 1));
       return { items };
     },
   },

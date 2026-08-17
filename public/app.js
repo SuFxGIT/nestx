@@ -2210,7 +2210,7 @@ function renderDownloadRow(item) {
 }
 
 function renderDownloadRowCompact(item) {
-  return el('div', { class: 'c-row' },
+  return el('div', { class: 'c-row wh-chips' },
     el('span', { class: 'c-title', title: item.name }, item.name),
     el('div', { class: 'progressbar slim dl-bar', title: `${Math.round(item.percent)}%` },
       el('div', { class: 'fill', style: `width:${item.percent}%; background:${progressColor(item.percent)}` }),
@@ -2283,7 +2283,7 @@ function renderSpeedtestRow(item) {
 }
 
 function renderSpeedtestRowCompact(item) {
-  return el('div', { class: 'c-row' },
+  return el('div', { class: 'c-row wh-chips' },
     el('span', { class: 'c-title', title: item.server || '' }, speedTitle(item)),
     el('span', { class: 'wh-flex' }),
     pingChip(item),
@@ -2370,9 +2370,12 @@ function indexerStatusChip(item) {
 }
 
 function renderIndexerRow(item) {
-  return el('div', { class: 'c-row' },
+  return el('div', { class: 'c-row wh-chips' + (item.enabled ? '' : ' dimmed') },
     el('span', { class: 'c-title', title: item.privacy || '' }, item.name),
     el('span', { class: 'wh-flex' }),
+    item.grabs != null
+      ? el('span', { class: 'chip', title: item.queries != null ? `${item.queries} queries` : '' }, `${item.grabs} grabs`)
+      : null,
     item.protocol ? el('span', { class: 'chip' }, item.protocol) : null,
     indexerStatusChip(item),
   );
@@ -2390,7 +2393,7 @@ function renderIndexersBody() {
   queueMicrotask(() => fitCardToContent('indexers'));
 
   const sig = JSON.stringify([entry && entry.ok, entry && entry.error,
-    entry && entry.ok ? entry.data.items.map((i) => `${i.id}:${i.enabled}:${i.failing}`) : null]);
+    entry && entry.ok ? entry.data.items.map((i) => `${i.id}:${i.enabled}:${i.failing}:${i.grabs}`) : null]);
   if (sig === indexersSig) return;
   indexersSig = sig;
   body.textContent = '';

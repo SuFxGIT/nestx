@@ -1442,12 +1442,15 @@ a { color: inherit; text-decoration: none; }
 
 .wh-flex { flex: 1; }
 
-/* list-row badges: compact and square; the time badge right-aligns under the status chip */
-.wh-row .chip {
+/* list-row badges: compact and square — shared by every list-style card row */
+.wh-row .chip,
+.wh-chips .chip {
   border-radius: 0;
   padding: 1px 6px;
   font-size: 10.5px;
 }
+
+.c-row.dimmed { opacity: 0.45; }
 
 /* header action button (run test / test all) */
 .head-btn {
