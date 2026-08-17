@@ -399,6 +399,24 @@ function getBookmark(id) {
   return savedConfig.bookmarks.find((b) => b.id === id) || null;
 }
 
+// First-fit placement: the topmost, then leftmost free rectangle that holds
+// w×h — new items slot into existing gaps without moving anything already placed.
+function findSlot(layout, w, h) {
+  const candidates = [...new Set([0, ...layout.map((n) => n.y + n.h)])].sort((a, b) => a - b);
+  for (const y of candidates) {
+    for (let x = 0; x <= GRID_COLUMNS - w; x++) {
+      const overlaps = layout.some((n) =>
+        n.x < x + w && x < n.x + n.w && n.y < y + h && y < n.y + n.h);
+      if (!overlaps) return { x, y };
+    }
+  }
+  return { x: 0, y: candidates[candidates.length - 1] || 0 };
+}
+
+function placeInLayout(layout, id, size) {
+  return [...layout, { id, ...findSlot(layout, size.w, size.h), ...size }];
+}
+
 // crypto.randomUUID only exists in secure contexts — NestX usually runs on plain
 // http over the LAN, so fall back to a timestamp+random id there.
 function uid() {
@@ -1505,15 +1523,13 @@ function renderDashboardTab(container) {
         const victim = all.find((x) => x.id === d.id);
         if (!victim) return;
         const target = all[0];
-        let y = target.layout.reduce((m, n) => Math.max(m, n.y + n.h), 0);
-        const moved = [];
+        let targetLayout = target.layout;
         for (const n of victim.layout) {
-          if (target.layout.some((t) => t.id === n.id)) continue;
-          moved.push({ ...n, x: 0, y });
-          y += n.h;
+          if (targetLayout.some((t) => t.id === n.id)) continue;
+          targetLayout = placeInLayout(targetLayout, n.id, { w: n.w, h: n.h });
         }
         const next = all.filter((x) => x.id !== d.id)
-          .map((x, i) => (i === 0 ? { ...x, layout: [...x.layout, ...moved] } : x));
+          .map((x, i) => (i === 0 ? { ...x, layout: targetLayout } : x));
         if (await saveDashboards(next)) {
           try { if (localStorage.getItem('nestx-dash') === d.id) localStorage.removeItem('nestx-dash'); } catch {}
           toast(`Tab deleted — its cards moved to ${target.name}`);
@@ -1615,8 +1631,7 @@ function renderBookmarksSection(container) {
       }
       const next = currentDashboards().map((d) => {
         if (d.id !== dashId) return d;
-        const bottom = d.layout.reduce((m, n) => Math.max(m, n.y + n.h), 0);
-        return { ...d, layout: [...d.layout, { id: `bm-${bm.id}`, x: 0, y: bottom, ...BOOKMARK_SIZE }] };
+        return { ...d, layout: placeInLayout(d.layout, `bm-${bm.id}`, BOOKMARK_SIZE) };
       });
       if (await saveDashboards(next)) {
         toast(`Added to ${(dashboards.find((d) => d.id === dashId) || {}).name || 'tab'}`);
@@ -1686,8 +1701,7 @@ function renderCardsTab(container) {
         const next = currentDashboards().map((dash) => {
           if (dash.id !== d.id) return dash;
           if (on) return { ...dash, layout: dash.layout.filter((n) => n.id !== id) };
-          const bottom = dash.layout.reduce((m, n) => Math.max(m, n.y + n.h), 0);
-          return { ...dash, layout: [...dash.layout, { id, x: 0, y: bottom, ...DEFAULT_CARD_SIZE }] };
+          return { ...dash, layout: placeInLayout(dash.layout, id, DEFAULT_CARD_SIZE) };
         });
         if (await saveDashboards(next)) {
           toast(on ? `${card.title} removed from ${d.name}` : `${card.title} added to ${d.name}`);
@@ -3002,7 +3016,13 @@ function renderDashboard() {
   }, wrap);
   // NOTE: never call grid.compact() here — it re-packs cards sideways into any open
   // slot on every load. float:false alone gives true vertical-only compaction.
-  grid.on('change', queueLayoutSave);
+  // The change handler attaches one frame late so adjustments gridstack makes
+  // WHILE loading (collision nudges, compaction packing) never overwrite the
+  // saved layout — only real interactions persist.
+  const thisGrid = grid;
+  requestAnimationFrame(() => {
+    if (grid === thisGrid) thisGrid.on('change', queueLayoutSave);
+  });
   // on release: fit-enabled cards snap back to their content; manual cards snap
   // to the alignment step from Settings > General
   const settle = (event, elItem) => {
