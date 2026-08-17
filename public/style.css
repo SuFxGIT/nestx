@@ -159,6 +159,18 @@ body {
   min-height: 100vh;
 }
 
+/* fixed layer for image backgrounds: opacity/blur apply here, never to content */
+.bg-layer {
+  display: none;
+  position: fixed;
+  inset: -60px;
+  z-index: -1;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
 a { color: inherit; text-decoration: none; }
 
 :focus-visible {
@@ -183,7 +195,34 @@ a { color: inherit; text-decoration: none; }
   backdrop-filter: blur(8px);
 }
 
-.topbar .wordmark { justify-self: start; }
+.topbar-left {
+  justify-self: start;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  min-width: 0;
+}
+
+.tw-greeting {
+  font-size: 13.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 300px;
+}
+
+.tw-greeting.editing {
+  outline: 1px dashed var(--accent);
+  outline-offset: 3px;
+  cursor: text;
+  min-width: 60px;
+}
+
+.tw-greeting.editing:empty::before {
+  content: attr(data-placeholder);
+  color: var(--faint);
+}
 
 /* nav and info widgets share one slot on the right; hovering swaps widgets for buttons */
 .topbar-right {
@@ -643,6 +682,16 @@ a { color: inherit; text-decoration: none; }
 /* ---------- tasks tab ---------- */
 
 .task-list { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }
+
+.task-statsbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.task-row .head-btn { margin-right: 4px; }
 
 .task-row {
   display: flex;

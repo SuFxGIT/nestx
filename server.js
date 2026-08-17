@@ -94,6 +94,10 @@ function sanitizeWidgets(w) {
       units: we.units === 'fahrenheit' ? 'fahrenheit' : 'celsius',
     },
     datetime: { enabled: !!dt.enabled },
+    greeting: {
+      enabled: !!(w.greeting && w.greeting.enabled),
+      text: typeof (w.greeting && w.greeting.text) === 'string' ? w.greeting.text.trim().slice(0, 80) : '',
+    },
   };
 }
 
@@ -108,6 +112,8 @@ function isHexColor(v) {
 
 function sanitizeBackground(b) {
   if (!b || typeof b !== 'object') b = {};
+  const opacity = Math.round(Number(b.opacity));
+  const blur = Math.round(Number(b.blur));
   return {
     type: BG_TYPES.includes(b.type) ? b.type : 'color',
     color: isHexColor(b.color) ? b.color : DEFAULT_BG_COLOR,
@@ -117,6 +123,8 @@ function sanitizeBackground(b) {
     url: typeof b.url === 'string' && /^https?:\/\//i.test(b.url.trim())
       ? b.url.trim().slice(0, 1000)
       : '',
+    opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(10, opacity)) : 100,
+    blur: Number.isFinite(blur) ? Math.min(40, Math.max(0, blur)) : 0,
   };
 }
 
@@ -752,6 +760,7 @@ const TASKS = {
 
 const dataCache = {};
 const taskTimers = {};
+const taskStats = {}; // id -> { runs, failures, lastMs } (in-memory, resets on restart)
 
 function taskInterval(cfg, id) {
   const entry = cfg.tasks[id];
@@ -766,12 +775,17 @@ async function runTask(id) {
     dataCache[id] = { ok: false, error: 'notConfigured', fetchedAt: Date.now() };
     return dataCache[id];
   }
+  const started = Date.now();
+  const stats = taskStats[id] || (taskStats[id] = { runs: 0, failures: 0, lastMs: 0 });
   try {
     const data = await task.run(cfg);
     dataCache[id] = { ok: true, data, fetchedAt: Date.now() };
   } catch (e) {
     dataCache[id] = { ok: false, error: friendlyError(e), fetchedAt: Date.now() };
+    stats.failures++;
   }
+  stats.runs++;
+  stats.lastMs = Date.now() - started;
   return dataCache[id];
 }
 
@@ -901,6 +915,7 @@ app.get('/api/data', (req, res) => {
     out[id] = {
       ...(dataCache[id] || { ok: false, error: 'pending', fetchedAt: null }),
       interval: taskInterval(cfg, id),
+      stats: taskStats[id] || null,
     };
   }
   res.json(out);

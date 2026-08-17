@@ -10,8 +10,12 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <div class="bg-layer" id="bg-layer" aria-hidden="true"></div>
   <header class="topbar">
-    <a class="wordmark" href="#/" aria-label="NestX dashboard">Nest<span class="wordmark-x">X</span></a>
+    <div class="topbar-left">
+      <a class="wordmark" href="#/" aria-label="NestX dashboard">Nest<span class="wordmark-x">X</span></a>
+      <span class="tw-greeting" id="tw-greeting" hidden></span>
+    </div>
     <div class="topwidgets-center" id="tw-center"></div>
     <div class="topbar-right">
       <div class="topwidgets-info" id="tw-info"></div>

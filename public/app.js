@@ -29,6 +29,7 @@ const WIDGET_DEFAULTS = {
   search: { enabled: false, url: 'https://www.google.com/search?q=', placeholder: 'Search the web…' },
   weather: { enabled: false, location: '', units: 'celsius' },
   datetime: { enabled: false },
+  greeting: { enabled: false, text: 'Welcome home' },
 };
 
 const WMO_LABELS = {
@@ -248,6 +249,7 @@ function toggleEditMode() {
     if (grid) grid.setStatic(!editMode);
     updateEditButton();
   }
+  updateGreetingWidget();
   if (editMode) toast('Drag cards by their header; resize from the corner');
 }
 
@@ -287,10 +289,14 @@ async function selectTheme(theme) {
 
 // ---------- dashboard background ----------
 
-const DEFAULT_BACKGROUND = { type: 'color', color: '#0f1013', from: '#0f1013', to: '#1a1f2b', angle: '180deg', url: '' };
+const DEFAULT_BACKGROUND = { type: 'color', color: '#0f1013', from: '#0f1013', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0 };
 
 function currentBackground() {
   return { ...DEFAULT_BACKGROUND, ...(savedConfig.appearance.background || {}) };
+}
+
+function escapeCssUrl(url) {
+  return url.replace(/["\\\n]/g, encodeURIComponent);
 }
 
 function resolveBackground(bg) {
@@ -298,15 +304,26 @@ function resolveBackground(bg) {
   if (bg.type === 'color') return bg.color;
   if (bg.type === 'gradient') return `linear-gradient(${bg.angle}, ${bg.from}, ${bg.to})`;
   if (bg.type === 'image' && bg.url) {
-    const url = bg.url.replace(/["\\\n]/g, encodeURIComponent);
-    return `url("${url}") center / cover no-repeat fixed, ${DEFAULT_BACKGROUND.color}`;
+    return `url("${escapeCssUrl(bg.url)}") center / cover no-repeat, ${DEFAULT_BACKGROUND.color}`;
   }
   return '';
 }
 
 // The custom background is shared: it sits behind the dashboard and settings alike.
+// Images render on a fixed layer so opacity and blur apply without touching content.
 function applyBackground() {
-  document.body.style.background = resolveBackground(currentBackground());
+  const bg = currentBackground();
+  const layer = document.getElementById('bg-layer');
+  if (bg.type === 'image' && bg.url) {
+    document.body.style.background = '';
+    layer.style.display = 'block';
+    layer.style.backgroundImage = `url("${escapeCssUrl(bg.url)}")`;
+    layer.style.opacity = String((bg.opacity ?? 100) / 100);
+    layer.style.filter = bg.blur ? `blur(${bg.blur}px)` : '';
+  } else {
+    layer.style.display = 'none';
+    document.body.style.background = resolveBackground(bg);
+  }
 }
 
 // ---------- top bar: customization + widgets ----------
@@ -408,12 +425,43 @@ function updateWeatherWidget() {
   chip.title = `${WMO_LABELS[code] || 'Weather'} · ${place}`;
 }
 
+function updateGreetingWidget() {
+  const greetEl = document.getElementById('tw-greeting');
+  const g = currentWidgets().greeting;
+  const editable = editMode && g.enabled;
+  if (document.activeElement !== greetEl) greetEl.textContent = g.text;
+  greetEl.hidden = !g.enabled || (!g.text && !editable);
+  greetEl.contentEditable = editable ? 'plaintext-only' : 'false';
+  greetEl.classList.toggle('editing', editable);
+  if (editable && !g.text) greetEl.setAttribute('data-placeholder', 'Type a greeting…');
+}
+
+async function saveGreetingText(text) {
+  const widgets = currentWidgets();
+  if (text === widgets.greeting.text) return;
+  widgets.greeting = { ...widgets.greeting, text };
+  try {
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ widgets }),
+    });
+    if (!res.ok) throw new Error();
+    savedConfig = await res.json();
+    toast('Greeting saved');
+  } catch {
+    toast('Could not save the greeting');
+  }
+  updateGreetingWidget();
+}
+
 function renderTopWidgets() {
   const center = document.getElementById('tw-center');
   const info = document.getElementById('tw-info');
   const widgets = currentWidgets();
   center.textContent = '';
   info.textContent = '';
+  updateGreetingWidget();
 
   if (widgets.search.enabled) {
     const input = el('input', {
@@ -978,8 +1026,45 @@ function renderIntegrationsTab(container) {
   );
 }
 
+function runTaskNow(t) {
+  return async () => {
+    let entry;
+    try {
+      entry = await fetch(`/api/tasks/${t.id}/run`, { method: 'POST' }).then((r) => r.json());
+    } catch {
+      toast('The NestX server is unreachable');
+      return;
+    }
+    await refreshData();
+    if (entry.ok) toast(`${t.label} refreshed`);
+    else if (entry.error === 'notConfigured') toast(`${t.label}: not configured yet`);
+    else toast(entry.error || `${t.label} failed`);
+    if (location.hash.startsWith('#/settings') && settingsTab === 'tasks') render();
+  };
+}
+
 function renderTasksTab(container) {
   const d = ensureDraft();
+
+  let runs = 0;
+  let failures = 0;
+  let msSum = 0;
+  let msCount = 0;
+  for (const t of TASK_DEFS) {
+    const s = lastData && lastData[t.id] && lastData[t.id].stats;
+    if (!s) continue;
+    runs += s.runs;
+    failures += s.failures;
+    if (s.lastMs) { msSum += s.lastMs; msCount++; }
+  }
+  const statsBar = el('div', { class: 'task-statsbar' },
+    el('span', { class: 'chip' }, `${TASK_DEFS.length} tasks`),
+    runs ? el('span', { class: 'chip ' + (failures ? 'warn' : 'good') }, `${Math.round(((runs - failures) / runs) * 100)}% success`) : null,
+    runs ? el('span', { class: 'chip' }, `${runs} runs since start`) : null,
+    failures ? el('span', { class: 'chip bad' }, `${failures} failed`) : null,
+    msCount ? el('span', { class: 'chip' }, `avg ${Math.round(msSum / msCount)} ms`) : null,
+  );
+
   const rows = TASK_DEFS.map((t) => {
     const select = el('select', { class: 'select', 'aria-label': `Fetch interval for ${t.label}` },
       ...INTERVAL_PRESETS.map((p) =>
@@ -990,21 +1075,27 @@ function renderTasksTab(container) {
       updateSaveBar();
     });
     const entry = lastData && lastData[t.id];
+    const stats = entry && entry.stats;
+    const detail = [];
+    if (entry && entry.fetchedAt) detail.push(`Last fetched ${formatAgo(entry.fetchedAt)}`);
+    if (stats && stats.lastMs) detail.push(`${stats.lastMs} ms`);
+    if (stats && stats.runs) detail.push(`${stats.runs} runs`);
+    if (stats && stats.failures) detail.push(`${stats.failures} failed`);
     return el('div', { class: 'task-row' },
       el('div', { class: 'task-info' },
         el('div', { class: 'card-title' }, t.label),
         el('div', { class: 'card-sub' }, t.desc),
-        entry && entry.fetchedAt
-          ? el('div', { class: 'card-sub' }, `Last fetched ${formatAgo(entry.fetchedAt)}`)
-          : null,
+        detail.length ? el('div', { class: 'card-sub' }, detail.join(' · ')) : null,
       ),
       el('span', { class: 'port-chip' }, t.sourceName),
+      headerActionButton('Run now', 'Running…', runTaskNow(t)),
       select,
     );
   });
   container.append(
     el('p', { class: 'integrations-note' },
       'How often NestX fetches fresh data from each service. Shorter intervals mean fresher cards and a little more chatter on your network.'),
+    statsBar,
     el('div', { class: 'task-list' }, ...rows),
   );
 }
@@ -1016,6 +1107,31 @@ function renderBackgroundSection(container) {
 
   const setPreview = () => {
     preview.style.background = resolveBackground(bg) || 'var(--bg)';
+    const isImage = bg.type === 'image' && bg.url;
+    preview.style.opacity = isImage ? String((bg.opacity ?? 100) / 100) : '';
+    preview.style.filter = isImage && bg.blur ? `blur(${Math.min(8, bg.blur / 3)}px)` : '';
+  };
+  const rangeField = (label, key, min, max, unit) => {
+    const value = el('span', { class: 'range-value' }, `${bg[key]}${unit}`);
+    const slider = el('input', {
+      type: 'range', class: 'range', min: String(min), max: String(max), step: '1',
+      value: bg[key], 'aria-label': label,
+    });
+    slider.addEventListener('input', () => {
+      bg[key] = Number(slider.value);
+      value.textContent = `${slider.value}${unit}`;
+      setPreview();
+      applyBackgroundPreviewLive();
+    });
+    slider.addEventListener('change', commit);
+    return el('div', { class: 'field' }, el('label', {}, label), el('div', { class: 'range-wrap' }, slider, value));
+  };
+  // live-preview opacity/blur on the real page layer while sliding
+  const applyBackgroundPreviewLive = () => {
+    if (bg.type !== 'image' || !bg.url) return;
+    const layer = document.getElementById('bg-layer');
+    layer.style.opacity = String((bg.opacity ?? 100) / 100);
+    layer.style.filter = bg.blur ? `blur(${bg.blur}px)` : '';
   };
   const commit = async () => {
     if (await saveAppearance({ background: { ...bg } })) toast('Background saved');
@@ -1055,6 +1171,8 @@ function renderBackgroundSection(container) {
       url.addEventListener('change', () => { bg.url = url.value.trim(); setPreview(); commit(); });
       controls.append(
         el('div', { class: 'field grow' }, el('label', {}, 'Image URL'), url),
+        rangeField('Opacity', 'opacity', 10, 100, '%'),
+        rangeField('Blur', 'blur', 0, 40, 'px'),
         el('p', { class: 'field-hint' }, 'The image loads in your browser, so any URL your devices can reach works.'),
       );
     }
@@ -1219,6 +1337,31 @@ function renderWidgetsTab(container) {
         }),
       ),
     ));
+
+    // greeting
+    const greetingRow = el('div', { class: 'widget-row' },
+      el('div', { class: 'widget-row-head' },
+        el('div', { class: 'task-info' },
+          el('div', { class: 'card-title' }, 'Greeting'),
+          el('div', { class: 'card-sub' }, 'A line of your own next to the wordmark — also editable right in the top bar while editing the dashboard'),
+        ),
+        switchEl(d.widgets.greeting.enabled, 'Enable greeting', (on) => {
+          d.widgets.greeting.enabled = on;
+          updateSaveBar();
+          rerender();
+        }),
+      ),
+    );
+    if (d.widgets.greeting.enabled) {
+      const text = el('input', { type: 'text', class: 'text-input', value: d.widgets.greeting.text, placeholder: 'Welcome home' });
+      text.addEventListener('input', () => { d.widgets.greeting.text = text.value; updateSaveBar(); });
+      greetingRow.append(
+        el('div', { class: 'widget-row-body' },
+          widgetField('Greeting text', text),
+        ),
+      );
+    }
+    rows.append(greetingRow);
 
     container.append(rows);
   };
@@ -2411,6 +2554,7 @@ function render() {
   }
   view.classList.toggle('editing', editMode && route === 'dashboard');
   applyBackground();
+  updateGreetingWidget();
   updateEditButton();
   updateSaveBar();
 }
@@ -2421,6 +2565,15 @@ document.getElementById('save-btn').addEventListener('click', saveDraft);
 document.getElementById('discard-btn').addEventListener('click', discardDraft);
 editBtn.addEventListener('click', toggleEditMode);
 window.addEventListener('hashchange', render);
+
+const greetingEl = document.getElementById('tw-greeting');
+greetingEl.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); greetingEl.blur(); }
+});
+greetingEl.addEventListener('blur', () => {
+  if (greetingEl.contentEditable !== 'plaintext-only') return;
+  saveGreetingText(greetingEl.textContent.trim().slice(0, 80));
+});
 
 (async function boot() {
   try {
