@@ -2984,8 +2984,13 @@ function renderDashboard() {
     ));
   }
 
-  const layout = active.layout.filter((item) =>
-    CARDS[item.id] || (item.id.startsWith('bm-') && getBookmark(item.id.slice(3))));
+  // Render in visual order (top-to-bottom, left-to-right). With vertical
+  // compaction, gridstack packs in NODE order at load — unsorted, that
+  // reshuffles the board into creation order instead of the user's
+  // arrangement, which read as "everything resets after editing".
+  const layout = active.layout
+    .filter((item) => CARDS[item.id] || (item.id.startsWith('bm-') && getBookmark(item.id.slice(3))))
+    .sort((a, b) => (a.y - b.y) || (a.x - b.x));
 
   if (!layout.length) {
     view.append(el('section', { class: 'roost' },
