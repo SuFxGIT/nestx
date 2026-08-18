@@ -173,10 +173,6 @@ export function TopBar() {
           {widgets.datetime.enabled ? <Clock /> : null}
         </div>
         <nav className="topnav" aria-label="Main">
-          <a href="#/" className={route === 'dashboard' ? 'active' : ''} data-nav="dashboard"
-            title="Dashboard" aria-label="Dashboard">
-            <LayoutGrid className="size-4" />
-          </a>
           {route === 'dashboard' && (
             <>
               <button id="add-card-btn" type="button" title="Add a card to this tab" aria-label="Add a card to this tab"
@@ -190,6 +186,10 @@ export function TopBar() {
               </button>
             </>
           )}
+          <a href="#/" className={route === 'dashboard' ? 'active' : ''} data-nav="dashboard"
+            title="Dashboard" aria-label="Dashboard">
+            <LayoutGrid className="size-4" />
+          </a>
           <a href="#/settings" className={route === 'settings' ? 'active' : ''} data-nav="settings"
             title="Settings" aria-label="Settings">
             <Settings className="size-4" />
