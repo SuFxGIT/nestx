@@ -63,7 +63,7 @@ function GeneralTab() {
   const general = currentGeneral()
   const prefs = currentGridPrefs()
   return (
-    <Card size="sm">
+    <Card size="sm" className="max-w-3xl">
       <CardHeader>
         <CardTitle>General</CardTitle>
         <CardDescription>Behavior that applies across the whole app.</CardDescription>
@@ -108,10 +108,9 @@ function CardsTab() {
           Choose which tabs each card appears on — a card can live on several at once. Removing a card from every tab hides it.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {Object.entries(CARDS).map(([id, card], i) => (
-          <div key={id} className="flex flex-col gap-3">
-            {i > 0 ? <Separator /> : null}
+      <CardContent className="grid gap-x-10 gap-y-3 lg:grid-cols-2">
+        {Object.entries(CARDS).map(([id, card]) => (
+          <div key={id} className="flex flex-col">
             <SettingRow title={card.title}>
               <ToggleGroup
                 variant="outline"
@@ -169,8 +168,8 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
           {msCount ? <Badge variant="secondary">avg {Math.round(msSum / msCount)} ms</Badge> : null}
         </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {TASK_DEFS.map((t, i) => {
+      <CardContent className="grid gap-x-10 gap-y-4 xl:grid-cols-2">
+        {TASK_DEFS.map((t) => {
           const entry = data?.[t.id]
           const st = entry?.stats
           const detail = [
@@ -180,8 +179,7 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
             st?.failures ? `${st.failures} failed` : null,
           ].filter(Boolean).join(' · ')
           return (
-            <div key={t.id} className="flex flex-col gap-3">
-              {i > 0 ? <Separator /> : null}
+            <div key={t.id} className="flex flex-col">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <div className="flex items-center gap-2 text-[13px] font-medium">
@@ -275,7 +273,7 @@ export function SettingsPage() {
             </Button>
           ))}
         </nav>
-        <div className="flex w-full max-w-3xl flex-col gap-4 pb-24">
+        <div className="flex w-full max-w-7xl flex-col gap-4 pb-24">
           {tab === 'general' && <GeneralTab />}
           {tab === 'dashboard' && <DashboardTab />}
           {tab === 'cards' && <CardsTab />}

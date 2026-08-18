@@ -80,7 +80,7 @@ export function DashboardTab() {
   }
 
   return (
-    <>
+    <div className="grid items-start gap-4 xl:grid-cols-2">
       <Card size="sm">
         <CardHeader>
           <CardTitle>Tabs</CardTitle>
@@ -186,6 +186,6 @@ export function DashboardTab() {
           ))}
         </CardContent>
       </Card>
-    </>
+    </div>
   )
 }

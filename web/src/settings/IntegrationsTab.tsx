@@ -76,7 +76,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
       <p className="text-muted-foreground -mb-1 text-[13px]">
         Point NestX at your services. Type one host, then use the copy button to fill it into every other URL — default ports are added for you.
       </p>
-      <div className="grid gap-3 xl:grid-cols-2">
+      <div className="grid items-start gap-3 md:grid-cols-2 2xl:grid-cols-3">
         {SERVICES.map((service) => {
           const d = draft.integrations[service.id]
           const res = results[service.id]
