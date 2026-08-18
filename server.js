@@ -107,7 +107,10 @@ function sanitizeBookmarks(list) {
       id: b.id,
       name: typeof b.name === 'string' ? b.name.trim().slice(0, 40) : '',
       url: url.slice(0, 500),
-      icon: icon && icon.length <= 220000 && ICON_DATA_URI_RE.test(icon) ? icon : '',
+      icon: icon && (
+        (icon.length <= 220000 && ICON_DATA_URI_RE.test(icon)) ||
+        new RegExp('^/api/bookmark-icon/' + b.id + '(\\?v=\\d+)?$').test(icon)
+      ) ? icon : '',
     });
     if (out.length >= 50) break;
   }
@@ -1036,13 +1039,14 @@ function scheduleTasks() {
 // One image at a time, stored in the data folder as background.<ext>; a new upload
 // replaces it and the ?v= stamp in the saved URL busts browser caches.
 const BG_IMAGE_BASE = path.join(DATA_DIR, 'background');
-const BG_IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const BG_IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', ico: 'image/x-icon' };
 
 function sniffImageExt(buf) {
   if (buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png';
   if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
   if (buf.length > 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'webp';
   if (buf.length > 6 && buf.subarray(0, 4).toString('ascii') === 'GIF8') return 'gif';
+  if (buf.length > 4 && buf[0] === 0 && buf[1] === 0 && buf[2] === 1 && buf[3] === 0) return 'ico';
   return null;
 }
 
@@ -1073,6 +1077,45 @@ app.get('/api/background', (req, res) => {
     }
   }
   res.status(404).json({ ok: false, error: 'No background image has been uploaded yet' });
+});
+
+const BOOKMARK_ICON_DIR = path.join(DATA_DIR, 'bookmark-icons');
+
+function deleteBookmarkIcon(id) {
+  for (const ext of Object.keys(BG_IMAGE_TYPES)) {
+    try { fs.unlinkSync(path.join(BOOKMARK_ICON_DIR, id + '.' + ext)); } catch {}
+  }
+}
+
+app.post('/api/bookmark-icon/:id', express.raw({ type: () => true, limit: '2mb' }), (req, res) => {
+  const { id } = req.params;
+  if (!SAFE_ID_RE.test(id)) return res.status(400).json({ ok: false, error: 'Bad bookmark id' });
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || !buf.length) {
+    return res.status(400).json({ ok: false, error: 'Send the image file as the request body' });
+  }
+  const ext = sniffImageExt(buf);
+  if (!ext) {
+    return res.status(400).json({ ok: false, error: 'That file is not an image, PNG, JPEG, WebP, GIF, and ICO work' });
+  }
+  fs.mkdirSync(BOOKMARK_ICON_DIR, { recursive: true });
+  deleteBookmarkIcon(id);
+  fs.writeFileSync(path.join(BOOKMARK_ICON_DIR, id + '.' + ext), buf);
+  res.json({ ok: true, url: '/api/bookmark-icon/' + id + '?v=' + Date.now() });
+});
+
+app.get('/api/bookmark-icon/:id', (req, res) => {
+  const { id } = req.params;
+  if (!SAFE_ID_RE.test(id)) return res.status(400).end();
+  for (const [ext, mime] of Object.entries(BG_IMAGE_TYPES)) {
+    const p = path.join(BOOKMARK_ICON_DIR, id + '.' + ext);
+    if (fs.existsSync(p)) {
+      res.set('Content-Type', mime);
+      res.set('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.sendFile(p);
+    }
+  }
+  res.status(404).end();
 });
 
 app.get('/api/health', (req, res) => {
@@ -1118,7 +1161,10 @@ app.post('/api/config', (req, res) => {
   }
 
   if (Array.isArray(body.bookmarks)) {
+    const before = cfg.bookmarks.map((b) => b.id);
     cfg.bookmarks = sanitizeBookmarks(body.bookmarks);
+    const kept = new Set(cfg.bookmarks.map((b) => b.id));
+    for (const id of before) if (!kept.has(id)) deleteBookmarkIcon(id);
     touched = true;
   }
 

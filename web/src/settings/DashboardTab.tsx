@@ -1,43 +1,161 @@
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Field, FieldLabel } from '@/components/ui/field'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
-import { Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { uploadBookmarkIcon } from '@/lib/api'
 import {
   useStore, getState, currentDashboards, saveDashboards, placeInLayout, uid, BOOKMARK_SIZE,
 } from '@/lib/store'
+
+function BookmarkThumb({ icon, name, size = 'size-8' }: { icon?: string; name?: string; size?: string }) {
+  return (
+    <span className={`bg-muted grid ${size} shrink-0 place-items-center overflow-hidden rounded-md border font-mono text-xs`}>
+      {icon ? <img src={icon} alt="" className="size-full object-contain" /> : (name || '?')[0]}
+    </span>
+  )
+}
+
+// One dialog handles both "Add a tab" and renaming an existing one.
+function TabDialog({ tab, onClose }: { tab: any | null; onClose: () => void }) {
+  const [name, setName] = useState(tab?.name || '')
+  const editing = !!tab
+  const tabLimit = !editing && currentDashboards().length >= 12
+
+  const submit = async () => {
+    const trimmed = name.trim().slice(0, 40)
+    if (!trimmed || tabLimit) return
+    const ok = editing
+      ? await saveDashboards(currentDashboards().map((x) => (x.id === tab.id ? { ...x, name: trimmed } : x)))
+      : await saveDashboards([...currentDashboards(), { id: uid(), name: trimmed, layout: [] }])
+    if (ok) onClose()
+  }
+
+  return (
+    <Dialog open onOpenChange={(open: boolean) => { if (!open) onClose() }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{editing ? 'Rename tab' : 'Add a tab'}</DialogTitle></DialogHeader>
+        <Field>
+          <FieldLabel htmlFor="tab-name">Tab name</FieldLabel>
+          <Input id="tab-name" autoFocus value={name} placeholder="e.g. Media" maxLength={40}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
+          {tabLimit ? <FieldDescription>That’s the limit, 12 tabs.</FieldDescription> : null}
+        </Field>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={submit} disabled={!name.trim() || tabLimit}>{editing ? 'Save' : 'Add tab'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// One dialog handles adding a bookmark and editing an existing one, icon included.
+function BookmarkDialog({ bm, onClose }: { bm: any | null; onClose: () => void }) {
+  const editing = !!bm
+  const [name, setName] = useState(bm?.name || '')
+  const [url, setUrl] = useState(bm?.url || '')
+  const [icon, setIcon] = useState<string>(bm?.icon || '')
+  const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState<string>('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const pickFile = (f: File | undefined) => {
+    setError('')
+    if (!f) return
+    if (f.size > 2 * 1024 * 1024) {
+      setError('Pick an image under 2 MB')
+      if (fileRef.current) fileRef.current.value = ''
+      return
+    }
+    setFile(f)
+    const reader = new FileReader()
+    reader.onload = () => setPreview(String(reader.result || ''))
+    reader.readAsDataURL(f)
+  }
+
+  const clearIcon = () => {
+    setIcon(''); setFile(null); setPreview(''); setError('')
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  const submit = async () => {
+    const trimmedUrl = url.trim()
+    if (!/^https?:\/\//i.test(trimmedUrl)) {
+      setError('Enter a full URL, starting with http:// or https://')
+      return
+    }
+    setBusy(true)
+    try {
+      const id = bm?.id || uid()
+      let finalIcon = icon
+      if (file) {
+        const up = await uploadBookmarkIcon(id, file)
+        if (!up.ok || !up.url) { setError(up.error || 'Upload failed'); return }
+        finalIcon = up.url
+      }
+      const entry = { id, name: name.trim().slice(0, 40), url: trimmedUrl, icon: finalIcon }
+      const bookmarks = editing
+        ? getState().config.bookmarks.map((b: any) => (b.id === id ? entry : b))
+        : [...getState().config.bookmarks, entry]
+      if (await saveDashboards(currentDashboards(), bookmarks)) onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open: boolean) => { if (!open) onClose() }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{editing ? 'Edit bookmark' : 'Add a bookmark'}</DialogTitle></DialogHeader>
+        <div className="flex flex-col gap-4">
+          <Field>
+            <FieldLabel htmlFor="bm-name">Name</FieldLabel>
+            <Input id="bm-name" autoFocus value={name} placeholder="e.g. Unraid" maxLength={40} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="bm-url">URL</FieldLabel>
+            <Input id="bm-url" type="url" value={url} placeholder="https://192.168.1.10" spellCheck={false}
+              onChange={(e) => { setUrl(e.target.value); setError('') }}
+              onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
+          </Field>
+          <div className="flex items-end gap-3">
+            <BookmarkThumb icon={preview || icon} name={name} size="size-9" />
+            <Field className="flex-1">
+              <FieldLabel htmlFor="bm-icon">Icon</FieldLabel>
+              <Input ref={fileRef} id="bm-icon" type="file" accept="image/*" onChange={(e) => pickFile(e.target.files?.[0])} />
+              <FieldDescription>PNG, JPEG, WebP, GIF, or ICO, stored in NestX’s data folder.</FieldDescription>
+            </Field>
+            {(icon || preview) ? <Button variant="ghost" size="sm" onClick={clearIcon}>Remove icon</Button> : null}
+          </div>
+          {error ? <p className="text-destructive text-sm">{error}</p> : null}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={submit} disabled={busy || !url.trim()}>{busy ? 'Saving…' : editing ? 'Save' : 'Add bookmark'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 export function DashboardTab() {
   useStore((s) => s.config)
   const dashboards = currentDashboards()
   const bookmarks = getState().config.bookmarks as any[]
 
-  const [newTab, setNewTab] = useState('')
-  const [bmName, setBmName] = useState('')
-  const [bmUrl, setBmUrl] = useState('')
-  const [bmIcon, setBmIcon] = useState('')
-  const [bmError, setBmError] = useState('')
-  const fileRef = useRef<HTMLInputElement>(null)
+  const [tabDialog, setTabDialog] = useState<{ tab: any | null } | null>(null)
+  const [bmDialog, setBmDialog] = useState<{ bm: any | null } | null>(null)
   const [addTarget, setAddTarget] = useState<Record<string, string>>({})
 
   const dashItems = Object.fromEntries(dashboards.map((d) => [d.id, d.name]))
-
-  const tabLimit = dashboards.length >= 12
-
-  const addTab = async () => {
-    const name = newTab.trim().slice(0, 40)
-    if (!name || tabLimit) return
-    if (await saveDashboards([...currentDashboards(), { id: uid(), name, layout: [] }])) setNewTab('')
-  }
-
-  const renameTab = async (id: string, name: string) => {
-    const trimmed = name.trim().slice(0, 40)
-    if (!trimmed) return
-    await saveDashboards(currentDashboards().map((x) => (x.id === id ? { ...x, name: trimmed } : x)))
-  }
 
   const deleteTab = async (id: string) => {
     const all = currentDashboards()
@@ -54,48 +172,24 @@ export function DashboardTab() {
     }
   }
 
-  const pickIcon = (file: File | undefined) => {
-    setBmError('')
-    if (!file) return
-    if (file.size > 150 * 1024) {
-      setBmError('Pick an image under 150 KB, favicons and small PNGs work best')
-      if (fileRef.current) fileRef.current.value = ''
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => setBmIcon(String(reader.result || ''))
-    reader.readAsDataURL(file)
-  }
-
-  const addBookmark = async () => {
-    const url = bmUrl.trim()
-    if (!/^https?:\/\//i.test(url)) {
-      setBmError('Enter a full URL, starting with http:// or https://')
-      return
-    }
-    const next = [...getState().config.bookmarks, { id: uid(), name: bmName.trim().slice(0, 40), url, icon: bmIcon }]
-    if (await saveDashboards(currentDashboards(), next)) {
-      setBmName(''); setBmUrl(''); setBmIcon(''); setBmError('')
-      if (fileRef.current) fileRef.current.value = ''
-    }
-  }
-
   return (
     <div className="grid items-start gap-4 xl:grid-cols-2">
       <Card size="sm">
         <CardHeader>
           <CardTitle>Tabs</CardTitle>
-          <CardDescription>Dashboard tabs appear as a strip above the grid. Renaming saves as you leave the field.</CardDescription>
+          <CardDescription>Dashboard tabs appear as a strip above the grid.</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="flex flex-col gap-2">
           {dashboards.map((d, index) => (
-            <div key={d.id} className="flex items-end gap-2">
-              <Field className="flex-1">
-                <FieldLabel htmlFor={`tab-${d.id}`}>{index === 0 ? 'Default tab (cannot be deleted)' : 'Tab name'}</FieldLabel>
-                <Input id={`tab-${d.id}`} defaultValue={d.name}
-                  onBlur={(e) => { if (e.target.value.trim() !== d.name) renameTab(d.id, e.target.value) }}
-                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur() }} />
-              </Field>
+            <div key={d.id} className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{d.name}</div>
+                {index === 0 ? <div className="text-muted-foreground text-xs">Default tab, cannot be deleted</div> : null}
+              </div>
+              <Button variant="outline" size="icon" aria-label={`Rename ${d.name}`} title="Rename tab"
+                onClick={() => setTabDialog({ tab: d })}>
+                <Pencil />
+              </Button>
               {index !== 0 && (
                 <Button variant="outline" size="icon" aria-label={`Delete ${d.name}`} title="Delete tab (its cards move to the default tab)"
                   onClick={() => deleteTab(d.id)}>
@@ -105,14 +199,7 @@ export function DashboardTab() {
             </div>
           ))}
           <Separator className="my-1" />
-          <div className="flex items-end gap-2">
-            <Field className="flex-1">
-              <FieldLabel htmlFor="new-tab">Add a tab</FieldLabel>
-              <Input id="new-tab" value={newTab} placeholder="e.g. Media" onChange={(e) => setNewTab(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') addTab() }} />
-            </Field>
-            <Button onClick={addTab} disabled={!newTab.trim() || tabLimit} title={tabLimit ? 'That’s the limit, 12 tabs' : undefined}>Add tab</Button>
-          </div>
+          <Button className="self-start" onClick={() => setTabDialog({ tab: null })}><Plus data-icon="inline-start" />Add tab</Button>
         </CardContent>
       </Card>
 
@@ -122,37 +209,9 @@ export function DashboardTab() {
           <CardDescription>An icon-and-link tile you can place on any tab. It opens in a new browser tab.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <div className="flex flex-col gap-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="bm-name">Name</FieldLabel>
-                <Input id="bm-name" value={bmName} placeholder="e.g. Unraid" onChange={(e) => setBmName(e.target.value)} />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="bm-url">URL</FieldLabel>
-                <Input id="bm-url" type="url" value={bmUrl} placeholder="https://192.168.1.10" spellCheck={false}
-                  onChange={(e) => { setBmUrl(e.target.value); setBmError('') }} />
-              </Field>
-            </div>
-            <div className="flex items-end gap-2">
-              <span className="bg-muted grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border font-mono text-xs">
-                {bmIcon ? <img src={bmIcon} alt="" className="size-full object-contain" /> : '?'}
-              </span>
-              <Field className="flex-1">
-                <FieldLabel htmlFor="bm-icon">Icon (optional, under 150 KB)</FieldLabel>
-                <Input ref={fileRef} id="bm-icon" type="file" accept="image/*" onChange={(e) => pickIcon(e.target.files?.[0])} />
-              </Field>
-              <Button onClick={addBookmark} disabled={!bmUrl.trim()}>Add bookmark</Button>
-            </div>
-            {bmError ? <p className="text-destructive text-sm">{bmError}</p> : null}
-          </div>
-
-          {bookmarks.length ? <Separator /> : null}
           {bookmarks.map((bm) => (
             <div key={bm.id} className="flex items-center gap-3">
-              <span className="bg-muted grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border font-mono text-xs">
-                {bm.icon ? <img src={bm.icon} alt="" className="size-full object-contain" /> : (bm.name || '?')[0]}
-              </span>
+              <BookmarkThumb icon={bm.icon} name={bm.name} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{bm.name || bm.url}</div>
                 <div className="text-muted-foreground truncate text-xs">{bm.url}</div>
@@ -162,7 +221,7 @@ export function DashboardTab() {
                 value={addTarget[bm.id] || dashboards[0].id}
                 onValueChange={(v: any) => setAddTarget((t) => ({ ...t, [bm.id]: v }))}
               >
-                <SelectTrigger className="w-32" aria-label="Which tab to add it to"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-28" aria-label="Which tab to add it to"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
                     {dashboards.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
@@ -180,6 +239,10 @@ export function DashboardTab() {
                   }}>Add</Button>
                 )
               })()}
+              <Button variant="outline" size="icon" aria-label={`Edit ${bm.name || 'bookmark'}`} title="Edit bookmark"
+                onClick={() => setBmDialog({ bm })}>
+                <Pencil />
+              </Button>
               <Button variant="outline" size="icon" aria-label={`Delete ${bm.name || 'bookmark'}`} title="Delete bookmark"
                 onClick={async () => {
                   await saveDashboards(currentDashboards(), getState().config.bookmarks.filter((b: any) => b.id !== bm.id))
@@ -188,8 +251,13 @@ export function DashboardTab() {
               </Button>
             </div>
           ))}
+          {bookmarks.length ? <Separator className="my-1" /> : null}
+          <Button className="self-start" onClick={() => setBmDialog({ bm: null })}><Plus data-icon="inline-start" />Add bookmark</Button>
         </CardContent>
       </Card>
+
+      {tabDialog ? <TabDialog key={tabDialog.tab?.id || 'new'} tab={tabDialog.tab} onClose={() => setTabDialog(null)} /> : null}
+      {bmDialog ? <BookmarkDialog key={bmDialog.bm?.id || 'new'} bm={bmDialog.bm} onClose={() => setBmDialog(null)} /> : null}
     </div>
   )
 }

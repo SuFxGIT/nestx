@@ -32,7 +32,7 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
     <>
       <p className="text-muted-foreground -mb-1 text-[13px]">Widgets live in the top bar on every page. Flip one on, tune it, then save.</p>
 
-      <div className="grid items-start gap-3 xl:grid-cols-2">
+      <div className="flex max-w-3xl flex-col gap-3">
       <WidgetCard title="Search bar" description="Type, press Enter, and the search opens in a new tab"
         enabled={w.search.enabled} onToggle={(v) => patch('search', { enabled: v })}>
         <FieldGroup className="gap-3">

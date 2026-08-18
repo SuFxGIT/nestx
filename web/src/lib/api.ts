@@ -37,6 +37,21 @@ export function requestAction(id: string | number, action: 'approve' | 'decline'
   return fetch(`/api/requests/${id}/${action}`, { method: 'POST' }).then((r) => r.json())
 }
 
+// Bookmark icons are stored in the data folder, one file per bookmark id.
+export async function uploadBookmarkIcon(id: string, file: File): Promise<{ ok: boolean; url?: string; error?: string }> {
+  try {
+    const res = await fetch(`/api/bookmark-icon/${id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    })
+    if (res.status === 413) return { ok: false, error: 'That image is too large, keep it under 2 MB' }
+    return await res.json()
+  } catch {
+    return { ok: false, error: 'The NestX server is unreachable' }
+  }
+}
+
 export function dockerAction(id: string, action: 'start' | 'stop' | 'restart'): Promise<any> {
   return fetch(`/api/docker/${id}/${action}`, { method: 'POST' }).then((r) => r.json())
 }
