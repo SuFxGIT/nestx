@@ -162,7 +162,6 @@
   --font-mono: var(--nx-mono);
 }
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
 
 html { color-scheme: dark; }
 

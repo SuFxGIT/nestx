@@ -1,8 +1,9 @@
+@layer theme, base, nestx, components, utilities;
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
-@import "./anatomy.css";
+@import "./anatomy.css" layer(nestx);
 
 @custom-variant dark (&:is(.dark *));
 
