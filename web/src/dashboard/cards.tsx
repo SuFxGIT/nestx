@@ -250,7 +250,9 @@ const REQUEST_BADGES: Record<string, [string, string]> = {
   partial: ['good', 'Partial'],
   approved: ['good', 'Approved'],
   declined: ['bad', 'Rejected'],
+  deleted: ['bad', 'Deleted'],
   pending: ['warn', 'Pending'],
+  unknown: ['', 'Unknown'],
 }
 
 function RequestActions({ item }: { item: any }) {
