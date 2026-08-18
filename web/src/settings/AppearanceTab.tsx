@@ -37,14 +37,6 @@ function ThemeSection() {
                 await saveAppearance({ theme: t.id })
               }}
             >
-              <div className="theme-preview" style={{ background: t.sw.bg }}>
-                <div className="tp-top" style={{ background: t.sw.surface }}><span className="tp-mark" style={{ color: t.sw.accent }}>N</span></div>
-                <div className="tp-card" style={{ background: t.sw.surface }}>
-                  <span className="tp-line" style={{ background: t.sw.text }} />
-                  <span className="tp-line short" style={{ background: t.sw.muted }} />
-                  <span className="tp-prog" style={{ background: t.sw.accent }} />
-                </div>
-              </div>
               <div className="flex items-center gap-2 text-[13px] font-medium">
                 {t.name}
                 {t.id === 'slate' ? <span className="text-muted-foreground rounded-full border px-2 font-mono text-[10px]">default</span> : null}
