@@ -54,8 +54,7 @@ export const INTERVAL_PRESETS = [
 ]
 
 export const THEMES = [
-  { id: 'ember', name: 'Ember', desc: 'Warm charcoal and banked-fire orange — the default.', sw: { bg: '#181616', surface: '#1d1614', text: '#ede7e3', muted: '#a39288', accent: '#e0763a', ok: '#4fdd66', err: '#ff4f43' } },
-  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent.', sw: { bg: '#181616', surface: '#151a21', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#2ee08a', err: '#ff5d52' } },
+  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent — the default.', sw: { bg: '#181616', surface: '#151a21', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#2ee08a', err: '#ff5d52' } },
   { id: 'dawn', name: 'First Light', desc: 'Warm paper and straw for daylight rooms.', sw: { bg: '#f4f1e8', surface: '#fbf9f3', text: '#262d24', muted: '#6d745f', accent: '#b0730f', ok: '#13a544', err: '#dd2f1f' } },
 ]
 
@@ -170,7 +169,7 @@ export function currentWidgets(): Record<string, any> {
 }
 
 export function currentTheme(): string {
-  return state.config.appearance.theme || 'ember'
+  return state.config.appearance.theme || 'slate'
 }
 
 export function currentBackground(): any {

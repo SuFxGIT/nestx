@@ -34,8 +34,8 @@ function loadConfig() {
   if (!cfg.widgets || typeof cfg.widgets !== 'object') cfg.widgets = {};
   if (!cfg.general || typeof cfg.general !== 'object') cfg.general = sanitizeGeneral(null);
   if (!cfg.appearance || typeof cfg.appearance !== 'object') cfg.appearance = {};
-  // retired themes (canopy, moss, plum) fall back to the default
-  if (cfg.appearance.theme && !THEME_IDS.includes(cfg.appearance.theme)) cfg.appearance.theme = 'ember';
+  // retired themes fall back to the default
+  if (cfg.appearance.theme && !THEME_IDS.includes(cfg.appearance.theme)) cfg.appearance.theme = 'slate';
   // default-shaped backgrounds follow the theme now that every theme carries the shared ground
   const bg = cfg.appearance.background;
   if (bg && bg.type === 'color' && ['#0f1013', '#181616'].includes(String(bg.color).toLowerCase())) {
@@ -228,7 +228,7 @@ function sanitizeWidgets(w) {
   };
 }
 
-const THEME_IDS = ['dawn', 'slate', 'ember'];
+const THEME_IDS = ['dawn', 'slate'];
 const BG_TYPES = ['theme', 'color', 'gradient', 'image'];
 const BG_ANGLES = ['180deg', '90deg', '135deg', '45deg'];
 const DEFAULT_BG_COLOR = '#181616'; // near-black, deliberately not pure black
@@ -1035,7 +1035,7 @@ app.post('/api/config', (req, res) => {
     cfg.appearance = {
       theme: THEME_IDS.includes(body.appearance.theme)
         ? body.appearance.theme
-        : (THEME_IDS.includes(cfg.appearance.theme) ? cfg.appearance.theme : 'ember'),
+        : (THEME_IDS.includes(cfg.appearance.theme) ? cfg.appearance.theme : 'slate'),
       background: sanitizeBackground(
         body.appearance.background !== undefined ? body.appearance.background : cfg.appearance.background
       ),

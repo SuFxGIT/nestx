@@ -1,23 +1,23 @@
 /* NestX themes — every theme redefines the same token set; components only use tokens. */
 
 :root {
-  /* Ember (default): warm charcoal + banked-fire orange */
+  /* Midnight Slate (default): cool graphite + glacier blue */
   --nx-bg: #181616;
-  --nx-surface: #1d1614;
-  --nx-surface-2: #241b18;
-  --nx-line: #3a2c26;
-  --nx-line-soft: #2e221e;
-  --nx-text: #ede7e3;
-  --nx-muted: #a39288;
-  --nx-faint: #6f6058;
-  --nx-accent: #e0763a;
-  --nx-accent-bright: #ef8d55;
-  --nx-on-accent: #1c0f06;
-  --nx-ok: #4fdd66;
-  --nx-err: #ff4f43;
-  --nx-twig1: #3f2d24;
-  --nx-twig2: #54392a;
-  --nx-twig3: #6b4630;
+  --nx-surface: #151a21;
+  --nx-surface-2: #1a2029;
+  --nx-line: #29323e;
+  --nx-line-soft: #212832;
+  --nx-text: #e6e9ee;
+  --nx-muted: #8d99a8;
+  --nx-faint: #5c6875;
+  --nx-accent: #6ea8f7;
+  --nx-accent-bright: #8dbbff;
+  --nx-on-accent: #091220;
+  --nx-ok: #2ee08a;
+  --nx-err: #ff5d52;
+  --nx-twig1: #2b3440;
+  --nx-twig2: #3a4553;
+  --nx-twig3: #4a5766;
 
   /* derived */
   --nx-accent-soft: color-mix(in srgb, var(--nx-accent) 13%, transparent);
@@ -72,26 +72,6 @@
   --nx-twig1: #2b3440;
   --nx-twig2: #3a4553;
   --nx-twig3: #4a5766;
-}
-
-:root[data-theme="ember"] {
-  /* Ember: warm charcoal + banked-fire orange */
-  --nx-bg: #181616;
-  --nx-surface: #1d1614;
-  --nx-surface-2: #241b18;
-  --nx-line: #3a2c26;
-  --nx-line-soft: #2e221e;
-  --nx-text: #ede7e3;
-  --nx-muted: #a39288;
-  --nx-faint: #6f6058;
-  --nx-accent: #e0763a;
-  --nx-accent-bright: #ef8d55;
-  --nx-on-accent: #1c0f06;
-  --nx-ok: #4fdd66;
-  --nx-err: #ff4f43;
-  --nx-twig1: #3f2d24;
-  --nx-twig2: #54392a;
-  --nx-twig3: #6b4630;
 }
 
 
