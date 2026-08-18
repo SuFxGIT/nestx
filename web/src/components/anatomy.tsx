@@ -8,9 +8,9 @@ import { Spinner } from '@/components/ui/spinner'
 import { NestSvg } from '@/lib/icons'
 import { progressColor, progressGlow } from '@/lib/store'
 
-export function Chip({ tone = '', icon, title, children }: { tone?: string; icon?: ReactNode; title?: string; children?: ReactNode }) {
+export function Chip({ tone = '', icon, title, children, className }: { tone?: string; icon?: ReactNode; title?: string; children?: ReactNode; className?: string }) {
   return (
-    <span className={'chip' + (tone ? ` ${tone}` : '') + (icon ? ' icon' : '')} title={title}>
+    <span className={'chip' + (tone ? ` ${tone}` : '') + (icon ? ' icon' : '') + (className ? ` ${className}` : '')} title={title}>
       {icon ? <span className="chip-ic">{icon}</span> : null}
       {children}
     </span>

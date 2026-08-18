@@ -181,6 +181,16 @@ function RecentlyAddedBody() {
   if (gate) return gate
   const items = entry.data.items as any[]
   if (!items.length) return <EmptyNest text="Nothing new in the nest" />
+  if (mode === 'compact') {
+    return (
+      <>
+        {items.map((i) => (
+          <CompactRow key={i.id} primary={i.title} primaryTitle={i.sub || ''}
+            badges={<><Chip>{MEDIA_TYPE_LABELS[i.mediaType] || i.mediaType}</Chip>{agoChip(i.addedAt)}</>} />
+        ))}
+      </>
+    )
+  }
   if (mode === 'list') {
     return (
       <>
@@ -296,12 +306,33 @@ function JellyRequestsCount() {
   )
 }
 
+function RequestPosterTile({ item }: { item: any }) {
+  const [tone, label] = REQUEST_BADGES[item.status] || REQUEST_BADGES.pending
+  return (
+    <div className="ra-poster" title={`${item.year ? `${item.title} (${item.year})` : item.title} · ${item.user}`}>
+      {item.posterPath
+        ? <img src={`https://image.tmdb.org/t/p/w342${item.posterPath}`} alt="" loading="lazy" draggable={false} />
+        : <div className="ra-noart">{(item.title || '?')[0]}</div>}
+      <span className={'ra-when' + (tone ? ` ${tone}` : '')}>{label}</span>
+      {item.status === 'pending' ? <div className="pv-actions"><RequestActions item={item} /></div> : null}
+    </div>
+  )
+}
+
 function JellyRequestsBody() {
   const entry = useEntry('jellyRequests')
+  const mode = useStore((s) => cardSetting('jellyRequests', 'viewMode', 'list'))
   const gate = CardStates({ entry, connectText: 'Connect Seerr to see media requests.' })
   if (gate) return gate
   const items = entry.data.items as any[]
   if (!items.length) return <EmptyNest text="No requests" />
+  if (mode === 'posters') {
+    return (
+      <PosterStrip scrollKey="jellyRequests">
+        {items.map((i) => <RequestPosterTile key={i.id} item={i} />)}
+      </PosterStrip>
+    )
+  }
   return (
     <>
       {items.map((i) => {
@@ -388,8 +419,8 @@ function speedChips(i: any) {
   if (i.failed) return <Chip tone="bad">Failed</Chip>
   return (
     <>
-      <Chip tone="good">↓ {formatMbps(i.downloadMbps)} Mbps</Chip>
-      <Chip tone="warn">↑ {formatMbps(i.uploadMbps)} Mbps</Chip>
+      <Chip tone="good" className="spd">↓ {formatMbps(i.downloadMbps)} Mbps</Chip>
+      <Chip tone="warn" className="spd">↑ {formatMbps(i.uploadMbps)} Mbps</Chip>
     </>
   )
 }
@@ -419,7 +450,7 @@ function SpeedtestsBody() {
       <>
         {items.map((i) => (
           <CompactRow key={i.id} primary={i.server || 'Speed test'} primaryTitle={i.server || ''}
-            badges={<>{speedChips(i)}{agoChip(i.when)}</>} />
+            badges={<>{speedChips(i)}<Chip className="spd-ago">{formatAgo(i.when)}</Chip></>} />
         ))}
       </>
     )
@@ -449,10 +480,28 @@ function CalendarCount() {
 function CalendarBody() {
   const entry = useEntry('calendar')
   const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
+  const mode = useStore((s) => cardSetting('calendar', 'viewMode', 'list'))
   const gate = CardStates({ entry, connectText: 'Connect Radarr or Sonarr to see upcoming releases.' })
   if (gate) return gate
   const items = entry.data.items as any[]
   if (!items.length) return <EmptyNest text={`Nothing scheduled in the next ${lookAhead} days`} />
+  if (mode === 'compact') {
+    return (
+      <>
+        {items.map((i) => {
+          const d = new Date(i.when)
+          return (
+            <CompactRow key={i.id} primary={i.title} primaryTitle={i.info || ''}
+              lead={<Chip icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
+              badges={<>
+                <Chip>{CAL_MONTHS[d.getMonth()]} {d.getDate()}</Chip>
+                <Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>
+              </>} />
+          )
+        })}
+      </>
+    )
+  }
   return (
     <>
       {items.map((i) => {
@@ -611,10 +660,25 @@ function UserStatsCount() {
 function UserStatsBody() {
   const entry = useEntry('userStats')
   const sortBy = useStore((s) => cardSetting('userStats', 'sortBy', 'plays'))
+  const mode = useStore((s) => cardSetting('userStats', 'viewMode', 'list'))
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see who watches the most.' })
   if (gate) return gate
   const items = [...(entry.data.items as any[])].sort(USER_SORTS[sortBy] || USER_SORTS.plays)
   if (!items.length) return <EmptyNest text="No plays recorded yet" />
+  if (mode === 'compact') {
+    return (
+      <>
+        {items.map((u) => (
+          <CompactRow key={u.id}
+            lead={u.thumb
+              ? <img className="us-avatar sm" src={u.thumb} alt="" loading="lazy" draggable={false} />
+              : <div className="us-noavatar sm">{(u.name || '?')[0].toUpperCase()}</div>}
+            primary={u.name}
+            badges={<><Chip>{u.plays} plays</Chip><Chip>{formatWatchTime(u.seconds)}</Chip></>} />
+        ))}
+      </>
+    )
+  }
   return (
     <>
       {items.map((u) => (
@@ -645,6 +709,9 @@ function UserStatsSettings() {
           <ToggleGroupItem value="name">Name</ToggleGroupItem>
         </ToggleGroup>
       </Field>
+      <ViewModeField cardId="userStats" fallback="list"
+        modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
+        hint="List shows avatar, watch time, and last-seen. Compact fits each user on one line." />
       <FitField cardId="userStats" />
     </FieldGroup>
   )
@@ -802,8 +869,8 @@ function RecentlyAddedSettings() {
   return (
     <FieldGroup>
       <ViewModeField cardId="recentlyAdded" fallback="posters"
-        modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }]}
-        hint="Posters is a strip you can drag sideways with the mouse. List is two lines per item." />
+        modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
+        hint="Posters is a strip you can drag sideways with the mouse. List is two lines per item; Compact fits each on one." />
       <FitField cardId="recentlyAdded" />
     </FieldGroup>
   )
@@ -831,10 +898,30 @@ function ListCompactSettings({ cardId }: { cardId: string }) {
   )
 }
 
+function CalendarViewField() {
+  return (
+    <ViewModeField cardId="calendar" fallback="list"
+      modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
+      hint="List is two lines with the date badge. Compact fits each release on one line." />
+  )
+}
+
+function RequestsSettings() {
+  return (
+    <FieldGroup>
+      <ViewModeField cardId="jellyRequests" fallback="list"
+        modes={[{ value: 'list', label: 'List' }, { value: 'posters', label: 'Posters' }]}
+        hint="List shows poster, status, and inline approve/reject. Posters is the drag strip with the status on each poster; approve/reject appear on hover for pending items." />
+      <FitField cardId="jellyRequests" />
+    </FieldGroup>
+  )
+}
+
 function CalendarSettings() {
   const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
   return (
     <FieldGroup>
+      <CalendarViewField />
       <Field>
         <FieldLabel>How far to look ahead</FieldLabel>
         <ToggleGroup variant="outline" size="sm" value={[String(lookAhead)]} onValueChange={async (v: any[]) => {
@@ -900,7 +987,7 @@ export const CARDS: Record<string, {
   recentlyAdded: { title: 'Recently added', Body: RecentlyAddedBody, Count: RecentlyAddedCount, Settings: RecentlyAddedSettings },
   watchHistory: { title: 'Watch history', Body: WatchHistoryBody, Count: WatchHistoryCount, Settings: WatchHistorySettings },
   userStats: { title: 'User stats', Body: UserStatsBody, Count: UserStatsCount, Settings: UserStatsSettings },
-  jellyRequests: { title: 'Jelly requests', Body: JellyRequestsBody, Count: JellyRequestsCount, Settings: () => <FieldGroup><FitField cardId="jellyRequests" /></FieldGroup> },
+  jellyRequests: { title: 'Seerr requests', Body: JellyRequestsBody, Count: JellyRequestsCount, Settings: RequestsSettings },
   downloads: { title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: () => <ListCompactSettings cardId="downloads" /> },
   speedtests: { title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: () => <ListCompactSettings cardId="speedtests" />, HeaderAction: SpeedtestRunButton },
   calendar: { title: 'Calendar', Body: CalendarBody, Count: CalendarCount, Settings: CalendarSettings },

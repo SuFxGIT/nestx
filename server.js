@@ -260,14 +260,14 @@ function sanitizeBackground(b) {
 // Per-card settings whitelist: card id -> setting key -> allowed values.
 const CARD_SETTINGS = {
   activeStreams: { viewMode: ['list', 'compact'], fitContent: [true, false] },
-  recentlyAdded: { viewMode: ['posters', 'list'], fitContent: [true, false] },
+  recentlyAdded: { viewMode: ['posters', 'list', 'compact'], fitContent: [true, false] },
   watchHistory: { viewMode: ['list', 'posters'], fitContent: [true, false] },
-  jellyRequests: { fitContent: [true, false] },
+  jellyRequests: { viewMode: ['list', 'posters'], fitContent: [true, false] },
   downloads: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
-  calendar: { fitContent: [true, false], lookAhead: [3, 7, 14, 30] },
+  calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30] },
   indexers: { fitContent: [true, false] },
-  userStats: { sortBy: ['plays', 'duration', 'name'], fitContent: [true, false] },
+  userStats: { sortBy: ['plays', 'duration', 'name'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   docker: { fitContent: [true, false] },
   showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false] },
 };
@@ -709,7 +709,7 @@ const TASKS = {
   },
 
   jellyRequests: {
-    label: 'Jelly requests',
+    label: 'Seerr requests',
     defaultInterval: 300,
     ready(cfg) {
       const i = cfg.integrations.seerr;

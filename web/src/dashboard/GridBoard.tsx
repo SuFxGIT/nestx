@@ -197,7 +197,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
         <span className="widget-title">{card.title}</span>
         <span className="widget-count">{card.Count ? <card.Count /> : null}</span>
         <span className="widget-spacer" />
-        {card.HeaderAction ? <card.HeaderAction /> : null}
+        {card.HeaderAction && !editMode ? <card.HeaderAction /> : null}
         <button type="button" className="input-btn widget-act act-1" title="Refresh now" aria-label="Refresh now" disabled={refreshing} {...stop}
           onClick={async () => {
             setRefreshing(true)
