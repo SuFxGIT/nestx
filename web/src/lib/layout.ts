@@ -25,6 +25,11 @@ export function queueLayoutSave(grid: any) {
 export async function flushLayoutSave() {
   clearTimeout(saveTimer)
   if (!pendingLayout) return
+  // mid-drag saves re-render React under the pointer; wait for the drop
+  if (document.querySelector('.ui-draggable-dragging, .ui-resizable-resizing')) {
+    saveTimer = setTimeout(flushLayoutSave, 400)
+    return
+  }
   const { dashId, layout } = pendingLayout
   pendingLayout = null
   const dashboards = currentDashboards().map((d) => (d.id === dashId ? { ...d, layout } : d))

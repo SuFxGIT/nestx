@@ -40,7 +40,9 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
   const [settingsCard, setSettingsCard] = useState<string | null>(null)
   const prefs = currentGridPrefs()
 
-  const membership = layout.map((n) => n.id).join('|')
+  // sorted: the saved layout comes back in engine order (y,x), and a mere
+  // reorder must never wipe and rebuild the live grid mid-interaction
+  const membership = layout.map((n) => n.id).sort().join('|')
   const prefsKey = `${prefs.compaction}:${prefs.resize}`
 
   useEffect(() => {
@@ -86,6 +88,27 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     requestAnimationFrame(() => {
       if (gridRef.current === grid) grid.on('change', () => queueLayoutSave(grid))
     })
+    // While dragging near other cards, the engine can settle the node a column
+    // or two left of where the helper visually sits under the cursor. Track the
+    // helper's real pixel position and commit that column on drop.
+    let lastDragLeft: number | null = null
+    // gridstack's own 'drag' event only fires on column changes, so track the
+    // helper's true pixel position on every pointer move instead
+    const trackHelper = () => {
+      const helper = host.querySelector('.ui-draggable-dragging')
+      if (helper) lastDragLeft = helper.getBoundingClientRect().left
+    }
+    document.addEventListener('pointermove', trackHelper)
+    document.addEventListener('mousemove', trackHelper)
+    const correctDrop = (_e: any, elItem: any) => {
+      const node = elItem && elItem.gridstackNode
+      if (lastDragLeft == null || !node) { lastDragLeft = null; return }
+      const hostRect = host.getBoundingClientRect()
+      const cw = grid.cellWidth()
+      const desired = Math.max(0, Math.min(GRID_COLUMNS - node.w, Math.round((lastDragLeft - hostRect.left) / cw)))
+      lastDragLeft = null
+      if (desired !== node.x) grid.update(elItem, { x: desired })
+    }
     const settle = (_e: any, elItem: any) => {
       const node = elItem && elItem.gridstackNode
       const id = (node && node.id) || (elItem && elItem.getAttribute && elItem.getAttribute('gs-id'))
@@ -95,10 +118,13 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       }, 60)
     }
     grid.on('resizestop', settle as any)
-    grid.on('dragstop', settle as any)
+    // gridstack keeps ONE handler per event name, so dragstop must do both
+    grid.on('dragstop', ((e: any, elItem: any) => { correctDrop(e, elItem); settle(e, elItem) }) as any)
 
     setMounts(items)
     return () => {
+      document.removeEventListener('pointermove', trackHelper)
+      document.removeEventListener('mousemove', trackHelper)
       flushLayoutSave()
       grid.destroy(false)
       if (gridRef.current === grid) gridRef.current = null
@@ -116,7 +142,8 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     if (!grid || cardSetting(cardId, 'fitContent', false) !== true) return
     const itemEl = hostRef.current?.querySelector(`.grid-stack-item[gs-id="${cardId}"]`) as any
     if (!itemEl) return
-    if (itemEl.classList.contains('ui-draggable-dragging') || itemEl.classList.contains('ui-resizable-resizing')) return
+    // never resize anything while an interaction is live, it displaces the placeholder
+    if (hostRef.current?.querySelector('.ui-draggable-dragging, .ui-resizable-resizing')) return
     const head = itemEl.querySelector('.widget-head') as HTMLElement
     const body = itemEl.querySelector('.widget-body') as HTMLElement
     if (!head || !body) return
@@ -187,7 +214,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
   // fit-to-content re-measures whenever data, mode, or the toggle changes
   useLayoutEffect(() => {
     if (fit) queueMicrotask(() => board.fitCard(cardId))
-  })
+  }, [entry, mode, fit])
 
   const stop = { onPointerDown: (e: any) => e.stopPropagation(), onMouseDown: (e: any) => e.stopPropagation(), onTouchStart: (e: any) => e.stopPropagation() }
 
