@@ -15,6 +15,7 @@
   --nx-on-accent: #091220;
   --nx-ok: #13a544;
   --nx-err: #dd2f1f;
+  --nx-info: #2779db;
   --nx-twig1: #2b3440;
   --nx-twig2: #3a4553;
   --nx-twig3: #4a5766;
@@ -23,6 +24,7 @@
   --nx-accent-soft: color-mix(in srgb, var(--nx-accent) 13%, transparent);
   --nx-ok-soft: color-mix(in srgb, var(--nx-ok) 13%, transparent);
   --nx-err-soft: color-mix(in srgb, var(--nx-err) 13%, transparent);
+  --nx-info-soft: color-mix(in srgb, var(--nx-info) 13%, transparent);
   --nx-mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   --nx-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --nx-radius: 0px; /* cards are sharp-cornered; controls keep their own rounding */
@@ -48,6 +50,7 @@
   --nx-on-accent: #fffdf4;
   --nx-ok: #13a544;
   --nx-err: #dd2f1f;
+  --nx-info: #2779db;
   --nx-twig1: #c8bc9c;
   --nx-twig2: #b3a67e;
   --nx-twig3: #998a5d;
@@ -69,6 +72,7 @@
   --nx-on-accent: #091220;
   --nx-ok: #13a544;
   --nx-err: #dd2f1f;
+  --nx-info: #2779db;
   --nx-twig1: #2b3440;
   --nx-twig2: #3a4553;
   --nx-twig3: #4a5766;
@@ -661,6 +665,12 @@ a { color: inherit; text-decoration: none; }
   color: var(--nx-accent);
   background: var(--nx-accent-soft);
   border-color: color-mix(in srgb, var(--nx-accent) 35%, transparent);
+}
+
+.chip.info {
+  color: var(--nx-info);
+  background: var(--nx-info-soft);
+  border-color: color-mix(in srgb, var(--nx-info) 35%, transparent);
 }
 
 .chip.bad {

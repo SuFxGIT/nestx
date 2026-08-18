@@ -248,7 +248,7 @@ function WatchHistoryBody() {
 const REQUEST_BADGES: Record<string, [string, string]> = {
   available: ['good', 'Available'],
   partial: ['good', 'Partial'],
-  approved: ['good', 'Approved'],
+  approved: ['info', 'Approved'],
   declined: ['bad', 'Rejected'],
   deleted: ['bad', 'Deleted'],
   pending: ['warn', 'Pending'],
