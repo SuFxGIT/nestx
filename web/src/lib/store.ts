@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { getConfig, getData, postConfig } from './api'
 
-// Toasts are deliberately not used — feedback stays inline in the UI.
+// Toasts are deliberately not used, feedback stays inline in the UI.
 export function notify(message: string) {
   console.info('[nestx]', message)
 }
@@ -54,7 +54,7 @@ export const INTERVAL_PRESETS = [
 ]
 
 export const THEMES = [
-  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent — the default.', sw: { bg: '#181616', surface: '#151a21', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#2ee08a', err: '#ff5d52' } },
+  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent, the default.', sw: { bg: '#181616', surface: '#151a21', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#2ee08a', err: '#ff5d52' } },
   { id: 'dawn', name: 'First Light', desc: 'Warm paper and straw for daylight rooms.', sw: { bg: '#f4f1e8', surface: '#fbf9f3', text: '#262d24', muted: '#6d745f', accent: '#b0730f', ok: '#13a544', err: '#dd2f1f' } },
 ]
 
@@ -242,7 +242,7 @@ async function saveSections(sections: Record<string, any>): Promise<boolean> {
     applyAppearanceSideEffects()
     return true
   } catch {
-    notify('Could not save — is the NestX server running?')
+    notify('Could not save, is the NestX server running?')
     return false
   }
 }

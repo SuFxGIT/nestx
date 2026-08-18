@@ -19,7 +19,7 @@ function ThemeSection() {
     <Card size="sm">
       <CardHeader>
         <CardTitle>Theme</CardTitle>
-        <CardDescription>Themes restyle everything — dashboard, cards, and these settings pages. Picking one applies and saves it instantly.</CardDescription>
+        <CardDescription>Themes restyle everything, dashboard, cards, and these settings pages. Picking one applies and saves it instantly.</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
@@ -101,7 +101,7 @@ function BackgroundSection() {
     <Card size="sm">
       <CardHeader>
         <CardTitle>Background</CardTitle>
-        <CardDescription>A color, gradient, or image behind every page — dashboard and settings share it.</CardDescription>
+        <CardDescription>A color, gradient, or image behind every page, dashboard and settings share it.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <ToggleGroup variant="outline" size="sm" value={[cur.type]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, type: v[0] }) }}>
@@ -157,7 +157,7 @@ function BackgroundSection() {
                     if (!file) return
                     setUploadError('')
                     if (file.size > 15 * 1024 * 1024) {
-                      setUploadError('That image is too large — keep it under 15 MB')
+                      setUploadError('That image is too large, keep it under 15 MB')
                       return
                     }
                     setUploading(true)
@@ -167,7 +167,7 @@ function BackgroundSection() {
                     else setUploadError(result.error || 'Upload failed')
                   }} />
                 <FieldDescription>
-                  {uploading ? 'Uploading…' : 'Stored in NestX’s data folder — a new upload replaces the old one.'}
+                  {uploading ? 'Uploading…' : 'Stored in NestX’s data folder, a new upload replaces the old one.'}
                 </FieldDescription>
                 {uploadError ? <p className="text-destructive text-sm">{uploadError}</p> : null}
               </Field>

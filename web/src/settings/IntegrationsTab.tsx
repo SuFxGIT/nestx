@@ -66,7 +66,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
     setResults((r) => ({
       ...r,
       [service.id]: result.ok
-        ? { kind: 'ok', message: result.version ? 'Connected' : (result.detail ? `Connected — ${result.detail}` : 'Connected'), version: result.version }
+        ? { kind: 'ok', message: result.version ? 'Connected' : (result.detail ? `Connected, ${result.detail}` : 'Connected'), version: result.version }
         : { kind: 'err', message: result.error || 'Connection failed' },
     }))
   }
@@ -74,7 +74,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
   return (
     <>
       <p className="text-muted-foreground -mb-1 text-[13px]">
-        Point NestX at your services. Type one host, then use the copy button to fill it into every other URL — default ports are added for you.
+        Point NestX at your services. Type one host, then use the copy button to fill it into every other URL, default ports are added for you.
       </p>
       <div className="grid items-start gap-3 md:grid-cols-2 2xl:grid-cols-3">
         {SERVICES.map((service) => {
@@ -161,7 +161,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                   <span className="egg" />
                   <span className="msg">
                     {res ? res.message : 'Not tested'}
-                    {res?.version ? <> — <span className="version">v{String(res.version).replace(/^v/i, '')}</span></> : null}
+                    {res?.version ? <>, <span className="version">v{String(res.version).replace(/^v/i, '')}</span></> : null}
                   </span>
                 </div>
               </CardFooter>

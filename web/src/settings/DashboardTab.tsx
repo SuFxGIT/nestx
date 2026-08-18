@@ -58,7 +58,7 @@ export function DashboardTab() {
     setBmError('')
     if (!file) return
     if (file.size > 150 * 1024) {
-      setBmError('Pick an image under 150 KB — favicons and small PNGs work best')
+      setBmError('Pick an image under 150 KB, favicons and small PNGs work best')
       if (fileRef.current) fileRef.current.value = ''
       return
     }
@@ -111,7 +111,7 @@ export function DashboardTab() {
               <Input id="new-tab" value={newTab} placeholder="e.g. Media" onChange={(e) => setNewTab(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') addTab() }} />
             </Field>
-            <Button onClick={addTab} disabled={!newTab.trim() || tabLimit} title={tabLimit ? 'That’s the limit — 12 tabs' : undefined}>Add tab</Button>
+            <Button onClick={addTab} disabled={!newTab.trim() || tabLimit} title={tabLimit ? 'That’s the limit, 12 tabs' : undefined}>Add tab</Button>
           </div>
         </CardContent>
       </Card>

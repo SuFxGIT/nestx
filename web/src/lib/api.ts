@@ -53,7 +53,7 @@ export async function uploadBackgroundImage(file: File): Promise<{ ok: boolean; 
       headers: { 'Content-Type': file.type || 'application/octet-stream' },
       body: file,
     })
-    if (res.status === 413) return { ok: false, error: 'That image is too large — keep it under 15 MB' }
+    if (res.status === 413) return { ok: false, error: 'That image is too large, keep it under 15 MB' }
     return await res.json()
   } catch {
     return { ok: false, error: 'The NestX server is unreachable' }

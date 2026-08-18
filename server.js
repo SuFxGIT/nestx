@@ -314,24 +314,24 @@ async function request(url, { headers = {}, timeoutMs = TEST_TIMEOUT_MS, method 
 function friendlyError(e) {
   if (e.friendly) return e.message;
   if (e.name === 'TimeoutError' || e.name === 'AbortError') {
-    return `No response after ${TEST_TIMEOUT_MS / 1000}s — check the host and port`;
+    return `No response after ${TEST_TIMEOUT_MS / 1000}s, check the host and port`;
   }
   const cause = e.cause || {};
-  if (/bad port/i.test(cause.message || '')) return 'That port is on the browser/fetch blocked list — check the port number';
+  if (/bad port/i.test(cause.message || '')) return 'That port is on the browser/fetch blocked list, check the port number';
   const code = cause.code || (cause.errors && cause.errors[0] && cause.errors[0].code) || e.code;
   switch (code) {
-    case 'ECONNREFUSED': return 'Connection refused — nothing is listening on that port';
+    case 'ECONNREFUSED': return 'Connection refused, nothing is listening on that port';
     case 'ENOTFOUND':
-    case 'EAI_AGAIN': return 'Host not found — check the address';
+    case 'EAI_AGAIN': return 'Host not found, check the address';
     case 'EHOSTUNREACH':
     case 'ENETUNREACH': return 'Host unreachable from the NestX container';
-    case 'ECONNRESET': return 'Connection was reset — is that the right port and protocol?';
+    case 'ECONNRESET': return 'Connection was reset, is that the right port and protocol?';
     case 'DEPTH_ZERO_SELF_SIGNED_CERT':
     case 'SELF_SIGNED_CERT_IN_CHAIN':
     case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':
     case 'ERR_TLS_CERT_ALTNAME_INVALID':
     case 'CERT_HAS_EXPIRED':
-      return 'HTTPS certificate could not be verified — try http:// on the LAN';
+      return 'HTTPS certificate could not be verified, try http:// on the LAN';
     default: return e.message || 'Connection failed';
   }
 }
@@ -549,7 +549,7 @@ async function seerrMediaDetails(baseUrl, apiKey, type, tmdbId) {
 const REQUEST_STATUS = { 1: 'pending', 2: 'approved', 3: 'declined' };
 
 // What Seerr users actually see is media availability, not just request approval:
-// media.status — 4 partially available, 5 available. Anything requested/approved
+// media.status, 4 partially available, 5 available. Anything requested/approved
 // but not yet available reads simply as "approved".
 function requestDisplayStatus(r) {
   const req = REQUEST_STATUS[r.status] || 'pending';
@@ -571,7 +571,7 @@ async function geocode(name) {
     `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(name)}`
   );
   const hit = res.ok && json && json.results && json.results[0];
-  if (!hit) fail(`Could not find “${name}” — try a plain city name`);
+  if (!hit) fail(`Could not find “${name}”, try a plain city name`);
   geoCache[key] = {
     lat: hit.latitude,
     lon: hit.longitude,
@@ -745,7 +745,7 @@ const TASKS = {
       const rows = (json && json.data) || [];
       const items = rows.map((r) => {
         // r.data is the raw Ookla payload (sometimes a JSON string); its
-        // bandwidth fields are bytes/sec — the most reliable numbers available
+        // bandwidth fields are bytes/sec, the most reliable numbers available
         let raw = r.data;
         if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { raw = null; } }
         const bitsDown = (raw && raw.download && raw.download.bandwidth != null ? raw.download.bandwidth * 8 : null)
@@ -965,7 +965,7 @@ app.post('/api/background', express.raw({ type: () => true, limit: '15mb' }), (r
   }
   const ext = sniffImageExt(buf);
   if (!ext) {
-    return res.status(400).json({ ok: false, error: 'That file is not an image — PNG, JPEG, WebP, and GIF work' });
+    return res.status(400).json({ ok: false, error: 'That file is not an image, PNG, JPEG, WebP, and GIF work' });
   }
   fs.mkdirSync(DATA_DIR, { recursive: true });
   for (const e of Object.keys(BG_IMAGE_TYPES)) {

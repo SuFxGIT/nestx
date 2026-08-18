@@ -52,7 +52,7 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
         </FieldGroup>
       </WidgetCard>
 
-      <WidgetCard title="Weather" description="Current conditions from Open-Meteo — no API key needed"
+      <WidgetCard title="Weather" description="Current conditions from Open-Meteo, no API key needed"
         enabled={w.weather.enabled} onToggle={(v) => patch('weather', { enabled: v })}>
         <div className="flex flex-wrap items-end gap-4">
           <Field className="min-w-56 flex-1">
@@ -73,7 +73,7 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
       <WidgetCard title="Date & time" description="A clock in the top bar, in your device’s format"
         enabled={w.datetime.enabled} onToggle={(v) => patch('datetime', { enabled: v })} />
 
-      <WidgetCard title="Greeting" description="A line of your own next to the wordmark — also editable right in the top bar while editing the dashboard"
+      <WidgetCard title="Greeting" description="A line of your own next to the wordmark, also editable right in the top bar while editing the dashboard"
         enabled={w.greeting.enabled} onToggle={(v) => patch('greeting', { enabled: v })}>
         <Field>
           <FieldLabel htmlFor="greeting-text">Greeting text</FieldLabel>

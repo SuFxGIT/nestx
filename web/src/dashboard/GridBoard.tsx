@@ -1,6 +1,6 @@
 // Gridstack wrapper: the grid itself stays imperative (all the hard-won
-// behavior — 1px rows, columnMax=14, fit-to-content, height snapping, per-tab
-// saves — ports unchanged), while card content renders into the items through
+// behavior, 1px rows, columnMax=14, fit-to-content, height snapping, per-tab
+// saves, ports unchanged), while card content renders into the items through
 // React portals.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -210,7 +210,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
           <Settings2 />
         </button>
         <button type="button" className="input-btn widget-act act-3" title="Remove from this tab" aria-label={`Remove ${card.title} from this tab`} {...stop}
-          onClick={() => { board.removeItem(cardId); notify('Card removed — bring it back in Settings → Cards') }}>
+          onClick={() => { board.removeItem(cardId); notify('Card removed, bring it back in Settings → Cards') }}>
           <X />
         </button>
       </div>
@@ -240,7 +240,7 @@ function BookmarkTileContent({ bookmarkId, gsId, editMode }: { bookmarkId: strin
       <button type="button" className="input-btn widget-act act-3 bm-remove" title="Remove from this tab"
         aria-label={`Remove ${bm.name || 'bookmark'} from this tab`}
         onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}
-        onClick={(e) => { e.stopPropagation(); board.removeItem(gsId); notify('Removed from this tab — the bookmark stays in Settings → Dashboard') }}>
+        onClick={(e) => { e.stopPropagation(); board.removeItem(gsId); notify('Removed from this tab, the bookmark stays in Settings → Dashboard') }}>
         <X />
       </button>
     </div>

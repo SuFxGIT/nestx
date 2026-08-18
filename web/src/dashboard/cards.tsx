@@ -631,7 +631,7 @@ function SpeedtestRunButton() {
       try { resp = await runSpeedtest() } catch { resp = { ok: false, error: 'The NestX server is unreachable' } }
       if (resp.ok) {
         await refreshData()
-        notify(resp.finished ? 'Speed test finished' : 'Test started — the result will appear shortly')
+        notify(resp.finished ? 'Speed test finished' : 'Test started, the result will appear shortly')
       } else notify(resp.error || 'Could not run the speed test')
     }} />
   )
@@ -745,7 +745,7 @@ function ShowcaseSettings() {
         <Switch id="pin-streams" checked={pin} onCheckedChange={(v: boolean) => saveCardSettings('showcase', { pinStreams: v })} />
       </Field>
       <FieldDescription>
-        While something is playing, the showcase features it — with several streams it rotates between them. Otherwise it shows upcoming releases.
+        While something is playing, the showcase features it, with several streams it rotates between them. Otherwise it shows upcoming releases.
       </FieldDescription>
     </FieldGroup>
   )

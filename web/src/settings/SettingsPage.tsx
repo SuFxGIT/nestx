@@ -43,7 +43,7 @@ export function draftFromSaved(): Draft {
   return { integrations, tasks, widgets }
 }
 
-// A titled row with the control on the right — the shadcn settings idiom.
+// A titled row with the control on the right, the shadcn settings idiom.
 export function SettingRow({ title, description, children }: { title: string; description?: string; children: any }) {
   return (
     <div className="flex items-center justify-between gap-6">
@@ -69,7 +69,7 @@ function GeneralTab() {
         <CardDescription>Behavior that applies across the whole app.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <SettingRow title="Show scroll bars" description="Scroll bars are hidden everywhere by default — scrolling itself always works">
+        <SettingRow title="Show scroll bars" description="Scroll bars are hidden everywhere by default, scrolling itself always works">
           <Switch checked={general.showScrollbars} onCheckedChange={(v: boolean) => saveGeneral({ showScrollbars: v })} />
         </SettingRow>
         <Separator />
@@ -105,7 +105,7 @@ function CardsTab() {
       <CardHeader>
         <CardTitle>Cards</CardTitle>
         <CardDescription>
-          Choose which tabs each card appears on — a card can live on several at once. Removing a card from every tab hides it.
+          Choose which tabs each card appears on, a card can live on several at once. Removing a card from every tab hides it.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-x-10 gap-y-3 lg:grid-cols-2">

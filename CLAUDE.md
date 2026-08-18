@@ -130,8 +130,9 @@ the dashboard exits edit mode.
   A published artifact documents all six palettes:
   https://claude.ai/code/artifact/91c30e0c-1574-4112-92e3-00ee0007f78c — update it
   (pass that URL as `url` to the Artifact tool) when themes change.
-- Copy is plain and specific ("Connection refused — nothing is listening on that port");
-  errors never apologize and always say what to do next.
+- Copy is plain and specific ("Connection refused, nothing is listening on that port");
+  errors never apologize and always say what to do next. Never use an em dash in
+  copy, use a comma instead.
 - API keys live in plain text in `config.json` by design (LAN-only app). The permission
   classifier blocks reading the user's service API keys from appdata or probing their live
   services — leave live-key testing to the user in the UI.
