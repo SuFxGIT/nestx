@@ -42,8 +42,8 @@ export function DashboardPage() {
         <section className="roost">
           <NestSvg />
           <h1>Nothing on this tab</h1>
-          <p>Add cards in Settings → Cards, or place a bookmark from Settings → Dashboard.</p>
-          <Button onClick={() => { location.hash = '#/settings' }}>Open settings</Button>
+          <p>Use the + button in the top bar to add cards, or place a bookmark from Settings → Dashboard.</p>
+          <Button onClick={() => document.getElementById('add-card-btn')?.click()}>Add a card</Button>
         </section>
       )}
     </main>
