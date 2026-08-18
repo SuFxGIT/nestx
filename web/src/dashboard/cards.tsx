@@ -48,7 +48,7 @@ export function ViewModeField({ cardId, modes, fallback, hint }: { cardId: strin
   return (
     <Field>
       <FieldLabel>View mode</FieldLabel>
-      <ToggleGroup value={[mode]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { viewMode: v[0] }) }}>
+      <ToggleGroup variant="outline" size="sm" value={[mode]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { viewMode: v[0] }) }}>
         {modes.map((m) => <ToggleGroupItem key={m.value} value={m.value}>{m.label}</ToggleGroupItem>)}
       </ToggleGroup>
       <FieldDescription>{hint}</FieldDescription>
@@ -702,7 +702,7 @@ function CalendarSettings() {
     <FieldGroup>
       <Field>
         <FieldLabel>How far to look ahead</FieldLabel>
-        <ToggleGroup value={[String(lookAhead)]} onValueChange={async (v: any[]) => {
+        <ToggleGroup variant="outline" size="sm" value={[String(lookAhead)]} onValueChange={async (v: any[]) => {
           if (!v[0]) return
           if (await saveCardSettings('calendar', { lookAhead: Number(v[0]) })) {
             try { await runTask('calendar') } catch {}
@@ -728,13 +728,13 @@ function ShowcaseSettings() {
     <FieldGroup>
       <Field>
         <FieldLabel>Animate every</FieldLabel>
-        <ToggleGroup value={[String(rotate)]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { rotate: Number(v[0]) }) }}>
+        <ToggleGroup variant="outline" size="sm" value={[String(rotate)]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { rotate: Number(v[0]) }) }}>
           {[5, 10, 20, 30, 60].map((s) => <ToggleGroupItem key={s} value={String(s)}>{s}s</ToggleGroupItem>)}
         </ToggleGroup>
       </Field>
       <Field>
         <FieldLabel>Transition</FieldLabel>
-        <ToggleGroup value={[transition]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { transition: v[0] }) }}>
+        <ToggleGroup variant="outline" size="sm" value={[transition]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { transition: v[0] }) }}>
           <ToggleGroupItem value="fade">Fade</ToggleGroupItem>
           <ToggleGroupItem value="slide">Slide</ToggleGroupItem>
           <ToggleGroupItem value="zoom">Zoom</ToggleGroupItem>

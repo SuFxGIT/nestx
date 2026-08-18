@@ -117,7 +117,8 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                         <InputGroupAddon align="inline-end">
                           <InputGroupButton
                             aria-label="Use this host for every service"
-                            title="Use this host for every service"
+                            title={d.url.trim() ? 'Use this host for every service' : 'Type a host or IP first'}
+                            disabled={!d.url.trim()}
                             onClick={() => propagateHost(service)}
                           >
                             <Copy />

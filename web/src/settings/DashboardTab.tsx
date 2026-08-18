@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Separator } from '@/components/ui/separator'
 import { Trash2 } from 'lucide-react'
 import {
-  useStore, getState, notify, currentDashboards, saveDashboards, placeInLayout, uid, BOOKMARK_SIZE,
+  useStore, getState, currentDashboards, saveDashboards, placeInLayout, uid, BOOKMARK_SIZE,
 } from '@/lib/store'
 
 export function DashboardTab() {
@@ -25,10 +25,11 @@ export function DashboardTab() {
 
   const dashItems = Object.fromEntries(dashboards.map((d) => [d.id, d.name]))
 
+  const tabLimit = dashboards.length >= 12
+
   const addTab = async () => {
     const name = newTab.trim().slice(0, 40)
-    if (!name) return
-    if (currentDashboards().length >= 12) { notify('That’s the limit — 12 tabs'); return }
+    if (!name || tabLimit) return
     if (await saveDashboards([...currentDashboards(), { id: uid(), name, layout: [] }])) setNewTab('')
   }
 
@@ -110,7 +111,7 @@ export function DashboardTab() {
               <Input id="new-tab" value={newTab} placeholder="e.g. Media" onChange={(e) => setNewTab(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') addTab() }} />
             </Field>
-            <Button onClick={addTab} disabled={!newTab.trim()}>Add tab</Button>
+            <Button onClick={addTab} disabled={!newTab.trim() || tabLimit} title={tabLimit ? 'That’s the limit — 12 tabs' : undefined}>Add tab</Button>
           </div>
         </CardContent>
       </Card>
@@ -168,14 +169,17 @@ export function DashboardTab() {
                   </SelectGroup>
                 </SelectContent>
               </Select>
-              <Button variant="outline" size="sm" onClick={async () => {
+              {(() => {
                 const dashId = addTarget[bm.id] || dashboards[0].id
-                const dash = currentDashboards().find((d) => d.id === dashId)
-                if (dash && dash.layout.some((n: any) => n.id === `bm-${bm.id}`)) { notify('Already on that tab'); return }
-                await saveDashboards(currentDashboards().map((d) => d.id === dashId
-                  ? { ...d, layout: placeInLayout(d.layout, `bm-${bm.id}`, BOOKMARK_SIZE) }
-                  : d))
-              }}>Add</Button>
+                const placed = dashboards.find((d) => d.id === dashId)?.layout.some((n: any) => n.id === `bm-${bm.id}`)
+                return (
+                  <Button variant="outline" disabled={placed} title={placed ? 'Already on that tab' : undefined} onClick={async () => {
+                    await saveDashboards(currentDashboards().map((d) => d.id === dashId
+                      ? { ...d, layout: placeInLayout(d.layout, `bm-${bm.id}`, BOOKMARK_SIZE) }
+                      : d))
+                  }}>Add</Button>
+                )
+              })()}
               <Button variant="outline" size="icon" aria-label={`Delete ${bm.name || 'bookmark'}`} title="Delete bookmark"
                 onClick={async () => {
                   await saveDashboards(currentDashboards(), getState().config.bookmarks.filter((b: any) => b.id !== bm.id))
