@@ -540,6 +540,9 @@ a { color: inherit; text-decoration: none; }
   gap: 6px;
 }
 
+/* Settings -> General can turn card scrolling off; bodies clip instead */
+html.no-card-scroll .widget-body { overflow-y: hidden; }
+
 .widget-empty {
   flex: 1;
   display: flex;

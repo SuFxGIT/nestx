@@ -73,6 +73,10 @@ function GeneralTab() {
           <Switch checked={general.showScrollbars} onCheckedChange={(v: boolean) => saveGeneral({ showScrollbars: v })} />
         </SettingRow>
         <Separator />
+        <SettingRow title="Scroll inside cards" description="When off, cards clip their content instead of scrolling; resize the card or use fit height to see more">
+          <Switch checked={general.cardScroll !== false} onCheckedChange={(v: boolean) => saveGeneral({ cardScroll: v })} />
+        </SettingRow>
+        <Separator />
         <SettingRow title="Grid compaction" description="Vertical packs cards upward while you arrange them; None leaves them exactly where you drop them">
           <ToggleGroup variant="outline" size="sm" value={[prefs.compaction]} onValueChange={(v: any[]) => {
             if (v[0]) saveAppearance({ grid: { ...prefs, compaction: v[0] } })

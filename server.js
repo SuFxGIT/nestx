@@ -168,7 +168,7 @@ function migrateLayoutColumns(cfg) {
 
 function sanitizeGeneral(g) {
   if (!g || typeof g !== 'object') g = {};
-  return { showScrollbars: !!g.showScrollbars };
+  return { showScrollbars: !!g.showScrollbars, cardScroll: g.cardScroll !== false };
 }
 
 function sanitizeGridPrefs(g) {

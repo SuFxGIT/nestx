@@ -187,7 +187,7 @@ export function currentGridPrefs(): any {
 }
 
 export function currentGeneral(): any {
-  return { showScrollbars: false, ...(state.config.general || {}) }
+  return { showScrollbars: false, cardScroll: true, ...(state.config.general || {}) }
 }
 
 // ---------- DOM side-effects (theme / background / scrollbars) ----------
@@ -226,7 +226,9 @@ export function applyBackground() {
 }
 
 export function applyGeneral() {
-  document.documentElement.classList.toggle('hide-scrollbars', !currentGeneral().showScrollbars)
+  const general = currentGeneral()
+  document.documentElement.classList.toggle('hide-scrollbars', !general.showScrollbars)
+  document.documentElement.classList.toggle('no-card-scroll', general.cardScroll === false)
 }
 
 export function applyAppearanceSideEffects() {
