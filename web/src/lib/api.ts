@@ -45,6 +45,21 @@ export function testAllIndexers(): Promise<any> {
   return fetch('/api/indexers/testall', { method: 'POST' }).then((r) => r.json())
 }
 
+// Uploads the raw file; the server sniffs the format and stores it in the data folder.
+export async function uploadBackgroundImage(file: File): Promise<{ ok: boolean; url?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/background', {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    })
+    if (res.status === 413) return { ok: false, error: 'That image is too large — keep it under 15 MB' }
+    return await res.json()
+  } catch {
+    return { ok: false, error: 'The NestX server is unreachable' }
+  }
+}
+
 export function artUrl(thumb: string, w: number, h: number): string {
   return `/api/art?img=${encodeURIComponent(thumb)}&w=${w}&h=${h}`
 }

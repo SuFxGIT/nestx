@@ -247,7 +247,7 @@ function sanitizeBackground(b) {
     from: isHexColor(b.from) ? b.from : DEFAULT_BG_COLOR,
     to: isHexColor(b.to) ? b.to : '#1a1f2b',
     angle: BG_ANGLES.includes(b.angle) ? b.angle : '180deg',
-    url: typeof b.url === 'string' && /^https?:\/\//i.test(b.url.trim())
+    url: typeof b.url === 'string' && /^(https?:\/\/|\/api\/background(\?v=\d+)?$)/i.test(b.url.trim())
       ? b.url.trim().slice(0, 1000)
       : '',
     opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(10, opacity)) : 100,
@@ -943,6 +943,49 @@ function scheduleTasks() {
 }
 
 // ---------- routes ----------
+
+// ---- uploaded background image (Settings -> Appearance -> Background -> Image) ----
+// One image at a time, stored in the data folder as background.<ext>; a new upload
+// replaces it and the ?v= stamp in the saved URL busts browser caches.
+const BG_IMAGE_BASE = path.join(DATA_DIR, 'background');
+const BG_IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+
+function sniffImageExt(buf) {
+  if (buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'png';
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length > 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'webp';
+  if (buf.length > 6 && buf.subarray(0, 4).toString('ascii') === 'GIF8') return 'gif';
+  return null;
+}
+
+app.post('/api/background', express.raw({ type: () => true, limit: '15mb' }), (req, res) => {
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || !buf.length) {
+    return res.status(400).json({ ok: false, error: 'Send the image file as the request body' });
+  }
+  const ext = sniffImageExt(buf);
+  if (!ext) {
+    return res.status(400).json({ ok: false, error: 'That file is not an image — PNG, JPEG, WebP, and GIF work' });
+  }
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  for (const e of Object.keys(BG_IMAGE_TYPES)) {
+    try { fs.unlinkSync(BG_IMAGE_BASE + '.' + e); } catch {}
+  }
+  fs.writeFileSync(BG_IMAGE_BASE + '.' + ext, buf);
+  res.json({ ok: true, url: '/api/background?v=' + Date.now() });
+});
+
+app.get('/api/background', (req, res) => {
+  for (const [ext, mime] of Object.entries(BG_IMAGE_TYPES)) {
+    const p = BG_IMAGE_BASE + '.' + ext;
+    if (fs.existsSync(p)) {
+      res.set('Content-Type', mime);
+      res.set('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.sendFile(p);
+    }
+  }
+  res.status(404).json({ ok: false, error: 'No background image has been uploaded yet' });
+});
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', app: 'NestX', version: pkg.version });

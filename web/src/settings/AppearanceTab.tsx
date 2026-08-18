@@ -7,6 +7,7 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
+import { uploadBackgroundImage } from '@/lib/api'
 import {
   useStore, saveAppearance, currentTheme, currentBackground, currentTopbar,
   resolveBackground, applyBackground, THEMES,
@@ -83,6 +84,8 @@ function ColorSwatchInput({ id, label, value, onCommit }: { id: string; label: s
 function BackgroundSection() {
   const saved = useStore((s) => { s.config.appearance; return currentBackground() })
   const [local, setLocal] = useState<any>(null)
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
   const cur = local || saved
 
   const commit = async (next: any) => {
@@ -138,12 +141,37 @@ function BackgroundSection() {
         )}
         {cur.type === 'image' && (
           <div className="flex flex-col gap-3">
-            <Field>
-              <FieldLabel htmlFor="bg-url">Image URL</FieldLabel>
-              <Input id="bg-url" type="url" defaultValue={cur.url} placeholder="https://example.com/wallpaper.jpg" spellCheck={false}
-                onBlur={(e) => commit({ ...cur, url: e.target.value.trim() })} />
-              <FieldDescription>The image loads in your browser, so any URL your devices can reach works.</FieldDescription>
-            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="bg-url">Image URL</FieldLabel>
+                <Input id="bg-url" key={cur.url} type="url" defaultValue={cur.url} placeholder="https://example.com/wallpaper.jpg" spellCheck={false}
+                  onBlur={(e) => commit({ ...cur, url: e.target.value.trim() })} />
+                <FieldDescription>The image loads in your browser, so any URL your devices can reach works.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="bg-file">Or upload an image</FieldLabel>
+                <Input id="bg-file" type="file" accept="image/*" disabled={uploading}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file) return
+                    setUploadError('')
+                    if (file.size > 15 * 1024 * 1024) {
+                      setUploadError('That image is too large — keep it under 15 MB')
+                      return
+                    }
+                    setUploading(true)
+                    const result = await uploadBackgroundImage(file)
+                    setUploading(false)
+                    if (result.ok && result.url) commit({ ...cur, url: result.url })
+                    else setUploadError(result.error || 'Upload failed')
+                  }} />
+                <FieldDescription>
+                  {uploading ? 'Uploading…' : 'Stored in NestX’s data folder — a new upload replaces the old one.'}
+                </FieldDescription>
+                {uploadError ? <p className="text-destructive text-sm">{uploadError}</p> : null}
+              </Field>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Opacity <span className="text-muted-foreground font-mono text-xs">{cur.opacity}%</span></FieldLabel>
