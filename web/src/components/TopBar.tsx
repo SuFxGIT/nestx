@@ -1,9 +1,61 @@
 import { useEffect, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { flushLayoutSave } from '@/lib/layout'
 import {
   useStore, setState, getState, currentWidgets, currentTopbar, searchTarget,
   weatherEmoji, WMO_LABELS, notify, saveDraftSections,
+  activeDashboard, currentDashboards, saveDashboards, placeInLayout,
+  TASK_DEFS, DEFAULT_CARD_SIZE,
 } from '@/lib/store'
+import { CARDS } from '@/dashboard/cards'
+
+// The + button beside Edit dashboard: pick a card, it lands on the current tab.
+function AddCardDialog({ onClose }: { onClose: () => void }) {
+  useStore((s) => s.config.dashboards)
+  const data = useStore((s) => s.data)
+  const dash = activeDashboard()
+  return (
+    <Dialog open onOpenChange={(open: boolean) => { if (!open) onClose() }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle>Add a card to {dash.name}</DialogTitle></DialogHeader>
+        <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
+          {Object.entries(CARDS).map(([id, card]) => {
+            const placed = dash.layout.some((n: any) => n.id === id)
+            const feed = data?.[card.refreshTask || id]
+            const notConnected = feed && !feed.ok && feed.error === 'notConfigured'
+            const source = TASK_DEFS.find((td) => td.id === (card.refreshTask || id))?.sourceName
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={placed}
+                className="hover:bg-accent flex items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-45"
+                onClick={async () => {
+                  const target = activeDashboard()
+                  if (target.layout.some((n: any) => n.id === id)) return
+                  await saveDashboards(currentDashboards().map((d) => d.id === target.id
+                    ? { ...d, layout: placeInLayout(d.layout, id, DEFAULT_CARD_SIZE) }
+                    : d))
+                }}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 text-[13px] font-medium">
+                    {card.title}
+                    {source ? <span className="text-muted-foreground font-mono text-[10px]">{source}</span> : null}
+                    {notConnected ? <span className="font-mono text-[10px]" style={{ color: 'var(--nx-accent)' }}>not connected</span> : null}
+                  </div>
+                  <div className="text-muted-foreground truncate text-xs">{card.desc}</div>
+                </div>
+                <span className="text-muted-foreground font-mono text-[11px]">{placed ? 'On this tab' : <Plus className="size-4" />}</span>
+              </button>
+            )
+          })}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 function Clock() {
   const [now, setNow] = useState(() => new Date())
@@ -91,6 +143,8 @@ export function TopBar() {
     if (next) notify('Drag cards by their header; resize from the corner')
   }
 
+  const [addOpen, setAddOpen] = useState(false)
+
   return (
     <header className="topbar" style={style}>
       <div className="topbar-left">
@@ -120,12 +174,19 @@ export function TopBar() {
         </div>
         <nav className="topnav" aria-label="Main">
           <a href="#/" className={route === 'dashboard' ? 'active' : ''} data-nav="dashboard">Dashboard</a>
+          {route === 'dashboard' && (
+            <button id="add-card-btn" type="button" title="Add a card to this tab" aria-label="Add a card to this tab"
+              onClick={() => setAddOpen(true)}>
+              <Plus className="size-4" />
+            </button>
+          )}
           <button id="edit-btn" type="button" className={editMode ? 'active' : ''} aria-pressed={editMode} onClick={toggleEdit}>
             {editMode ? 'Done editing' : 'Edit dashboard'}
           </button>
           <a href="#/settings" className={route === 'settings' ? 'active' : ''} data-nav="settings">Settings</a>
         </nav>
       </div>
+      {addOpen ? <AddCardDialog onClose={() => setAddOpen(false)} /> : null}
     </header>
   )
 }
