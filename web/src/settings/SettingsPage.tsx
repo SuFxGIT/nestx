@@ -46,10 +46,10 @@ export function draftFromSaved(): Draft {
 // A titled row with the control on the right — the shadcn settings idiom.
 export function SettingRow({ title, description, children }: { title: string; description?: string; children: any }) {
   return (
-    <div className="flex items-center justify-between gap-8">
+    <div className="flex items-center justify-between gap-6">
       <div className="flex flex-col gap-0.5">
-        <div className="text-sm font-medium">{title}</div>
-        {description ? <p className="text-muted-foreground text-[13px] leading-snug">{description}</p> : null}
+        <div className="text-[13px] font-medium">{title}</div>
+        {description ? <p className="text-muted-foreground text-xs leading-snug">{description}</p> : null}
       </div>
       <div className="shrink-0">{children}</div>
     </div>
@@ -63,18 +63,18 @@ function GeneralTab() {
   const general = currentGeneral()
   const prefs = currentGridPrefs()
   return (
-    <Card>
+    <Card size="sm">
       <CardHeader>
         <CardTitle>General</CardTitle>
         <CardDescription>Behavior that applies across the whole app.</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-5">
+      <CardContent className="flex flex-col gap-3">
         <SettingRow title="Show scroll bars" description="Scroll bars are hidden everywhere by default — scrolling itself always works">
           <Switch checked={general.showScrollbars} onCheckedChange={(v: boolean) => saveGeneral({ showScrollbars: v })} />
         </SettingRow>
         <Separator />
         <SettingRow title="Grid compaction" description="Vertical packs cards upward while you arrange them; None leaves them exactly where you drop them">
-          <ToggleGroup variant="outline" value={[prefs.compaction]} onValueChange={(v: any[]) => {
+          <ToggleGroup variant="outline" size="sm" value={[prefs.compaction]} onValueChange={(v: any[]) => {
             if (v[0]) saveAppearance({ grid: { ...prefs, compaction: v[0] } })
           }}>
             <ToggleGroupItem value="none">None</ToggleGroupItem>
@@ -83,7 +83,7 @@ function GeneralTab() {
         </SettingRow>
         <Separator />
         <SettingRow title="Card resizing" description="Resize cards in edit mode from one corner or all four">
-          <ToggleGroup variant="outline" value={[prefs.resize]} onValueChange={(v: any[]) => {
+          <ToggleGroup variant="outline" size="sm" value={[prefs.resize]} onValueChange={(v: any[]) => {
             if (v[0]) saveAppearance({ grid: { ...prefs, resize: v[0] } })
           }}>
             <ToggleGroupItem value="one">One corner</ToggleGroupItem>
@@ -101,16 +101,16 @@ function CardsTab() {
   useStore((s) => s.config.dashboards)
   const dashboards = currentDashboards()
   return (
-    <Card>
+    <Card size="sm">
       <CardHeader>
         <CardTitle>Cards</CardTitle>
         <CardDescription>
           Choose which tabs each card appears on — a card can live on several at once. Removing a card from every tab hides it.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-5">
+      <CardContent className="flex flex-col gap-3">
         {Object.entries(CARDS).map(([id, card], i) => (
-          <div key={id} className="flex flex-col gap-5">
+          <div key={id} className="flex flex-col gap-3">
             {i > 0 ? <Separator /> : null}
             <SettingRow title={card.title}>
               <ToggleGroup
@@ -155,13 +155,13 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
   const intervalItems = Object.fromEntries(INTERVAL_PRESETS.map((p) => [String(p.value), p.label]))
 
   return (
-    <Card>
+    <Card size="sm">
       <CardHeader>
         <CardTitle>Tasks</CardTitle>
         <CardDescription>
           How often NestX fetches fresh data from each service. Shorter intervals mean fresher cards and a little more chatter on your network.
         </CardDescription>
-        <div className="flex flex-wrap gap-1.5 pt-1">
+        <div className="flex flex-wrap gap-1.5">
           <Badge variant="secondary">{TASK_DEFS.length} tasks</Badge>
           {runs ? <Badge variant="secondary">{Math.round(((runs - failures) / runs) * 100)}% success</Badge> : null}
           {runs ? <Badge variant="secondary">{runs} runs since start</Badge> : null}
@@ -169,7 +169,7 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
           {msCount ? <Badge variant="secondary">avg {Math.round(msSum / msCount)} ms</Badge> : null}
         </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-5">
+      <CardContent className="flex flex-col gap-3">
         {TASK_DEFS.map((t, i) => {
           const entry = data?.[t.id]
           const st = entry?.stats
@@ -180,16 +180,16 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
             st?.failures ? `${st.failures} failed` : null,
           ].filter(Boolean).join(' · ')
           return (
-            <div key={t.id} className="flex flex-col gap-5">
+            <div key={t.id} className="flex flex-col gap-3">
               {i > 0 ? <Separator /> : null}
-              <div className="flex items-center justify-between gap-6">
+              <div className="flex items-center justify-between gap-4">
                 <div className="flex min-w-0 flex-col gap-0.5">
-                  <div className="flex items-center gap-2 text-sm font-medium">
+                  <div className="flex items-center gap-2 text-[13px] font-medium">
                     {t.label}
                     <Badge variant="outline">{t.sourceName}</Badge>
                   </div>
-                  <p className="text-muted-foreground text-[13px]">{t.desc}</p>
-                  {detail ? <p className="text-muted-foreground/70 font-mono text-xs">{detail}</p> : null}
+                  <p className="text-muted-foreground text-xs">{t.desc}</p>
+                  {detail ? <p className="text-muted-foreground/70 font-mono text-[11px]">{detail}</p> : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <Button variant="outline" size="sm" disabled={running === t.id} onClick={async () => {
@@ -210,7 +210,7 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
                       markDirty()
                     }}
                   >
-                    <SelectTrigger className="w-44" aria-label={`Fetch interval for ${t.label}`}><SelectValue /></SelectTrigger>
+                    <SelectTrigger size="sm" className="w-40" aria-label={`Fetch interval for ${t.label}`}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectGroup>
                         {INTERVAL_PRESETS.map((p) => <SelectItem key={p.value} value={String(p.value)}>{p.label}</SelectItem>)}
@@ -261,12 +261,13 @@ export function SettingsPage() {
 
   return (
     <main className="view">
-      <div className="flex flex-col gap-6 md:flex-row md:gap-10">
-        <nav aria-label="Settings sections" className="flex gap-1 overflow-x-auto md:w-44 md:shrink-0 md:flex-col md:overflow-visible">
+      <div className="flex flex-col gap-6 md:flex-row md:gap-8">
+        <nav aria-label="Settings sections" className="flex gap-1 overflow-x-auto md:w-40 md:shrink-0 md:flex-col md:overflow-visible">
           {NAV.map((n) => (
             <Button
               key={n.id}
               variant={tab === n.id ? 'secondary' : 'ghost'}
+              size="sm"
               className="justify-start"
               onClick={() => setTab(n.id)}
             >
@@ -274,7 +275,7 @@ export function SettingsPage() {
             </Button>
           ))}
         </nav>
-        <div className="flex w-full max-w-3xl flex-col gap-6 pb-24">
+        <div className="flex w-full max-w-3xl flex-col gap-4 pb-24">
           {tab === 'general' && <GeneralTab />}
           {tab === 'dashboard' && <DashboardTab />}
           {tab === 'cards' && <CardsTab />}
@@ -286,10 +287,10 @@ export function SettingsPage() {
       </div>
       {dirty && (
         <div className="fixed bottom-5 left-1/2 z-30 -translate-x-1/2">
-          <div className="bg-card flex items-center gap-3 rounded-xl border py-2 pr-2 pl-4 shadow-lg">
-            <span className="text-muted-foreground text-sm">You have unsaved changes</span>
-            <Button variant="ghost" onClick={() => { setDraftState(null); setDirty(false) }}>Discard</Button>
-            <Button disabled={saving} onClick={save}>{saving ? <><Spinner data-icon="inline-start" />Saving…</> : 'Save changes'}</Button>
+          <div className="bg-card flex items-center gap-2 rounded-xl border py-1.5 pr-1.5 pl-3.5 shadow-lg">
+            <span className="text-muted-foreground text-[13px]">You have unsaved changes</span>
+            <Button variant="ghost" size="sm" onClick={() => { setDraftState(null); setDirty(false) }}>Discard</Button>
+            <Button size="sm" disabled={saving} onClick={save}>{saving ? <><Spinner data-icon="inline-start" />Saving…</> : 'Save changes'}</Button>
           </div>
         </div>
       )}

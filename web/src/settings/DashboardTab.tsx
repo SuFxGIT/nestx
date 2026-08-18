@@ -81,7 +81,7 @@ export function DashboardTab() {
 
   return (
     <>
-      <Card>
+      <Card size="sm">
         <CardHeader>
           <CardTitle>Tabs</CardTitle>
           <CardDescription>Dashboard tabs appear as a strip above the grid. Renaming saves as you leave the field.</CardDescription>
@@ -115,14 +115,14 @@ export function DashboardTab() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card size="sm">
         <CardHeader>
           <CardTitle>Bookmarks</CardTitle>
           <CardDescription>An icon-and-link tile you can place on any tab. It opens in a new browser tab.</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-5">
-          <div className="flex flex-col gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="bm-name">Name</FieldLabel>
                 <Input id="bm-name" value={bmName} placeholder="e.g. Unraid" onChange={(e) => setBmName(e.target.value)} />
@@ -133,8 +133,8 @@ export function DashboardTab() {
                   onChange={(e) => { setBmUrl(e.target.value); setBmError('') }} />
               </Field>
             </div>
-            <div className="flex items-end gap-3">
-              <span className="bg-muted grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border font-mono text-sm">
+            <div className="flex items-end gap-2">
+              <span className="bg-muted grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border font-mono text-xs">
                 {bmIcon ? <img src={bmIcon} alt="" className="size-full object-contain" /> : '?'}
               </span>
               <Field className="flex-1">
@@ -149,7 +149,7 @@ export function DashboardTab() {
           {bookmarks.length ? <Separator /> : null}
           {bookmarks.map((bm) => (
             <div key={bm.id} className="flex items-center gap-3">
-              <span className="bg-muted grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border font-mono text-sm">
+              <span className="bg-muted grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border font-mono text-xs">
                 {bm.icon ? <img src={bm.icon} alt="" className="size-full object-contain" /> : (bm.name || '?')[0]}
               </span>
               <div className="min-w-0 flex-1">

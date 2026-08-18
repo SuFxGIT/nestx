@@ -73,19 +73,19 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
 
   return (
     <>
-      <p className="text-muted-foreground -mb-2 text-sm">
+      <p className="text-muted-foreground -mb-1 text-[13px]">
         Point NestX at your services. Type one host, then use the copy button to fill it into every other URL — default ports are added for you.
       </p>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-3 xl:grid-cols-2">
         {SERVICES.map((service) => {
           const d = draft.integrations[service.id]
           const res = results[service.id]
           return (
-            <Card key={service.id}>
+            <Card key={service.id} size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2.5">
+                <CardTitle className="flex items-center gap-2">
                   <span
-                    className="grid size-8 shrink-0 place-items-center rounded-md font-mono text-sm font-bold"
+                    className="grid size-6 shrink-0 place-items-center rounded font-mono text-xs font-bold"
                     style={{ background: `color-mix(in srgb, ${service.color} 16%, transparent)`, color: service.color }}
                   >
                     {service.name[0]}
@@ -98,7 +98,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                 </CardAction>
               </CardHeader>
               <CardContent>
-                <FieldGroup>
+                <FieldGroup className="gap-3">
                   <Field>
                     <FieldLabel htmlFor={`url-${service.id}`}>URL</FieldLabel>
                     <InputGroup>

@@ -9,7 +9,7 @@ function WidgetCard({ title, description, enabled, onToggle, children }: {
   title: string; description: string; enabled: boolean; onToggle: (v: boolean) => void; children?: any
 }) {
   return (
-    <Card>
+    <Card size="sm">
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>{description}</CardDescription>
@@ -30,11 +30,11 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
 
   return (
     <>
-      <p className="text-muted-foreground -mb-2 text-sm">Widgets live in the top bar on every page. Flip one on, tune it, then save.</p>
+      <p className="text-muted-foreground -mb-1 text-[13px]">Widgets live in the top bar on every page. Flip one on, tune it, then save.</p>
 
       <WidgetCard title="Search bar" description="Type, press Enter, and the search opens in a new tab"
         enabled={w.search.enabled} onToggle={(v) => patch('search', { enabled: v })}>
-        <FieldGroup>
+        <FieldGroup className="gap-3">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="search-url">Redirect URL</FieldLabel>
@@ -61,7 +61,7 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
           </Field>
           <Field className="w-fit">
             <FieldLabel>Units</FieldLabel>
-            <ToggleGroup variant="outline" value={[w.weather.units]} onValueChange={(v: any[]) => { if (v[0]) patch('weather', { units: v[0] }) }}>
+            <ToggleGroup variant="outline" size="sm" value={[w.weather.units]} onValueChange={(v: any[]) => { if (v[0]) patch('weather', { units: v[0] }) }}>
               <ToggleGroupItem value="celsius">°C</ToggleGroupItem>
               <ToggleGroupItem value="fahrenheit">°F</ToggleGroupItem>
             </ToggleGroup>

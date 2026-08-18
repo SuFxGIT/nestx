@@ -15,20 +15,20 @@ import {
 function ThemeSection() {
   const active = useStore((s) => { s.config.appearance; return currentTheme() })
   return (
-    <Card>
+    <Card size="sm">
       <CardHeader>
         <CardTitle>Theme</CardTitle>
         <CardDescription>Themes restyle everything — dashboard, cards, and these settings pages. Picking one applies and saves it instantly.</CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
           {THEMES.map((t) => (
             <button
               key={t.id}
               type="button"
               aria-pressed={t.id === active}
               className={cn(
-                'flex flex-col gap-2 rounded-xl border p-3 text-left transition-colors',
+                'flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors',
                 t.id === active ? 'border-primary ring-primary/30 ring-2' : 'hover:border-input',
               )}
               onClick={async () => {
@@ -44,14 +44,14 @@ function ThemeSection() {
                   <span className="tp-prog" style={{ background: t.sw.accent }} />
                 </div>
               </div>
-              <div className="flex items-center gap-2 text-sm font-medium">
+              <div className="flex items-center gap-2 text-[13px] font-medium">
                 {t.name}
                 {t.id === 'canopy' ? <span className="text-muted-foreground rounded-full border px-2 font-mono text-[10px]">default</span> : null}
               </div>
-              <div className="text-muted-foreground text-[13px]">{t.desc}</div>
+              <div className="text-muted-foreground text-xs">{t.desc}</div>
               <div className="flex gap-1.5">
                 {Object.values(t.sw).map((c, i) => (
-                  <span key={i} className="size-4 rounded-full border border-white/20" style={{ background: c }} />
+                  <span key={i} className="size-3 rounded-full border border-white/20" style={{ background: c }} />
                 ))}
               </div>
             </button>
@@ -72,7 +72,7 @@ function ColorSwatchInput({ id, label, value, onCommit }: { id: string; label: s
         type="color"
         value={local ?? value}
         aria-label={label}
-        className="border-input h-9 w-14 cursor-pointer rounded-md border bg-transparent p-1"
+        className="border-input h-8 w-12 cursor-pointer rounded-md border bg-transparent p-1"
         onChange={(e) => setLocal(e.target.value)}
         onBlur={(e) => { onCommit(e.target.value); setLocal(null) }}
       />
@@ -95,13 +95,13 @@ function BackgroundSection() {
   const isImage = cur.type === 'image' && cur.url
 
   return (
-    <Card>
+    <Card size="sm">
       <CardHeader>
         <CardTitle>Background</CardTitle>
         <CardDescription>A color, gradient, or image behind every page — dashboard and settings share it.</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-5">
-        <ToggleGroup variant="outline" value={[cur.type]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, type: v[0] }) }}>
+      <CardContent className="flex flex-col gap-3">
+        <ToggleGroup variant="outline" size="sm" value={[cur.type]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, type: v[0] }) }}>
           <ToggleGroupItem value="theme">Theme</ToggleGroupItem>
           <ToggleGroupItem value="color">Color</ToggleGroupItem>
           <ToggleGroupItem value="gradient">Gradient</ToggleGroupItem>
@@ -137,14 +137,14 @@ function BackgroundSection() {
           </div>
         )}
         {cur.type === 'image' && (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3">
             <Field>
               <FieldLabel htmlFor="bg-url">Image URL</FieldLabel>
               <Input id="bg-url" type="url" defaultValue={cur.url} placeholder="https://example.com/wallpaper.jpg" spellCheck={false}
                 onBlur={(e) => commit({ ...cur, url: e.target.value.trim() })} />
               <FieldDescription>The image loads in your browser, so any URL your devices can reach works.</FieldDescription>
             </Field>
-            <div className="grid gap-5 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Opacity <span className="text-muted-foreground font-mono text-xs">{cur.opacity}%</span></FieldLabel>
                 <Slider min={10} max={100} step={1} value={[cur.opacity]}
@@ -161,7 +161,7 @@ function BackgroundSection() {
           </div>
         )}
         <div
-          className="h-28 rounded-lg border"
+          className="h-20 rounded-lg border"
           style={{
             background: preview,
             opacity: isImage ? (cur.opacity ?? 100) / 100 : undefined,
@@ -186,13 +186,13 @@ function TopbarSection() {
   }
 
   return (
-    <Card>
+    <Card size="sm">
       <CardHeader>
         <CardTitle>Top bar</CardTitle>
         <CardDescription>One top bar spans dashboard and settings; this styles it everywhere.</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-5">
-        <ToggleGroup variant="outline" value={[cur.style]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, style: v[0] }) }}>
+      <CardContent className="flex flex-col gap-3">
+        <ToggleGroup variant="outline" size="sm" value={[cur.style]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, style: v[0] }) }}>
           <ToggleGroupItem value="theme">Theme</ToggleGroupItem>
           <ToggleGroupItem value="color">Color</ToggleGroupItem>
           <ToggleGroupItem value="transparent">Transparent</ToggleGroupItem>
@@ -202,10 +202,10 @@ function TopbarSection() {
         {cur.style === 'color' && (
           <ColorSwatchInput id="tb-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })} />
         )}
-        <div className="flex items-center justify-between gap-6">
+        <div className="flex items-center justify-between gap-4">
           <div>
-            <div className="text-sm font-medium">Blur</div>
-            <p className="text-muted-foreground text-[13px]">Blur whatever scrolls behind the top bar</p>
+            <div className="text-[13px] font-medium">Blur</div>
+            <p className="text-muted-foreground text-xs">Blur whatever scrolls behind the top bar</p>
           </div>
           <Switch checked={cur.blur} onCheckedChange={(v: boolean) => commit({ ...cur, blur: v })} />
         </div>
