@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Check, LayoutGrid, Pencil, Plus, Settings } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { flushLayoutSave } from '@/lib/layout'
 import {
@@ -173,17 +173,27 @@ export function TopBar() {
           {widgets.datetime.enabled ? <Clock /> : null}
         </div>
         <nav className="topnav" aria-label="Main">
-          <a href="#/" className={route === 'dashboard' ? 'active' : ''} data-nav="dashboard">Dashboard</a>
+          <a href="#/" className={route === 'dashboard' ? 'active' : ''} data-nav="dashboard"
+            title="Dashboard" aria-label="Dashboard">
+            <LayoutGrid className="size-4" />
+          </a>
           {route === 'dashboard' && (
-            <button id="add-card-btn" type="button" title="Add a card to this tab" aria-label="Add a card to this tab"
-              onClick={() => setAddOpen(true)}>
-              <Plus className="size-4" />
-            </button>
+            <>
+              <button id="add-card-btn" type="button" title="Add a card to this tab" aria-label="Add a card to this tab"
+                onClick={() => setAddOpen(true)}>
+                <Plus className="size-4" />
+              </button>
+              <button id="edit-btn" type="button" className={editMode ? 'active' : ''} aria-pressed={editMode}
+                title={editMode ? 'Done editing' : 'Edit dashboard'} aria-label={editMode ? 'Done editing' : 'Edit dashboard'}
+                onClick={toggleEdit}>
+                {editMode ? <Check className="size-4" /> : <Pencil className="size-4" />}
+              </button>
+            </>
           )}
-          <button id="edit-btn" type="button" className={editMode ? 'active' : ''} aria-pressed={editMode} onClick={toggleEdit}>
-            {editMode ? 'Done editing' : 'Edit dashboard'}
-          </button>
-          <a href="#/settings" className={route === 'settings' ? 'active' : ''} data-nav="settings">Settings</a>
+          <a href="#/settings" className={route === 'settings' ? 'active' : ''} data-nav="settings"
+            title="Settings" aria-label="Settings">
+            <Settings className="size-4" />
+          </a>
         </nav>
       </div>
       {addOpen ? <AddCardDialog onClose={() => setAddOpen(false)} /> : null}
