@@ -103,6 +103,7 @@ function GeneralTab() {
 
 function CardsTab() {
   useStore((s) => s.config.dashboards)
+  const data = useStore((s) => s.data)
   const dashboards = currentDashboards()
   return (
     <Card size="sm">
@@ -112,13 +113,26 @@ function CardsTab() {
           Choose which tabs each card appears on, a card can live on several at once. Removing a card from every tab hides it.
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-x-10 gap-y-3 lg:grid-cols-2">
-        {Object.entries(CARDS).map(([id, card]) => (
-          <div key={id} className="flex flex-col">
-            <SettingRow title={card.title}>
+      <CardContent className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
+        {Object.entries(CARDS).map(([id, card]) => {
+          const feed = data?.[card.refreshTask || id]
+          const notConnected = feed && !feed.ok && feed.error === 'notConfigured'
+          const source = TASK_DEFS.find((t) => t.id === (card.refreshTask || id))?.sourceName
+          return (
+            <div key={id} className="flex items-center justify-between gap-6">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex items-center gap-2 text-[13px] font-medium">
+                  {card.title}
+                  {source ? <span className="text-muted-foreground font-mono text-[10px]">{source}</span> : null}
+                  {notConnected ? <Badge variant="outline" className="text-[10px]" style={{ color: 'var(--nx-accent)' }}>Not connected</Badge> : null}
+                </div>
+                <p className="text-muted-foreground text-xs leading-snug">{card.desc}</p>
+              </div>
               <ToggleGroup
                 variant="outline"
+                size="sm"
                 multiple
+                className="shrink-0"
                 value={dashboards.filter((d) => d.layout.some((n: any) => n.id === id)).map((d) => d.id)}
                 onValueChange={async (values: any[]) => {
                   const next = currentDashboards().map((dash) => {
@@ -133,9 +147,9 @@ function CardsTab() {
               >
                 {dashboards.map((d) => <ToggleGroupItem key={d.id} value={d.id}>{d.name}</ToggleGroupItem>)}
               </ToggleGroup>
-            </SettingRow>
-          </div>
-        ))}
+            </div>
+          )
+        })}
       </CardContent>
     </Card>
   )

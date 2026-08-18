@@ -433,6 +433,10 @@ const TESTERS = {
   },
 };
 
+// The 4K instances are the same apps, so they share the base testers.
+TESTERS.radarr4k = TESTERS.radarr;
+TESTERS.sonarr4k = TESTERS.sonarr;
+
 // ---------- tasks: scheduled fetchers feeding dashboard cards ----------
 // Each task polls its source integration on config.tasks[id].interval (seconds)
 // and stores a lean display shape in an in-memory cache served by GET /api/data.
@@ -735,6 +739,7 @@ const TASKS = {
         return {
           id: r.id,
           status: requestDisplayStatus(r),
+          is4k: !!(r.is4k || (r.media && r.media.is4k)),
           type,
           title: details.title,
           year: details.year,
@@ -832,9 +837,10 @@ const TASKS = {
     },
     defaultInterval: 3600,
     ready(cfg) {
-      const r = cfg.integrations.radarr;
-      const s = cfg.integrations.sonarr;
-      return !!((r && r.url && r.apiKey) || (s && s.url && s.apiKey));
+      return ['radarr', 'radarr4k', 'sonarr', 'sonarr4k'].some((id) => {
+        const i = cfg.integrations[id];
+        return !!(i && i.url && i.apiKey);
+      });
     },
     async run(cfg) {
       const days = (cfg.cards.calendar && Number(cfg.cards.calendar.lookAhead)) || 14;
@@ -844,8 +850,9 @@ const TASKS = {
       const items = [];
       const errors = [];
 
-      const radarr = cfg.integrations.radarr;
-      if (radarr && radarr.url && radarr.apiKey) {
+      for (const [id, is4k] of [['radarr', false], ['radarr4k', true]]) {
+        const radarr = cfg.integrations[id];
+        if (!radarr || !radarr.url || !radarr.apiKey) continue;
         try {
           const { res, json } = await request(
             `${normalizeUrl(radarr.url)}/api/v3/calendar?${range}&unmonitored=false`,
@@ -856,15 +863,16 @@ const TASKS = {
             for (const [field, label] of [['inCinemas', 'In cinemas'], ['digitalRelease', 'Digital release'], ['physicalRelease', 'Physical release']]) {
               const ts = Date.parse(m[field]);
               if (ts && ts >= start.getTime() - 86400000 && ts <= end.getTime()) {
-                items.push({ id: `m${m.id}-${field}`, mediaType: 'movie', title: m.title, info: label, when: ts, poster: this.pickPoster(m.images) });
+                items.push({ id: `${id}-m${m.id}-${field}`, mediaType: 'movie', is4k, title: m.title, info: label, when: ts, poster: this.pickPoster(m.images) });
               }
             }
           }
         } catch (e) { errors.push(friendlyError(e)); }
       }
 
-      const sonarr = cfg.integrations.sonarr;
-      if (sonarr && sonarr.url && sonarr.apiKey) {
+      for (const [id, is4k] of [['sonarr', false], ['sonarr4k', true]]) {
+        const sonarr = cfg.integrations[id];
+        if (!sonarr || !sonarr.url || !sonarr.apiKey) continue;
         try {
           const { res, json } = await request(
             `${normalizeUrl(sonarr.url)}/api/v3/calendar?${range}&unmonitored=false&includeSeries=true`,
@@ -873,8 +881,9 @@ const TASKS = {
           if (!res.ok || !Array.isArray(json)) throw Object.assign(new Error(`Sonarr answered HTTP ${res.status}`), { friendly: true });
           for (const e of json) {
             items.push({
-              id: `s${e.id}`,
+              id: `${id}-s${e.id}`,
               mediaType: 'series',
+              is4k,
               title: (e.series && e.series.title) || e.title,
               info: `S${pad2(e.seasonNumber || 0)}E${pad2(e.episodeNumber || 0)} · ${e.title}`,
               when: Date.parse(e.airDateUtc) || 0,

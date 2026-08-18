@@ -1009,6 +1009,20 @@ html.no-card-scroll .widget-body { overflow-y: hidden; }
 .ra-when.warn { color: var(--nx-accent); }
 .ra-when.bad { color: var(--nx-err); }
 
+.ra-poster .ra-4k {
+  position: absolute;
+  right: 0;
+  top: 0;
+  font-family: var(--nx-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  padding: 1px 4px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.62);
+  pointer-events: none;
+}
+
 .pv-actions {
   position: absolute;
   inset: 0;

@@ -309,10 +309,11 @@ function JellyRequestsCount() {
 function RequestPosterTile({ item }: { item: any }) {
   const [tone, label] = REQUEST_BADGES[item.status] || REQUEST_BADGES.pending
   return (
-    <div className="ra-poster" title={`${item.year ? `${item.title} (${item.year})` : item.title} · ${item.user}`}>
+    <div className="ra-poster" title={`${item.year ? `${item.title} (${item.year})` : item.title}${item.is4k ? ' · 4K' : ''} · ${item.user}`}>
       {item.posterPath
         ? <img src={`https://image.tmdb.org/t/p/w342${item.posterPath}`} alt="" loading="lazy" draggable={false} />
         : <div className="ra-noart">{(item.title || '?')[0]}</div>}
+      {item.is4k ? <span className="ra-4k">4K</span> : null}
       <span className={'ra-when' + (tone ? ` ${tone}` : '')}>{label}</span>
       {item.status === 'pending' ? <div className="pv-actions"><RequestActions item={item} /></div> : null}
     </div>
@@ -343,7 +344,7 @@ function JellyRequestsBody() {
             thumbUrl={i.posterPath ? `https://image.tmdb.org/t/p/w185${i.posterPath}` : null}
             fallbackChar={(i.title || '?')[0]}
             title={i.year ? `${i.title} (${i.year})` : i.title}
-            titleRight={<Chip tone={tone}>{label}</Chip>}
+            titleRight={<>{i.is4k ? <Chip>4K</Chip> : null}<Chip tone={tone}>{label}</Chip></>}
             subLeft={i.user}
             subRight={<>
               {i.status === 'pending' ? <RequestActions item={i} /> : null}
@@ -494,6 +495,7 @@ function CalendarBody() {
             <CompactRow key={i.id} primary={i.title} primaryTitle={i.info || ''}
               lead={<Chip icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
               badges={<>
+                {i.is4k ? <Chip>4K</Chip> : null}
                 <Chip>{CAL_MONTHS[d.getMonth()]} {d.getDate()}</Chip>
                 <Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>
               </>} />
@@ -517,7 +519,10 @@ function CalendarBody() {
               </div>
             }
             title={i.title}
-            titleRight={<Chip icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
+            titleRight={<>
+              {i.is4k ? <Chip>4K</Chip> : null}
+              <Chip icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>
+            </>}
             subLeft={i.info}
             subRight={<Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>}
           />
@@ -977,21 +982,22 @@ function ShowcaseSettings() {
 
 export const CARDS: Record<string, {
   title: string
+  desc: string
   Body: () => any
   Count: (() => any) | null
   Settings: (() => any) | null
   HeaderAction?: () => any
   refreshTask?: string
 }> = {
-  activeStreams: { title: 'Active streams', Body: ActiveStreamsBody, Count: ActiveStreamsCount, Settings: ActiveStreamsSettings },
-  recentlyAdded: { title: 'Recently added', Body: RecentlyAddedBody, Count: RecentlyAddedCount, Settings: RecentlyAddedSettings },
-  watchHistory: { title: 'Watch history', Body: WatchHistoryBody, Count: WatchHistoryCount, Settings: WatchHistorySettings },
-  userStats: { title: 'User stats', Body: UserStatsBody, Count: UserStatsCount, Settings: UserStatsSettings },
-  jellyRequests: { title: 'Seerr requests', Body: JellyRequestsBody, Count: JellyRequestsCount, Settings: RequestsSettings },
-  downloads: { title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: () => <ListCompactSettings cardId="downloads" /> },
-  speedtests: { title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: () => <ListCompactSettings cardId="speedtests" />, HeaderAction: SpeedtestRunButton },
-  calendar: { title: 'Calendar', Body: CalendarBody, Count: CalendarCount, Settings: CalendarSettings },
-  indexers: { title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: () => <FieldGroup><FitField cardId="indexers" /></FieldGroup>, HeaderAction: IndexersTestButton },
-  docker: { title: 'Docker', Body: DockerBody, Count: DockerCount, Settings: () => <FieldGroup><FitField cardId="docker" /></FieldGroup> },
-  showcase: { title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
+  activeStreams: { desc: 'Who is watching Plex right now, with progress and stream details.', title: 'Active streams', Body: ActiveStreamsBody, Count: ActiveStreamsCount, Settings: ActiveStreamsSettings },
+  recentlyAdded: { desc: 'The latest additions to your libraries.', title: 'Recently added', Body: RecentlyAddedBody, Count: RecentlyAddedCount, Settings: RecentlyAddedSettings },
+  watchHistory: { desc: 'Recent plays with progress and transcode decisions.', title: 'Watch history', Body: WatchHistoryBody, Count: WatchHistoryCount, Settings: WatchHistorySettings },
+  userStats: { desc: 'Per-user play counts and total watch time.', title: 'User stats', Body: UserStatsBody, Count: UserStatsCount, Settings: UserStatsSettings },
+  jellyRequests: { desc: 'Media requests with status badges and inline approve/reject.', title: 'Seerr requests', Body: JellyRequestsBody, Count: JellyRequestsCount, Settings: RequestsSettings },
+  downloads: { desc: 'The SABnzbd queue with progress and time left.', title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: () => <ListCompactSettings cardId="downloads" /> },
+  speedtests: { desc: 'Latest download and upload speeds from Speedtest Tracker.', title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: () => <ListCompactSettings cardId="speedtests" />, HeaderAction: SpeedtestRunButton },
+  calendar: { desc: 'Upcoming movie and episode releases, 4K instances included.', title: 'Calendar', Body: CalendarBody, Count: CalendarCount, Settings: CalendarSettings },
+  indexers: { desc: 'Prowlarr indexer health and grab counts.', title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: () => <FieldGroup><FitField cardId="indexers" /></FieldGroup>, HeaderAction: IndexersTestButton },
+  docker: { desc: 'Your containers, with start, stop, and restart controls.', title: 'Docker', Body: DockerBody, Count: DockerCount, Settings: () => <FieldGroup><FitField cardId="docker" /></FieldGroup> },
+  showcase: { desc: 'A rotating full-poster spotlight of upcoming releases or active streams.', title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
 }
