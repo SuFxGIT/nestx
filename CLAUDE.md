@@ -87,6 +87,12 @@ the dashboard exits edit mode.
   a `SERVICES` entry. Per-card options (gear button in the widget head) are whitelisted in
   `CARD_SETTINGS` on the server and read via `cardSetting()` on the client; they save
   instantly, bypassing the save bar.
+- Card views compose four shared components, never bespoke markup: `listRow()` (two-line),
+  `compactRow()` (one-line), `posterStrip()` (drag strip), and the showcase slide — with
+  `chip()` for every badge and `progressBar()` for every bar. The structure (slots, which
+  cards use which mode, per-card options) is documented in the Card Anatomy artifact:
+  https://claude.ai/code/artifact/52ef323b-a363-4e9a-9745-4f397ed7c36a — update it (pass
+  that URL as `url` to the Artifact tool) when modes change.
 - The whole app is themed through tokens: every theme is one `:root[data-theme="…"]` block
   in `public/style.css` redefining the same token set (grounds, ink, accent, status, twigs);
   `THEME_IDS` (server) and `THEMES` (client, with preview swatches) must list the same ids.

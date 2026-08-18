@@ -810,7 +810,6 @@ a { color: inherit; text-decoration: none; }
    as distinct entries — shared by streams, list rows, and compact rows */
 .stream,
 .wh-row,
-.ra-row,
 .widget-body > .c-row {
   background: var(--surface-2);
   border: 1px solid var(--line-soft);
@@ -835,52 +834,12 @@ a { color: inherit; text-decoration: none; }
 
 .stream-state.warn svg { animation: egg-pulse 1s ease-in-out infinite; }
 
-.stream-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.stream-top { display: flex; align-items: center; gap: 8px; }
-
-.stream-title {
-  font-weight: 600;
-  font-size: 14.5px;
-  letter-spacing: -0.2px;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .stream-time {
   font-family: var(--mono);
   font-size: 12.5px;
   color: var(--muted);
   white-space: nowrap;
   flex: none;
-}
-
-.stream-line2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.stream-line2 .progressbar { flex: 1; min-width: 90px; }
-
-.stream-sub {
-  font-size: 12.5px;
-  color: var(--muted);
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 34%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Big progress bar; the fill's color is set inline per-stream, driven by progress.
@@ -912,7 +871,7 @@ a { color: inherit; text-decoration: none; }
   color: var(--muted);
 }
 
-.stream.paused .progressbar .fill { opacity: 0.4; box-shadow: none !important; }
+.paused .progressbar .fill { opacity: 0.4; box-shadow: none !important; }
 
 .chips { display: flex; flex-wrap: nowrap; gap: 5px; justify-content: flex-end; overflow: hidden; flex: none; max-width: 70%; }
 
@@ -1359,36 +1318,6 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* recently added: list view */
-
-/* fixed columns: type chip | title | added — titles always start at the same x */
-.ra-row {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-}
-
-.ra-row .chip { text-align: center; }
-
-.ra-main {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-}
-
-.ra-main strong { color: var(--text); font-weight: 600; }
-
-.ra-ago {
-  flex: none;
-  font-family: var(--mono);
-  font-size: 11.5px;
-  color: var(--faint);
-  white-space: nowrap;
-}
 
 /* watch history: list view — tiny poster left, two lines of detail */
 

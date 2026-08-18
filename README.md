@@ -22,7 +22,7 @@ Current cards:
 
 - **Recently added** (Tautulli) — what just landed in your libraries and when. Two views in
   its card settings: **Posters**, a strip you grab with the mouse and throw sideways with
-  momentum, or **List**, one compact line per item with a type chip and "3h ago" timing.
+  momentum, or **List**, two lines per item with a poster, type chip, and "3h ago" timing.
   Artwork is proxied through NestX, so the browser never sees your Tautulli URL or key.
 - **Downloads** (SABnzbd) — the queue with per-item progress, size, status, and time left;
   header shows queue depth and current speed. List (two lines) or compact (one line) view.
@@ -57,7 +57,7 @@ Data is fetched by server-side tasks on a schedule (Settings → **Tasks**, pres
 intervals don't hammer your services from every open tab.
 
 Each card has a gear button with its own settings — Active streams offers a **view mode**:
-Normal (badges, player, timing) or Compact (one slim line per stream).
+List (badges, player, timing) or Compact (one slim line per stream).
 
 Settings → **Appearance** themes the entire app — dashboard, cards, and settings — with six
 palettes: Night Canopy (default), First Light (light), Midnight Slate, Ember, Mossbed, and

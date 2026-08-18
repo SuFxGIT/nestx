@@ -27,6 +27,10 @@ function loadConfig() {
   if (!cfg.widgets || typeof cfg.widgets !== 'object') cfg.widgets = {};
   if (!cfg.general || typeof cfg.general !== 'object') cfg.general = sanitizeGeneral(null);
   if (!cfg.appearance || typeof cfg.appearance !== 'object') cfg.appearance = {};
+  // pre-rename configs stored activeStreams' list mode as 'normal'
+  if (cfg.cards.activeStreams && cfg.cards.activeStreams.viewMode === 'normal') {
+    cfg.cards.activeStreams.viewMode = 'list';
+  }
   if (!cfg.appearance.background) cfg.appearance.background = sanitizeBackground(null);
   if (!cfg.appearance.topbar) cfg.appearance.topbar = sanitizeTopbar(null);
   if (!cfg.appearance.grid) cfg.appearance.grid = sanitizeGridPrefs(null);
@@ -239,7 +243,7 @@ function sanitizeBackground(b) {
 
 // Per-card settings whitelist: card id -> setting key -> allowed values.
 const CARD_SETTINGS = {
-  activeStreams: { viewMode: ['normal', 'compact'], fitContent: [true, false] },
+  activeStreams: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   recentlyAdded: { viewMode: ['posters', 'list'], fitContent: [true, false] },
   watchHistory: { viewMode: ['list', 'posters'], fitContent: [true, false] },
   jellyRequests: { fitContent: [true, false] },

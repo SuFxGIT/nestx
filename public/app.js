@@ -242,6 +242,7 @@ function toggleEditMode() {
     editMode = !editMode;
     view.classList.toggle('editing', editMode);
     if (grid) grid.setStatic(!editMode);
+    if (!editMode) flushLayoutSave(); // Done editing commits any pending layout
     updateEditButton();
   }
   updateGreetingWidget();
@@ -695,8 +696,8 @@ function fitContentField(cardId, rerenderBody) {
 
 function openActiveStreamsSettings() {
   const seg = segmented(
-    cardSetting('activeStreams', 'viewMode', 'normal'),
-    [{ value: 'normal', label: 'Normal' }, { value: 'compact', label: 'Compact' }],
+    cardSetting('activeStreams', 'viewMode', 'list'),
+    [{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }],
     async (value) => {
       if (await saveCardSettings('activeStreams', { viewMode: value })) {
         renderActiveStreamsBody();
@@ -707,7 +708,7 @@ function openActiveStreamsSettings() {
     el('div', { class: 'field' },
       el('label', {}, 'View mode'),
       seg,
-      el('p', { class: 'field-hint' }, 'Normal is two lines with the progress bar inline. Compact fits each stream on one slim line.'),
+      el('p', { class: 'field-hint' }, 'List is two lines with the progress bar inline. Compact fits each stream on one slim line.'),
     ),
     fitContentField('activeStreams', renderActiveStreamsBody),
   );
@@ -762,7 +763,7 @@ function openJellyRequestsSettings() {
 function listCompactSettings(cardId, title, rerender) {
   const seg = segmented(
     cardSetting(cardId, 'viewMode', 'list'),
-    [{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact list' }],
+    [{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }],
     async (value) => {
       if (await saveCardSettings(cardId, { viewMode: value })) rerender();
     },
@@ -771,7 +772,7 @@ function listCompactSettings(cardId, title, rerender) {
     el('div', { class: 'field' },
       el('label', {}, 'View mode'),
       seg,
-      el('p', { class: 'field-hint' }, 'List is two lines per item; Compact list fits each item on one.'),
+      el('p', { class: 'field-hint' }, 'List is two lines per item; Compact fits each item on one.'),
     ),
     fitContentField(cardId, rerender),
   );
@@ -1797,10 +1798,7 @@ function renderSettings() {
 function streamBadges(s) {
   const badges = [];
   const add = (cls, text, title, icon) => badges.push(
-    el('span', { class: 'chip' + (cls ? ' ' + cls : '') + (icon ? ' icon' : ''), ...(title ? { title } : {}) },
-      icon ? el('span', { class: 'chip-ic', html: icon }) : null,
-      text,
-    ),
+    chip(text, cls, { title, icon }),
   );
 
   if (s.transcodeDecision === 'transcode') add('bad', 'Transcode');
@@ -1822,33 +1820,37 @@ function streamBadges(s) {
   return badges;
 }
 
-// Normal view: a state icon spanning both lines on the left, then two lines —
+// List view: a state icon spanning both lines on the left, then two lines —
 // title + chips up top; user · player, inline progress bar, and the clock below.
+function progressBar(progress, { slim = false, glow = false, pct = false, extraClass = '', title = '' } = {}) {
+  const p = Math.min(100, Math.max(0, progress));
+  return el('div', {
+    class: 'progressbar' + (slim ? ' slim' : '') + (extraClass ? ' ' + extraClass : ''),
+    role: 'progressbar', 'aria-valuenow': p, 'aria-valuemin': '0', 'aria-valuemax': '100',
+    ...(title ? { title } : {}),
+  },
+    el('div', { class: 'fill', style: `width:${p}%; background:${progressColor(p)}${glow ? `; box-shadow:${progressGlow(p)}` : ''}` }),
+    pct ? el('span', { class: 'pct' }, `${Math.round(p)}%`) : null,
+  );
+}
+
 function renderStream(s) {
   const stateCls = s.state === 'playing' ? 'good' : s.state === 'paused' ? '' : 'warn';
   const stateLabel = s.state ? s.state[0].toUpperCase() + s.state.slice(1) : 'Unknown';
   const stateIcon = s.state === 'paused' ? ICONS.pause : s.state === 'buffering' ? ICONS.buffering : ICONS.play;
   const title = s.mediaType === 'movie' && s.year ? `${s.title} (${s.year})` : s.title;
-  return el('div', { class: 'stream' + (s.state === 'paused' ? ' paused' : '') },
-    el('div', { class: 'stream-state ' + stateCls, html: stateIcon, role: 'img', title: stateLabel, 'aria-label': stateLabel }),
-    el('div', { class: 'stream-main' },
-      el('div', { class: 'stream-top' },
-        el('span', { class: 'stream-title', title }, title),
-        el('div', { class: 'chips' }, ...streamBadges(s)),
-      ),
-      el('div', { class: 'stream-line2' },
-        el('span', { class: 'stream-sub', title: s.player || '' },
-          s.user,
-          el('span', { class: 'platform-ic', html: platformIcon(s) }),
-        ),
-        el('div', { class: 'progressbar', role: 'progressbar', 'aria-valuenow': s.progress, 'aria-valuemin': '0', 'aria-valuemax': '100' },
-          el('div', { class: 'fill', style: `width:${Math.min(100, Math.max(0, s.progress))}%; background:${progressColor(s.progress)}; box-shadow:${progressGlow(s.progress)}` }),
-          el('span', { class: 'pct' }, `${Math.round(Math.min(100, Math.max(0, s.progress)))}%`),
-        ),
-        el('span', { class: 'stream-time' }, `${formatClock(s.viewOffsetMs)} / ${formatClock(s.durationMs)}`),
-      ),
-    ),
-  );
+  return listRow({
+    className: s.state === 'paused' ? 'paused' : '',
+    lead: el('div', { class: 'stream-state ' + stateCls, html: stateIcon, role: 'img', title: stateLabel, 'aria-label': stateLabel }),
+    title,
+    titleRight: el('div', { class: 'chips' }, ...streamBadges(s)),
+    subLeft: [
+      s.user,
+      el('span', { class: 'platform-ic', html: platformIcon(s), title: s.player || '' }),
+    ],
+    subCenter: progressBar(s.progress, { glow: true, pct: true }),
+    subRight: el('span', { class: 'stream-time' }, `${formatClock(s.viewOffsetMs)} / ${formatClock(s.durationMs)}`),
+  });
 }
 
 function renderStreamCompact(s) {
@@ -1857,23 +1859,26 @@ function renderStreamCompact(s) {
     : s.transcodeDecision === 'copy' ? ['warn', 'DS', 'Direct Stream']
     : s.transcodeDecision ? ['good', 'DP', 'Direct Play'] : null;
   return el('div', { class: 'stream compact' + (s.state === 'paused' ? ' paused' : '') },
-    el('div', { class: 'c-row' },
-      el('span', { class: 'sdot ' + stateCls, title: s.state || '' }),
-      el('span', { class: 'c-user' }, s.user),
-      el('span', { class: 'c-title', title: s.title }, s.title),
-      tc ? el('span', { class: 'chip ' + tc[0], title: tc[2] }, tc[1]) : null,
-      el('span', { class: 'c-pct' }, `${Math.round(s.progress)}%`),
-    ),
-    el('div', { class: 'progressbar slim', role: 'progressbar', 'aria-valuenow': s.progress, 'aria-valuemin': '0', 'aria-valuemax': '100' },
-      el('div', { class: 'fill', style: `width:${Math.min(100, Math.max(0, s.progress))}%; background:${progressColor(s.progress)}` }),
-    ),
+    compactRow({
+      lead: [
+        el('span', { class: 'sdot ' + stateCls, title: s.state || '' }),
+        el('span', { class: 'c-user' }, s.user),
+      ],
+      primary: s.title,
+      primaryTitle: s.title,
+      badges: [
+        tc ? chip(tc[1], tc[0], { title: tc[2] }) : null,
+        el('span', { class: 'c-pct' }, `${Math.round(s.progress)}%`),
+      ],
+    }),
+    progressBar(s.progress, { slim: true }),
   );
 }
 
 function renderActiveStreamsBody() {
   const body = view.querySelector('[data-widget-body="activeStreams"]');
   if (!body) return;
-  const compact = cardSetting('activeStreams', 'viewMode', 'normal') === 'compact';
+  const compact = cardSetting('activeStreams', 'viewMode', 'list') === 'compact';
   body.classList.toggle('compact', compact);
   queueMicrotask(() => fitCardToContent('activeStreams'));
   const entry = lastData && lastData.activeStreams;
@@ -2187,14 +2192,14 @@ function artUrl(thumb, w, h) {
 }
 
 function renderRecentRow(item) {
-  return el('div', { class: 'ra-row' },
-    el('span', { class: 'chip' }, MEDIA_TYPE_LABELS[item.mediaType] || item.mediaType),
-    el('span', { class: 'ra-main', title: `${item.title}${item.sub ? ' · ' + item.sub : ''}` },
-      el('strong', {}, item.title),
-      item.sub ? ` · ${item.sub}` : '',
-    ),
-    el('span', { class: 'ra-ago' }, formatAgo(item.addedAt)),
-  );
+  return listRow({
+    thumbUrl: item.thumb ? artUrl(item.thumb, 80, 120) : null,
+    fallbackChar: (item.title || '?')[0],
+    title: item.title,
+    titleRight: chip(MEDIA_TYPE_LABELS[item.mediaType] || item.mediaType),
+    subLeft: item.sub || '',
+    subRight: agoChip(item.addedAt),
+  });
 }
 
 function renderRecentPoster(item) {
@@ -2257,47 +2262,77 @@ function renderRecentlyAddedBody() {
     return;
   }
   if (viewMode === 'list') {
-    body.classList.add('compact');
-    body.classList.remove('ra-mode');
+    body.classList.remove('compact', 'ra-mode');
     for (const item of items) body.append(renderRecentRow(item));
   } else {
     body.classList.remove('compact');
     body.classList.add('ra-mode');
-    const strip = el('div', { class: 'ra-strip' }, ...items.map(renderRecentPoster));
-    enableDragScroll(strip);
-    body.append(strip);
-    strip.scrollLeft = keepScroll;
+    body.append(posterStrip(items, keepScroll, renderRecentPoster));
   }
 }
 
-// ---------- shared media list row ----------
-// Poster on the left spanning both lines; line 1 = title + right-aligned badge;
-// line 2 = left text, a flexible middle (or spacer), right-aligned trailing nodes.
-// Used by the watch-history and jelly-requests cards — keep new list cards on it.
+// ---------- shared card view components ----------
+// Every card view is assembled from these four modes (List, Compact, Posters,
+// Showcase). Structure is documented in the "NestX Card Anatomy" artifact —
+// keep them in sync.
 
-function listRow({ thumbUrl, fallbackChar, lead, title, titleRight, subLeft, subCenter, subRight }) {
+const nodes = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+
+// Canonical badge. tone: '' | 'good' | 'warn' | 'bad'; opts: { icon, title }.
+function chip(text, tone = '', opts = {}) {
+  return el('span', {
+    class: 'chip' + (tone ? ' ' + tone : '') + (opts.icon ? ' icon' : ''),
+    ...(opts.title ? { title: opts.title } : {}),
+  },
+    opts.icon ? el('span', { class: 'chip-ic', html: opts.icon }) : null,
+    text,
+  );
+}
+
+// List mode: two lines with an optional lead element spanning both.
+// lead (image / date badge / state icon) | primary text + trailing badges
+//                                        | secondary text + optional center + trailing badges
+function listRow({ thumbUrl, fallbackChar, lead, className, title, titleRight, subLeft, subCenter, subRight }) {
   const art = lead
     || (thumbUrl ? el('img', { class: 'wh-thumb', src: thumbUrl, alt: '', loading: 'lazy', draggable: 'false' })
       : fallbackChar ? el('div', { class: 'wh-noart' }, fallbackChar) : null);
-  const trailing = (Array.isArray(subRight) ? subRight : [subRight]).filter(Boolean);
-  return el('div', { class: 'wh-row' },
+  return el('div', { class: 'wh-row' + (className ? ' ' + className : '') },
     art,
     el('div', { class: 'wh-main' },
       el('div', { class: 'wh-top' },
         el('span', { class: 'wh-title', title }, title),
-        titleRight,
+        ...nodes(titleRight).filter(Boolean),
       ),
       el('div', { class: 'wh-sub' },
-        el('span', { class: 'wh-user' }, subLeft),
+        el('span', { class: 'wh-user' }, ...nodes(subLeft)),
         subCenter || el('span', { class: 'wh-flex' }),
-        ...trailing,
+        ...nodes(subRight).filter(Boolean),
       ),
     ),
   );
 }
 
+// Compact mode: one line.
+// lead(s) | primary (flexes + truncates) | optional center | trailing badges
+function compactRow({ lead, className, primary, primaryTitle, center, badges }) {
+  return el('div', { class: 'c-row wh-chips' + (className ? ' ' + className : '') },
+    ...nodes(lead).filter(Boolean),
+    el('span', { class: 'c-title', title: primaryTitle || '' }, ...nodes(primary)),
+    center || null,
+    ...nodes(badges).filter(Boolean),
+  );
+}
+
+// Posters mode: a momentum drag-strip of 2:3 artwork tiles.
+function posterStrip(items, keepScroll, tileFn) {
+  const strip = el('div', { class: 'ra-strip' }, ...items.map(tileFn));
+  enableDragScroll(strip);
+  strip.scrollLeft = keepScroll;
+  return strip;
+}
+
 function agoChip(ts) {
-  return el('span', { class: 'chip' }, formatAgo(ts));
+  return chip(formatAgo(ts));
 }
 
 // Renders the shared unreachable / not-configured / fetching / error states.
@@ -2337,25 +2372,13 @@ function formatMbps(mbps) {
   return mbps >= 100 ? String(Math.round(mbps)) : mbps.toFixed(1);
 }
 
-function slimProgress(percent, titleText) {
-  return el('div', {
-    class: 'progressbar slim',
-    role: 'progressbar',
-    'aria-valuenow': percent,
-    'aria-valuemin': '0',
-    'aria-valuemax': '100',
-    title: titleText,
-  },
-    el('div', { class: 'fill', style: `width:${percent}%; background:${progressColor(percent)}` }),
-  );
-}
 
 // ---------- watch history card ----------
 
 function decisionChip(decision) {
-  if (decision === 'transcode') return el('span', { class: 'chip bad' }, 'Transcode');
-  if (decision === 'copy') return el('span', { class: 'chip warn' }, 'Direct Stream');
-  if (decision) return el('span', { class: 'chip good' }, 'Direct Play');
+  if (decision === 'transcode') return chip('Transcode', 'bad');
+  if (decision === 'copy') return chip('Direct Stream', 'warn');
+  if (decision) return chip('Direct Play', 'good');
   return null;
 }
 
@@ -2366,7 +2389,7 @@ function renderHistoryRow(item) {
     title: item.title,
     titleRight: decisionChip(item.transcodeDecision),
     subLeft: item.user,
-    subCenter: slimProgress(item.percent, `${Math.round(item.percent)}% watched`),
+    subCenter: progressBar(item.percent, { slim: true, title: `${Math.round(item.percent)}% watched` }),
     subRight: agoChip(item.watchedAt),
   });
 }
@@ -2421,13 +2444,9 @@ function renderWatchHistoryBody() {
   }
   if (viewMode === 'posters') {
     body.classList.add('ra-mode');
-    const strip = el('div', { class: 'ra-strip' },
-      ...items.map((i) => renderRecentPoster({
-        thumb: i.thumb, title: i.title, sub: i.user, addedAt: i.watchedAt, mediaType: i.mediaType,
-      })));
-    enableDragScroll(strip);
-    body.append(strip);
-    strip.scrollLeft = keepScroll;
+    body.append(posterStrip(items, keepScroll, (i) => renderRecentPoster({
+      thumb: i.thumb, title: i.title, sub: i.user, addedAt: i.watchedAt, mediaType: i.mediaType,
+    })));
   } else {
     body.classList.remove('ra-mode');
     for (const item of items) body.append(renderHistoryRow(item));
@@ -2481,7 +2500,7 @@ function renderRequestRow(item) {
     thumbUrl: item.posterPath ? `https://image.tmdb.org/t/p/w185${item.posterPath}` : null,
     fallbackChar: item.title[0],
     title: item.year ? `${item.title} (${item.year})` : item.title,
-    titleRight: el('span', { class: 'chip ' + badgeCls }, badgeText),
+    titleRight: chip(badgeText, badgeCls),
     subLeft: item.user,
     subRight: [
       item.status === 'pending' ? requestActions(item) : null,
@@ -2552,22 +2571,23 @@ const DOWNLOAD_STATUS_CLS = { Downloading: 'good', Paused: 'warn' };
 function renderDownloadRow(item) {
   return listRow({
     title: item.name,
-    titleRight: el('span', { class: 'chip ' + (DOWNLOAD_STATUS_CLS[item.status] || '') }, item.status),
+    titleRight: chip(item.status, DOWNLOAD_STATUS_CLS[item.status] || ''),
     subLeft: `${formatSizeMb(item.sizeMb - item.leftMb)} of ${formatSizeMb(item.sizeMb)}${item.category ? ` · ${item.category}` : ''}`,
-    subCenter: slimProgress(item.percent, `${Math.round(item.percent)}%`),
-    subRight: item.timeleft ? el('span', { class: 'chip' }, item.timeleft) : null,
+    subCenter: progressBar(item.percent, { slim: true, title: `${Math.round(item.percent)}%` }),
+    subRight: item.timeleft ? chip(item.timeleft) : null,
   });
 }
 
 function renderDownloadRowCompact(item) {
-  return el('div', { class: 'c-row wh-chips' },
-    el('span', { class: 'c-title', title: item.name }, item.name),
-    el('div', { class: 'progressbar slim dl-bar', title: `${Math.round(item.percent)}%` },
-      el('div', { class: 'fill', style: `width:${item.percent}%; background:${progressColor(item.percent)}` }),
-    ),
-    el('span', { class: 'c-pct' }, `${Math.round(item.percent)}%`),
-    item.timeleft ? el('span', { class: 'chip' }, item.timeleft) : null,
-  );
+  return compactRow({
+    primary: item.name,
+    primaryTitle: item.name,
+    center: progressBar(item.percent, { slim: true, extraClass: 'dl-bar', title: `${Math.round(item.percent)}%` }),
+    badges: [
+      el('span', { class: 'c-pct' }, `${Math.round(item.percent)}%`),
+      item.timeleft ? chip(item.timeleft) : null,
+    ],
+  });
 }
 
 let downloadsSig = null;
@@ -2619,8 +2639,8 @@ function speedTitle(item) {
 }
 
 function pingChip(item) {
-  if (item.failed) return el('span', { class: 'chip bad' }, 'Failed');
-  return el('span', { class: 'chip' }, `${item.ping} ms`);
+  if (item.failed) return chip('Failed', 'bad');
+  return chip(`${item.ping} ms`);
 }
 
 function renderSpeedtestRow(item) {
@@ -2633,12 +2653,11 @@ function renderSpeedtestRow(item) {
 }
 
 function renderSpeedtestRowCompact(item) {
-  return el('div', { class: 'c-row wh-chips' },
-    el('span', { class: 'c-title', title: item.server || '' }, speedTitle(item)),
-    el('span', { class: 'wh-flex' }),
-    pingChip(item),
-    agoChip(item.when),
-  );
+  return compactRow({
+    primary: speedTitle(item),
+    primaryTitle: item.server || '',
+    badges: [pingChip(item), agoChip(item.when)],
+  });
 }
 
 let speedtestsSig = null;
@@ -2703,32 +2722,33 @@ function renderCalendarRow(item) {
   return listRow({
     lead: calendarDateBadge(item.when),
     title: item.title,
-    titleRight: el('span', { class: 'chip icon', title: label },
-      el('span', { class: 'chip-ic', html: icon })),
+    titleRight: chip('', '', { icon, title: label }),
     subLeft: item.info,
-    subRight: el('span', { class: 'chip' },
-      new Date(item.when).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+    subRight: chip(new Date(item.when).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
   });
 }
 
 // ---------- indexers card ----------
 
 function indexerStatusChip(item) {
-  if (!item.enabled) return el('span', { class: 'chip' }, 'Disabled');
-  if (item.failing) return el('span', { class: 'chip bad' }, 'Failing');
-  return el('span', { class: 'chip good' }, 'OK');
+  if (!item.enabled) return chip('Disabled');
+  if (item.failing) return chip('Failing', 'bad');
+  return chip('OK', 'good');
 }
 
 function renderIndexerRow(item) {
-  return el('div', { class: 'c-row wh-chips' + (item.enabled ? '' : ' dimmed') },
-    el('span', { class: 'c-title', title: item.privacy || '' }, item.name),
-    el('span', { class: 'wh-flex' }),
-    item.grabs != null
-      ? el('span', { class: 'chip', title: item.queries != null ? `${item.queries} queries` : '' }, `${item.grabs} grabs`)
-      : null,
-    item.protocol ? el('span', { class: 'chip' }, item.protocol) : null,
-    indexerStatusChip(item),
-  );
+  return compactRow({
+    className: item.enabled ? '' : 'dimmed',
+    primary: item.name,
+    primaryTitle: item.privacy || '',
+    badges: [
+      item.grabs != null
+        ? chip(`${item.grabs} grabs`, '', { title: item.queries != null ? `${item.queries} queries` : '' })
+        : null,
+      item.protocol ? chip(item.protocol) : null,
+      indexerStatusChip(item),
+    ],
+  });
 }
 
 let indexersSig = null;
@@ -3017,7 +3037,10 @@ function renderDashboard() {
     resizable: { handles: prefs.resize === 'all' ? 'se,sw,ne,nw' : 'se' },
     staticGrid: !editMode,
     handle: '.drag-handle',
-    columnOpts: { breakpointForWindow: true, breakpoints: [{ w: 720, c: 1 }] },
+    // columnMax MUST match GRID_COLUMNS: responsive mode derives the column count
+    // from it (default 12), silently overriding `column` — which also made the
+    // save guard bail on every drag.
+    columnOpts: { breakpointForWindow: true, columnMax: GRID_COLUMNS, breakpoints: [{ w: 720, c: 1 }] },
   }, wrap);
   // NOTE: never call grid.compact() here — it re-packs cards sideways into any open
   // slot on every load. float:false alone gives true vertical-only compaction.
@@ -3113,6 +3136,17 @@ greetingEl.addEventListener('blur', () => {
   refreshData();
   pollTimer = setInterval(refreshData, 10000);
   setInterval(updateClockWidget, 5000);
+  // a refresh inside the save debounce would lose the last layout change;
+  // sendBeacon survives page teardown where fetch does not
+  window.addEventListener('pagehide', () => {
+    if (!pendingLayout) return;
+    const { dashId, layout } = pendingLayout;
+    pendingLayout = null;
+    const dashboards = currentDashboards().map((d) => (d.id === dashId ? { ...d, layout } : d));
+    try {
+      navigator.sendBeacon('/api/config', new Blob([JSON.stringify({ dashboards })], { type: 'application/json' }));
+    } catch {}
+  });
   let refitTimer = null;
   window.addEventListener('resize', () => {
     clearTimeout(refitTimer);
