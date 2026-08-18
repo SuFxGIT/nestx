@@ -64,7 +64,8 @@ The backend (`server.js`) is unchanged by the migration:
   (entry ids are card ids or `bm-<bookmarkId>`); a card may appear on several tabs, once
   per tab; the legacy flat `config.layout` migrates into `dashboards[0]` once. Bookmark
   icons are base64 data URIs validated by an anchored regex (json body limit is 2mb for
-  this reason). The server owns the default card seed — removed cards stay removed.
+  this reason). Fresh installs start with an empty dashboard; there is no default card
+  seed, cards are added via the top bar + button or Settings → Cards.
 - **`public/app.js`** — vanilla-JS SPA, hash-routed (`#/` dashboard, `#/settings`). DOM is
   built with the `el()` helper, no templates. Settings edits accumulate in a `draft` object
   (survives tab/page switches) and only hit the server via the save bar.

@@ -1,5 +1,3 @@
-import { Button } from '@/components/ui/button'
-import { NestSvg } from '@/lib/icons'
 import { GridBoard } from './GridBoard'
 import { CARDS } from './cards'
 import { flushLayoutSave } from '@/lib/layout'
@@ -36,16 +34,7 @@ export function DashboardPage() {
           ))}
         </div>
       )}
-      {layout.length ? (
-        <GridBoard key={active.id} layout={layout} editMode={editMode} />
-      ) : (
-        <section className="roost">
-          <NestSvg />
-          <h1>Nothing on this tab</h1>
-          <p>Use the + button in the top bar to add cards, or place a bookmark from Settings → Dashboard.</p>
-          <Button onClick={() => document.getElementById('add-card-btn')?.click()}>Add a card</Button>
-        </section>
-      )}
+      <GridBoard key={active.id} layout={layout} editMode={editMode} />
     </main>
   )
 }

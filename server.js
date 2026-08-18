@@ -61,31 +61,16 @@ function loadConfig() {
   return cfg;
 }
 
-// Cards live on named dashboard tabs now; the flat config.layout wraps into
-// dashboards[0] ("Home") once, and the server owns the default card seed so
-// removed cards stay removed.
-const DEFAULT_DASHBOARD_LAYOUT = [
-  { id: 'activeStreams', x: 0, y: 0, w: 7, h: 304 },
-  { id: 'recentlyAdded', x: 7, y: 0, w: 7, h: 304 },
-  { id: 'watchHistory', x: 0, y: 304, w: 7, h: 304 },
-  { id: 'jellyRequests', x: 7, y: 304, w: 7, h: 304 },
-  { id: 'downloads', x: 0, y: 608, w: 7, h: 304 },
-  { id: 'speedtests', x: 7, y: 608, w: 7, h: 304 },
-  { id: 'calendar', x: 0, y: 912, w: 7, h: 304 },
-  { id: 'indexers', x: 7, y: 912, w: 7, h: 304 },
-];
-
+// Cards live on named dashboard tabs; the flat config.layout wraps into
+// dashboards[0] ("Home") once. Fresh installs start with an empty dashboard,
+// cards are added via the + button or Settings, Cards.
 function migrateDashboards(cfg) {
   if (Array.isArray(cfg.dashboards) && cfg.dashboards.length) {
     delete cfg.layout;
     return;
   }
   const legacy = Array.isArray(cfg.layout) ? cfg.layout : [];
-  cfg.dashboards = [{
-    id: 'home',
-    name: 'Home',
-    layout: legacy.length ? legacy : DEFAULT_DASHBOARD_LAYOUT.map((n) => ({ ...n })),
-  }];
+  cfg.dashboards = [{ id: 'home', name: 'Home', layout: legacy }];
   const hadLegacy = legacy.length > 0;
   delete cfg.layout;
   if (hadLegacy) saveConfig(cfg);
