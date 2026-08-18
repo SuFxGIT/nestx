@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Chip } from '@/components/anatomy'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { Switch } from '@/components/ui/switch'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { IntegrationsTab } from './IntegrationsTab'
 import { WidgetsTab } from './WidgetsTab'
 import { DashboardTab } from './DashboardTab'
@@ -12,7 +14,7 @@ import { AppearanceTab } from './AppearanceTab'
 import { runTask } from '@/lib/api'
 import {
   useStore, getState, notify, refreshData, saveDraftSections, saveGeneral, saveAppearance,
-  currentGeneral, currentGridPrefs, currentDashboards, cardSetting, saveDashboards, placeInLayout,
+  currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout,
   SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE,
   formatAgo,
 } from '@/lib/store'
@@ -41,104 +43,102 @@ export function draftFromSaved(): Draft {
   return { integrations, tasks, widgets }
 }
 
-// ---------- general tab ----------
+// A titled row with the control on the right — the shadcn settings idiom.
+export function SettingRow({ title, description, children }: { title: string; description?: string; children: any }) {
+  return (
+    <div className="flex items-center justify-between gap-8">
+      <div className="flex flex-col gap-0.5">
+        <div className="text-sm font-medium">{title}</div>
+        {description ? <p className="text-muted-foreground text-[13px] leading-snug">{description}</p> : null}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  )
+}
+
+// ---------- general ----------
 
 function GeneralTab() {
   useStore((s) => s.config)
   const general = currentGeneral()
   const prefs = currentGridPrefs()
   return (
-    <div className="task-list">
-      <div className="widget-row">
-        <div className="widget-row-head">
-          <div className="task-info">
-            <div className="card-title">Show scroll bars</div>
-            <div className="card-sub">Scroll bars are hidden everywhere by default — scrolling itself always works</div>
-          </div>
-          <Switch checked={general.showScrollbars} onCheckedChange={async (v: boolean) => {
-            if (await saveGeneral({ showScrollbars: v })) notify(v ? 'Scroll bars shown' : 'Scroll bars hidden')
-          }} />
-        </div>
-      </div>
-      <div className="widget-row">
-        <div className="widget-row-head">
-          <div className="task-info">
-            <div className="card-title">Grid compaction</div>
-            <div className="card-sub">Vertical packs cards upward while you arrange them; None leaves them exactly where you drop them</div>
-          </div>
-          <ToggleGroup value={[prefs.compaction]} onValueChange={async (v: any[]) => {
-            if (v[0] && await saveAppearance({ grid: { ...prefs, compaction: v[0] } })) notify('Saved')
+    <Card>
+      <CardHeader>
+        <CardTitle>General</CardTitle>
+        <CardDescription>Behavior that applies across the whole app.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        <SettingRow title="Show scroll bars" description="Scroll bars are hidden everywhere by default — scrolling itself always works">
+          <Switch checked={general.showScrollbars} onCheckedChange={(v: boolean) => saveGeneral({ showScrollbars: v })} />
+        </SettingRow>
+        <Separator />
+        <SettingRow title="Grid compaction" description="Vertical packs cards upward while you arrange them; None leaves them exactly where you drop them">
+          <ToggleGroup variant="outline" value={[prefs.compaction]} onValueChange={(v: any[]) => {
+            if (v[0]) saveAppearance({ grid: { ...prefs, compaction: v[0] } })
           }}>
             <ToggleGroupItem value="none">None</ToggleGroupItem>
             <ToggleGroupItem value="vertical">Vertical</ToggleGroupItem>
           </ToggleGroup>
-        </div>
-      </div>
-      <div className="widget-row">
-        <div className="widget-row-head">
-          <div className="task-info">
-            <div className="card-title">Card resizing</div>
-            <div className="card-sub">Resize cards in edit mode from one corner or all four</div>
-          </div>
-          <ToggleGroup value={[prefs.resize]} onValueChange={async (v: any[]) => {
-            if (v[0] && await saveAppearance({ grid: { ...prefs, resize: v[0] } })) notify('Saved')
+        </SettingRow>
+        <Separator />
+        <SettingRow title="Card resizing" description="Resize cards in edit mode from one corner or all four">
+          <ToggleGroup variant="outline" value={[prefs.resize]} onValueChange={(v: any[]) => {
+            if (v[0]) saveAppearance({ grid: { ...prefs, resize: v[0] } })
           }}>
             <ToggleGroupItem value="one">One corner</ToggleGroupItem>
             <ToggleGroupItem value="all">All corners</ToggleGroupItem>
           </ToggleGroup>
-        </div>
-      </div>
-    </div>
+        </SettingRow>
+      </CardContent>
+    </Card>
   )
 }
 
-// ---------- cards tab ----------
+// ---------- cards ----------
 
 function CardsTab() {
   useStore((s) => s.config.dashboards)
   const dashboards = currentDashboards()
   return (
-    <>
-      <p className="integrations-note">
-        Choose which tabs each card appears on — a card can live on several at once. Removing a card from every tab hides it.
-      </p>
-      <div className="task-list">
-        {Object.entries(CARDS).map(([id, card]) => (
-          <div key={id} className="task-row">
-            <div className="task-info"><div className="card-title">{card.title}</div></div>
-            <div className="tab-toggles">
-              {dashboards.map((d) => {
-                const on = d.layout.some((n: any) => n.id === id)
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    className={'seg-btn tab-toggle' + (on ? ' active' : '')}
-                    aria-pressed={on}
-                    onClick={async () => {
-                      const next = currentDashboards().map((dash) => {
-                        if (dash.id !== d.id) return dash
-                        if (on) return { ...dash, layout: dash.layout.filter((n: any) => n.id !== id) }
-                        return { ...dash, layout: placeInLayout(dash.layout, id, DEFAULT_CARD_SIZE) }
-                      })
-                      if (await saveDashboards(next)) {
-                        notify(on ? `${card.title} removed from ${d.name}` : `${card.title} added to ${d.name}`)
-                      }
-                    }}
-                  >
-                    {d.name}
-                  </button>
-                )
-              })}
-            </div>
+    <Card>
+      <CardHeader>
+        <CardTitle>Cards</CardTitle>
+        <CardDescription>
+          Choose which tabs each card appears on — a card can live on several at once. Removing a card from every tab hides it.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        {Object.entries(CARDS).map(([id, card], i) => (
+          <div key={id} className="flex flex-col gap-5">
+            {i > 0 ? <Separator /> : null}
+            <SettingRow title={card.title}>
+              <ToggleGroup
+                variant="outline"
+                multiple
+                value={dashboards.filter((d) => d.layout.some((n: any) => n.id === id)).map((d) => d.id)}
+                onValueChange={async (values: any[]) => {
+                  const next = currentDashboards().map((dash) => {
+                    const has = dash.layout.some((n: any) => n.id === id)
+                    const wants = values.includes(dash.id)
+                    if (has === wants) return dash
+                    if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => n.id !== id) }
+                    return { ...dash, layout: placeInLayout(dash.layout, id, DEFAULT_CARD_SIZE) }
+                  })
+                  await saveDashboards(next)
+                }}
+              >
+                {dashboards.map((d) => <ToggleGroupItem key={d.id} value={d.id}>{d.name}</ToggleGroupItem>)}
+              </ToggleGroup>
+            </SettingRow>
           </div>
         ))}
-      </div>
-    </>
+      </CardContent>
+    </Card>
   )
 }
 
-// ---------- tasks tab ----------
+// ---------- tasks ----------
 
 function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: Draft) => void; markDirty: () => void }) {
   const data = useStore((s) => s.data)
@@ -152,20 +152,25 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
     if (st.lastMs) { msSum += st.lastMs; msCount++ }
   }
 
+  const intervalItems = Object.fromEntries(INTERVAL_PRESETS.map((p) => [String(p.value), p.label]))
+
   return (
-    <>
-      <p className="integrations-note">
-        How often NestX fetches fresh data from each service. Shorter intervals mean fresher cards and a little more chatter on your network.
-      </p>
-      <div className="task-statsbar">
-        <Chip>{TASK_DEFS.length} tasks</Chip>
-        {runs ? <Chip tone={failures ? 'warn' : 'good'}>{Math.round(((runs - failures) / runs) * 100)}% success</Chip> : null}
-        {runs ? <Chip>{runs} runs since start</Chip> : null}
-        {failures ? <Chip tone="bad">{failures} failed</Chip> : null}
-        {msCount ? <Chip>avg {Math.round(msSum / msCount)} ms</Chip> : null}
-      </div>
-      <div className="task-list">
-        {TASK_DEFS.map((t) => {
+    <Card>
+      <CardHeader>
+        <CardTitle>Tasks</CardTitle>
+        <CardDescription>
+          How often NestX fetches fresh data from each service. Shorter intervals mean fresher cards and a little more chatter on your network.
+        </CardDescription>
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          <Badge variant="secondary">{TASK_DEFS.length} tasks</Badge>
+          {runs ? <Badge variant="secondary">{Math.round(((runs - failures) / runs) * 100)}% success</Badge> : null}
+          {runs ? <Badge variant="secondary">{runs} runs since start</Badge> : null}
+          {failures ? <Badge variant="destructive">{failures} failed</Badge> : null}
+          {msCount ? <Badge variant="secondary">avg {Math.round(msSum / msCount)} ms</Badge> : null}
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        {TASK_DEFS.map((t, i) => {
           const entry = data?.[t.id]
           const st = entry?.stats
           const detail = [
@@ -175,47 +180,64 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
             st?.failures ? `${st.failures} failed` : null,
           ].filter(Boolean).join(' · ')
           return (
-            <div key={t.id} className="task-row">
-              <div className="task-info">
-                <div className="card-title">{t.label}</div>
-                <div className="card-sub">{t.desc}</div>
-                {detail ? <div className="card-sub">{detail}</div> : null}
+            <div key={t.id} className="flex flex-col gap-5">
+              {i > 0 ? <Separator /> : null}
+              <div className="flex items-center justify-between gap-6">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <div className="flex items-center gap-2 text-sm font-medium">
+                    {t.label}
+                    <Badge variant="outline">{t.sourceName}</Badge>
+                  </div>
+                  <p className="text-muted-foreground text-[13px]">{t.desc}</p>
+                  {detail ? <p className="text-muted-foreground/70 font-mono text-xs">{detail}</p> : null}
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button variant="outline" size="sm" disabled={running === t.id} onClick={async () => {
+                    setRunning(t.id)
+                    try {
+                      const r = await runTask(t.id)
+                      await refreshData()
+                      notify(r.ok ? `${t.label} refreshed` : r.error || `${t.label} failed`)
+                    } catch { notify('The NestX server is unreachable') } finally { setRunning(null) }
+                  }}>
+                    {running === t.id ? <><Spinner data-icon="inline-start" />Running…</> : 'Run now'}
+                  </Button>
+                  <Select
+                    items={intervalItems}
+                    value={String(draft.tasks[t.id].interval)}
+                    onValueChange={(v: any) => {
+                      setDraft({ ...draft, tasks: { ...draft.tasks, [t.id]: { interval: Number(v) } } })
+                      markDirty()
+                    }}
+                  >
+                    <SelectTrigger className="w-44" aria-label={`Fetch interval for ${t.label}`}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {INTERVAL_PRESETS.map((p) => <SelectItem key={p.value} value={String(p.value)}>{p.label}</SelectItem>)}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
-              <span className="port-chip">{t.sourceName}</span>
-              <Button variant="outline" size="sm" className="head-btn" disabled={running === t.id} onClick={async () => {
-                setRunning(t.id)
-                try {
-                  const r = await runTask(t.id)
-                  await refreshData()
-                  if (r.ok) notify(`${t.label} refreshed`)
-                  else if (r.error === 'notConfigured') notify(`${t.label}: not configured yet`)
-                  else notify(r.error || `${t.label} failed`)
-                } catch { notify('The NestX server is unreachable') } finally { setRunning(null) }
-              }}>
-                {running === t.id ? <><Spinner data-icon="inline-start" />Running…</> : 'Run now'}
-              </Button>
-              <select
-                className="select"
-                aria-label={`Fetch interval for ${t.label}`}
-                value={draft.tasks[t.id].interval}
-                onChange={(e) => {
-                  setDraft({ ...draft, tasks: { ...draft.tasks, [t.id]: { interval: Number(e.target.value) } } })
-                  markDirty()
-                }}
-              >
-                {INTERVAL_PRESETS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-              </select>
             </div>
           )
         })}
-      </div>
-    </>
+      </CardContent>
+    </Card>
   )
 }
 
-// ---------- page frame ----------
+// ---------- page frame with a side nav ----------
 
-const TAB_IDS = ['general', 'dashboard', 'cards', 'integrations', 'widgets', 'tasks', 'appearance'] as const
+const NAV = [
+  { id: 'general', label: 'General' },
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'cards', label: 'Cards' },
+  { id: 'integrations', label: 'Integrations' },
+  { id: 'widgets', label: 'Widgets' },
+  { id: 'tasks', label: 'Tasks' },
+  { id: 'appearance', label: 'Appearance' },
+]
 
 export function SettingsPage() {
   const booted = useStore((s) => s.booted)
@@ -226,9 +248,6 @@ export function SettingsPage() {
 
   const effectiveDraft = useMemo(() => draft || draftFromSaved(), [draft, booted])
 
-  const setDraft = (d: Draft) => setDraftState(d)
-  const markDirty = () => setDirty(true)
-
   const save = async () => {
     if (!draft) return
     setSaving(true)
@@ -237,39 +256,39 @@ export function SettingsPage() {
     if (ok) {
       setDraftState(null)
       setDirty(false)
-      notify('Settings saved')
     }
-  }
-
-  const discard = () => {
-    setDraftState(null)
-    setDirty(false)
   }
 
   return (
     <main className="view">
-      <header className="settings-head"><h1>Settings</h1></header>
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          {TAB_IDS.map((id) => (
-            <TabsTrigger key={id} value={id}>{id[0].toUpperCase() + id.slice(1)}</TabsTrigger>
+      <div className="flex flex-col gap-6 md:flex-row md:gap-10">
+        <nav aria-label="Settings sections" className="flex gap-1 overflow-x-auto md:w-44 md:shrink-0 md:flex-col md:overflow-visible">
+          {NAV.map((n) => (
+            <Button
+              key={n.id}
+              variant={tab === n.id ? 'secondary' : 'ghost'}
+              className="justify-start"
+              onClick={() => setTab(n.id)}
+            >
+              {n.label}
+            </Button>
           ))}
-        </TabsList>
-      </Tabs>
-      <div className="mt-5">
-        {tab === 'general' && <GeneralTab />}
-        {tab === 'dashboard' && <DashboardTab />}
-        {tab === 'cards' && <CardsTab />}
-        {tab === 'integrations' && <IntegrationsTab draft={effectiveDraft} setDraft={(d) => { setDraft(d) }} markDirty={markDirty} />}
-        {tab === 'widgets' && <WidgetsTab draft={effectiveDraft} setDraft={(d) => { setDraft(d) }} markDirty={markDirty} />}
-        {tab === 'tasks' && <TasksTab draft={effectiveDraft} setDraft={(d) => { setDraft(d) }} markDirty={markDirty} />}
-        {tab === 'appearance' && <AppearanceTab />}
+        </nav>
+        <div className="flex w-full max-w-3xl flex-col gap-6 pb-24">
+          {tab === 'general' && <GeneralTab />}
+          {tab === 'dashboard' && <DashboardTab />}
+          {tab === 'cards' && <CardsTab />}
+          {tab === 'integrations' && <IntegrationsTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
+          {tab === 'widgets' && <WidgetsTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
+          {tab === 'tasks' && <TasksTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
+          {tab === 'appearance' && <AppearanceTab />}
+        </div>
       </div>
       {dirty && (
-        <div className="savebar">
-          <span className="savebar-text">You have unsaved changes</span>
-          <div className="savebar-actions">
-            <Button variant="ghost" onClick={discard}>Discard</Button>
+        <div className="fixed bottom-5 left-1/2 z-30 -translate-x-1/2">
+          <div className="bg-card flex items-center gap-3 rounded-xl border py-2 pr-2 pl-4 shadow-lg">
+            <span className="text-muted-foreground text-sm">You have unsaved changes</span>
+            <Button variant="ghost" onClick={() => { setDraftState(null); setDirty(false) }}>Discard</Button>
             <Button disabled={saving} onClick={save}>{saving ? <><Spinner data-icon="inline-start" />Saving…</> : 'Save changes'}</Button>
           </div>
         </div>

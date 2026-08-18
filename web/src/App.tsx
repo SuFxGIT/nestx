@@ -1,5 +1,4 @@
 import { useEffect } from 'react'
-import { Toaster } from '@/components/ui/toast'
 import { TopBar } from '@/components/TopBar'
 import { DashboardPage } from '@/dashboard/DashboardPage'
 import { SettingsPage } from '@/settings/SettingsPage'
@@ -23,7 +22,6 @@ export default function App() {
     <>
       <TopBar />
       {booted ? (route === 'settings' ? <SettingsPage /> : <DashboardPage />) : null}
-      <Toaster />
     </>
   )
 }

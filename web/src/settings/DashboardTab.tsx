@@ -1,7 +1,11 @@
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { X } from 'lucide-react'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
+import { Trash2 } from 'lucide-react'
 import {
   useStore, getState, notify, currentDashboards, saveDashboards, placeInLayout, uid, BOOKMARK_SIZE,
 } from '@/lib/store'
@@ -15,32 +19,30 @@ export function DashboardTab() {
   const [bmName, setBmName] = useState('')
   const [bmUrl, setBmUrl] = useState('')
   const [bmIcon, setBmIcon] = useState('')
+  const [bmError, setBmError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const [addTarget, setAddTarget] = useState<Record<string, string>>({})
 
+  const dashItems = Object.fromEntries(dashboards.map((d) => [d.id, d.name]))
+
   const addTab = async () => {
     const name = newTab.trim().slice(0, 40)
-    if (!name) { notify('Give the tab a name first'); return }
+    if (!name) return
     if (currentDashboards().length >= 12) { notify('That’s the limit — 12 tabs'); return }
-    if (await saveDashboards([...currentDashboards(), { id: uid(), name, layout: [] }])) {
-      notify(`Tab “${name}” added`)
-      setNewTab('')
-    }
+    if (await saveDashboards([...currentDashboards(), { id: uid(), name, layout: [] }])) setNewTab('')
   }
 
   const renameTab = async (id: string, name: string) => {
     const trimmed = name.trim().slice(0, 40)
     if (!trimmed) return
-    const next = currentDashboards().map((x) => (x.id === id ? { ...x, name: trimmed } : x))
-    if (await saveDashboards(next)) notify('Tab renamed')
+    await saveDashboards(currentDashboards().map((x) => (x.id === id ? { ...x, name: trimmed } : x)))
   }
 
   const deleteTab = async (id: string) => {
     const all = currentDashboards()
     const victim = all.find((x) => x.id === id)
     if (!victim) return
-    const target = all[0]
-    let targetLayout = target.layout
+    let targetLayout = all[0].layout
     for (const n of victim.layout) {
       if (targetLayout.some((t: any) => t.id === n.id)) continue
       targetLayout = placeInLayout(targetLayout, n.id, { w: n.w, h: n.h })
@@ -48,14 +50,14 @@ export function DashboardTab() {
     const next = all.filter((x) => x.id !== id).map((x, i) => (i === 0 ? { ...x, layout: targetLayout } : x))
     if (await saveDashboards(next)) {
       try { if (localStorage.getItem('nestx-dash') === id) localStorage.removeItem('nestx-dash') } catch {}
-      notify(`Tab deleted — its cards moved to ${target.name}`)
     }
   }
 
   const pickIcon = (file: File | undefined) => {
+    setBmError('')
     if (!file) return
     if (file.size > 150 * 1024) {
-      notify('Pick an image under 150 KB — favicons and small PNGs work best')
+      setBmError('Pick an image under 150 KB — favicons and small PNGs work best')
       if (fileRef.current) fileRef.current.value = ''
       return
     }
@@ -66,97 +68,124 @@ export function DashboardTab() {
 
   const addBookmark = async () => {
     const url = bmUrl.trim()
-    if (!/^https?:\/\//i.test(url)) { notify('Enter a full URL, starting with http:// or https://'); return }
+    if (!/^https?:\/\//i.test(url)) {
+      setBmError('Enter a full URL, starting with http:// or https://')
+      return
+    }
     const next = [...getState().config.bookmarks, { id: uid(), name: bmName.trim().slice(0, 40), url, icon: bmIcon }]
     if (await saveDashboards(currentDashboards(), next)) {
-      notify('Bookmark added')
-      setBmName(''); setBmUrl(''); setBmIcon('')
+      setBmName(''); setBmUrl(''); setBmIcon(''); setBmError('')
       if (fileRef.current) fileRef.current.value = ''
     }
   }
 
   return (
     <>
-      <h2 className="appearance-h">Tabs</h2>
-      <p className="integrations-note">Dashboard tabs appear as a strip above the grid. Renaming saves as you leave the field.</p>
-      <div className="task-list">
-        {dashboards.map((d, index) => (
-          <div key={d.id} className="task-row">
-            <div className="field grow">
-              <label>{index === 0 ? 'Default tab (cannot be deleted)' : 'Tab name'}</label>
-              <Input defaultValue={d.name} aria-label="Tab name" onBlur={(e) => { if (e.target.value.trim() !== d.name) renameTab(d.id, e.target.value) }}
-                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur() }} />
+      <Card>
+        <CardHeader>
+          <CardTitle>Tabs</CardTitle>
+          <CardDescription>Dashboard tabs appear as a strip above the grid. Renaming saves as you leave the field.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {dashboards.map((d, index) => (
+            <div key={d.id} className="flex items-end gap-2">
+              <Field className="flex-1">
+                <FieldLabel htmlFor={`tab-${d.id}`}>{index === 0 ? 'Default tab (cannot be deleted)' : 'Tab name'}</FieldLabel>
+                <Input id={`tab-${d.id}`} defaultValue={d.name}
+                  onBlur={(e) => { if (e.target.value.trim() !== d.name) renameTab(d.id, e.target.value) }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLElement).blur() }} />
+              </Field>
+              {index !== 0 && (
+                <Button variant="outline" size="icon" aria-label={`Delete ${d.name}`} title="Delete tab (its cards move to the default tab)"
+                  onClick={() => deleteTab(d.id)}>
+                  <Trash2 />
+                </Button>
+              )}
             </div>
-            {index !== 0 && <Button variant="outline" size="sm" className="head-btn" onClick={() => deleteTab(d.id)}>Delete</Button>}
+          ))}
+          <Separator className="my-1" />
+          <div className="flex items-end gap-2">
+            <Field className="flex-1">
+              <FieldLabel htmlFor="new-tab">Add a tab</FieldLabel>
+              <Input id="new-tab" value={newTab} placeholder="e.g. Media" onChange={(e) => setNewTab(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') addTab() }} />
+            </Field>
+            <Button onClick={addTab} disabled={!newTab.trim()}>Add tab</Button>
           </div>
-        ))}
-        <div className="task-row">
-          <div className="field grow">
-            <label>Add a tab</label>
-            <Input value={newTab} placeholder="e.g. Media" onChange={(e) => setNewTab(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') addTab() }} />
-          </div>
-          <Button onClick={addTab}>Add tab</Button>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
-      <div className="appearance-block">
-        <h2 className="appearance-h">Bookmarks</h2>
-        <p className="integrations-note">A bookmark is an icon-and-link tile you can place on any tab. It opens in a new browser tab.</p>
-        <div className="task-list">
-          <div className="widget-row">
-            <div className="widget-row-head">
-              <div className="field grow">
-                <label>Name</label>
-                <Input value={bmName} placeholder="e.g. Unraid" onChange={(e) => setBmName(e.target.value)} />
-              </div>
-              <div className="field grow">
-                <label>URL</label>
-                <Input type="url" value={bmUrl} placeholder="https://192.168.1.10" spellCheck={false} onChange={(e) => setBmUrl(e.target.value)} />
-              </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Bookmarks</CardTitle>
+          <CardDescription>An icon-and-link tile you can place on any tab. It opens in a new browser tab.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-5">
+          <div className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="bm-name">Name</FieldLabel>
+                <Input id="bm-name" value={bmName} placeholder="e.g. Unraid" onChange={(e) => setBmName(e.target.value)} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="bm-url">URL</FieldLabel>
+                <Input id="bm-url" type="url" value={bmUrl} placeholder="https://192.168.1.10" spellCheck={false}
+                  onChange={(e) => { setBmUrl(e.target.value); setBmError('') }} />
+              </Field>
             </div>
-            <div className="widget-row-body">
-              <div className="bm-preview">{bmIcon ? <img src={bmIcon} alt="" /> : '?'}</div>
-              <div className="field grow">
-                <label>Icon (optional, under 150 KB)</label>
-                <input ref={fileRef} type="file" accept="image/*" className="bm-file" aria-label="Bookmark icon"
-                  onChange={(e) => pickIcon(e.target.files?.[0])} />
-              </div>
-              <Button onClick={addBookmark}>Add bookmark</Button>
+            <div className="flex items-end gap-3">
+              <span className="bg-muted grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border font-mono text-sm">
+                {bmIcon ? <img src={bmIcon} alt="" className="size-full object-contain" /> : '?'}
+              </span>
+              <Field className="flex-1">
+                <FieldLabel htmlFor="bm-icon">Icon (optional, under 150 KB)</FieldLabel>
+                <Input ref={fileRef} id="bm-icon" type="file" accept="image/*" onChange={(e) => pickIcon(e.target.files?.[0])} />
+              </Field>
+              <Button onClick={addBookmark} disabled={!bmUrl.trim()}>Add bookmark</Button>
             </div>
+            {bmError ? <p className="text-destructive text-sm">{bmError}</p> : null}
           </div>
 
+          {bookmarks.length ? <Separator /> : null}
           {bookmarks.map((bm) => (
-            <div key={bm.id} className="task-row">
-              {bm.icon ? <img className="bm-thumb" src={bm.icon} alt="" /> : <div className="bm-thumb bm-noicon">{(bm.name || '?')[0]}</div>}
-              <div className="task-info">
-                <div className="card-title">{bm.name || bm.url}</div>
-                <div className="card-sub">{bm.url}</div>
+            <div key={bm.id} className="flex items-center gap-3">
+              <span className="bg-muted grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border font-mono text-sm">
+                {bm.icon ? <img src={bm.icon} alt="" className="size-full object-contain" /> : (bm.name || '?')[0]}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{bm.name || bm.url}</div>
+                <div className="text-muted-foreground truncate text-xs">{bm.url}</div>
               </div>
-              <select className="select" aria-label="Which tab to add it to" value={addTarget[bm.id] || dashboards[0].id}
-                onChange={(e) => setAddTarget((t) => ({ ...t, [bm.id]: e.target.value }))}>
-                {dashboards.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              <Button variant="outline" size="sm" className="head-btn" onClick={async () => {
+              <Select
+                items={dashItems}
+                value={addTarget[bm.id] || dashboards[0].id}
+                onValueChange={(v: any) => setAddTarget((t) => ({ ...t, [bm.id]: v }))}
+              >
+                <SelectTrigger className="w-32" aria-label="Which tab to add it to"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {dashboards.map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <Button variant="outline" size="sm" onClick={async () => {
                 const dashId = addTarget[bm.id] || dashboards[0].id
                 const dash = currentDashboards().find((d) => d.id === dashId)
                 if (dash && dash.layout.some((n: any) => n.id === `bm-${bm.id}`)) { notify('Already on that tab'); return }
-                const next = currentDashboards().map((d) => d.id === dashId
+                await saveDashboards(currentDashboards().map((d) => d.id === dashId
                   ? { ...d, layout: placeInLayout(d.layout, `bm-${bm.id}`, BOOKMARK_SIZE) }
-                  : d)
-                if (await saveDashboards(next)) notify(`Added to ${dash?.name || 'tab'}`)
+                  : d))
               }}>Add</Button>
-              <button type="button" className="req-btn decline" title="Delete bookmark" aria-label={`Delete ${bm.name || 'bookmark'}`}
+              <Button variant="outline" size="icon" aria-label={`Delete ${bm.name || 'bookmark'}`} title="Delete bookmark"
                 onClick={async () => {
-                  const next = getState().config.bookmarks.filter((b: any) => b.id !== bm.id)
-                  if (await saveDashboards(currentDashboards(), next)) notify('Bookmark deleted')
+                  await saveDashboards(currentDashboards(), getState().config.bookmarks.filter((b: any) => b.id !== bm.id))
                 }}>
-                <X className="size-3" />
-              </button>
+                <Trash2 />
+              </Button>
             </div>
           ))}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     </>
   )
 }

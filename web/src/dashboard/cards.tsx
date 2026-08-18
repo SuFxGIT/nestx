@@ -612,7 +612,7 @@ function HeaderActionButton({ label, busyLabel, onRun }: { label: string; busyLa
   const [busy, setBusy] = useState(false)
   return (
     <Button
-      variant="outline" size="sm" className="head-btn"
+      variant="outline" size="sm"
       disabled={busy}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}

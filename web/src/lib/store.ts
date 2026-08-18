@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { getConfig, getData, postConfig } from './api'
-import { toast } from '@/components/ui/toast'
 
-export function notify(title: string) {
-  toast.add({ title })
+// Toasts are deliberately not used — feedback stays inline in the UI.
+export function notify(message: string) {
+  console.info('[nestx]', message)
 }
 
 // ---------- constants (must match server.js) ----------

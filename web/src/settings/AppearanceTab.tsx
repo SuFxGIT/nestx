@@ -1,53 +1,93 @@
 import { useState } from 'react'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { cn } from '@/lib/utils'
 import {
-  useStore, notify, saveAppearance, currentTheme, currentBackground, currentTopbar,
+  useStore, saveAppearance, currentTheme, currentBackground, currentTopbar,
   resolveBackground, applyBackground, THEMES,
 } from '@/lib/store'
 
 function ThemeSection() {
   const active = useStore((s) => { s.config.appearance; return currentTheme() })
   return (
-    <>
-      <h2 className="appearance-h">Theme</h2>
-      <p className="integrations-note">Themes restyle everything — dashboard, cards, and these settings pages. Picking one applies and saves it instantly.</p>
-      <div className="themes">
-        {THEMES.map((t) => (
-          <button key={t.id} type="button" className={'theme-card' + (t.id === active ? ' active' : '')} aria-pressed={t.id === active}
-            onClick={async () => {
-              document.documentElement.dataset.theme = t.id
-              if (await saveAppearance({ theme: t.id })) notify(`Theme: ${t.name}`)
-            }}>
-            <div className="theme-preview" style={{ background: t.sw.bg }}>
-              <div className="tp-top" style={{ background: t.sw.surface }}><span className="tp-mark" style={{ color: t.sw.accent }}>N</span></div>
-              <div className="tp-card" style={{ background: t.sw.surface }}>
-                <span className="tp-line" style={{ background: t.sw.text }} />
-                <span className="tp-line short" style={{ background: t.sw.muted }} />
-                <span className="tp-prog" style={{ background: t.sw.accent }} />
+    <Card>
+      <CardHeader>
+        <CardTitle>Theme</CardTitle>
+        <CardDescription>Themes restyle everything — dashboard, cards, and these settings pages. Picking one applies and saves it instantly.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {THEMES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={t.id === active}
+              className={cn(
+                'flex flex-col gap-2 rounded-xl border p-3 text-left transition-colors',
+                t.id === active ? 'border-primary ring-primary/30 ring-2' : 'hover:border-input',
+              )}
+              onClick={async () => {
+                document.documentElement.dataset.theme = t.id
+                await saveAppearance({ theme: t.id })
+              }}
+            >
+              <div className="theme-preview" style={{ background: t.sw.bg }}>
+                <div className="tp-top" style={{ background: t.sw.surface }}><span className="tp-mark" style={{ color: t.sw.accent }}>N</span></div>
+                <div className="tp-card" style={{ background: t.sw.surface }}>
+                  <span className="tp-line" style={{ background: t.sw.text }} />
+                  <span className="tp-line short" style={{ background: t.sw.muted }} />
+                  <span className="tp-prog" style={{ background: t.sw.accent }} />
+                </div>
               </div>
-            </div>
-            <div className="theme-name">{t.name}{t.id === 'canopy' ? <span className="theme-default">default</span> : null}</div>
-            <div className="theme-desc">{t.desc}</div>
-            <div className="theme-swatches">
-              {Object.values(t.sw).map((c, i) => <span key={i} className="swatch" style={{ background: c }} />)}
-            </div>
-          </button>
-        ))}
-      </div>
-    </>
+              <div className="flex items-center gap-2 text-sm font-medium">
+                {t.name}
+                {t.id === 'canopy' ? <span className="text-muted-foreground rounded-full border px-2 font-mono text-[10px]">default</span> : null}
+              </div>
+              <div className="text-muted-foreground text-[13px]">{t.desc}</div>
+              <div className="flex gap-1.5">
+                {Object.values(t.sw).map((c, i) => (
+                  <span key={i} className="size-4 rounded-full border border-white/20" style={{ background: c }} />
+                ))}
+              </div>
+            </button>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function ColorSwatchInput({ id, label, value, onCommit }: { id: string; label: string; value: string; onCommit: (v: string) => void }) {
+  const [local, setLocal] = useState<string | null>(null)
+  return (
+    <Field className="w-fit">
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <input
+        id={id}
+        type="color"
+        value={local ?? value}
+        aria-label={label}
+        className="border-input h-9 w-14 cursor-pointer rounded-md border bg-transparent p-1"
+        onChange={(e) => setLocal(e.target.value)}
+        onBlur={(e) => { onCommit(e.target.value); setLocal(null) }}
+      />
+    </Field>
   )
 }
 
 function BackgroundSection() {
   const saved = useStore((s) => { s.config.appearance; return currentBackground() })
-  const [bg, setBg] = useState<any>(null)
-  const cur = bg || saved
+  const [local, setLocal] = useState<any>(null)
+  const cur = local || saved
 
   const commit = async (next: any) => {
-    setBg(next)
-    if (await saveAppearance({ background: next })) notify('Background saved')
+    setLocal(next)
+    await saveAppearance({ background: next })
     applyBackground()
   }
 
@@ -55,122 +95,122 @@ function BackgroundSection() {
   const isImage = cur.type === 'image' && cur.url
 
   return (
-    <div className="appearance-block">
-      <h2 className="appearance-h">Background</h2>
-      <p className="integrations-note">A color, gradient, or image behind every page — dashboard and settings share it.</p>
-      <div className="bg-editor">
-        <ToggleGroup value={[cur.type]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, type: v[0] }) }}>
+    <Card>
+      <CardHeader>
+        <CardTitle>Background</CardTitle>
+        <CardDescription>A color, gradient, or image behind every page — dashboard and settings share it.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        <ToggleGroup variant="outline" value={[cur.type]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, type: v[0] }) }}>
           <ToggleGroupItem value="theme">Theme</ToggleGroupItem>
           <ToggleGroupItem value="color">Color</ToggleGroupItem>
           <ToggleGroupItem value="gradient">Gradient</ToggleGroupItem>
           <ToggleGroupItem value="image">Image</ToggleGroupItem>
         </ToggleGroup>
-        <div className="bg-controls">
-          {cur.type === 'theme' && <p className="field-hint">Uses the theme’s own background color.</p>}
-          {cur.type === 'color' && (
-            <div className="field">
-              <label>Color</label>
-              <input type="color" className="color-input" value={cur.color} aria-label="Background color"
-                onChange={(e) => setBg({ ...cur, color: e.target.value })}
-                onBlur={(e) => commit({ ...cur, color: e.target.value })} />
+
+        {cur.type === 'theme' && <FieldDescription>Uses the theme’s own background color.</FieldDescription>}
+        {cur.type === 'color' && (
+          <ColorSwatchInput id="bg-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })} />
+        )}
+        {cur.type === 'gradient' && (
+          <div className="flex flex-wrap items-end gap-4">
+            <ColorSwatchInput id="bg-from" label="From" value={cur.from} onCommit={(v) => commit({ ...cur, from: v })} />
+            <ColorSwatchInput id="bg-to" label="To" value={cur.to} onCommit={(v) => commit({ ...cur, to: v })} />
+            <Field className="w-44">
+              <FieldLabel>Direction</FieldLabel>
+              <Select
+                items={{ '180deg': 'Top → bottom', '90deg': 'Left → right', '135deg': 'Diagonal ↘', '45deg': 'Diagonal ↗' }}
+                value={cur.angle}
+                onValueChange={(v: any) => commit({ ...cur, angle: v })}
+              >
+                <SelectTrigger className="w-full" aria-label="Gradient direction"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="180deg">Top → bottom</SelectItem>
+                    <SelectItem value="90deg">Left → right</SelectItem>
+                    <SelectItem value="135deg">Diagonal ↘</SelectItem>
+                    <SelectItem value="45deg">Diagonal ↗</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+        )}
+        {cur.type === 'image' && (
+          <div className="flex flex-col gap-4">
+            <Field>
+              <FieldLabel htmlFor="bg-url">Image URL</FieldLabel>
+              <Input id="bg-url" type="url" defaultValue={cur.url} placeholder="https://example.com/wallpaper.jpg" spellCheck={false}
+                onBlur={(e) => commit({ ...cur, url: e.target.value.trim() })} />
+              <FieldDescription>The image loads in your browser, so any URL your devices can reach works.</FieldDescription>
+            </Field>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field>
+                <FieldLabel>Opacity <span className="text-muted-foreground font-mono text-xs">{cur.opacity}%</span></FieldLabel>
+                <Slider min={10} max={100} step={1} value={[cur.opacity]}
+                  onValueChange={(v: number[]) => setLocal({ ...cur, opacity: v[0] })}
+                  onValueCommitted={(v: number[]) => commit({ ...cur, opacity: v[0] })} />
+              </Field>
+              <Field>
+                <FieldLabel>Blur <span className="text-muted-foreground font-mono text-xs">{cur.blur}px</span></FieldLabel>
+                <Slider min={0} max={40} step={1} value={[cur.blur]}
+                  onValueChange={(v: number[]) => setLocal({ ...cur, blur: v[0] })}
+                  onValueCommitted={(v: number[]) => commit({ ...cur, blur: v[0] })} />
+              </Field>
             </div>
-          )}
-          {cur.type === 'gradient' && (
-            <>
-              <div className="field">
-                <label>From</label>
-                <input type="color" className="color-input" value={cur.from} aria-label="Gradient start"
-                  onChange={(e) => setBg({ ...cur, from: e.target.value })} onBlur={(e) => commit({ ...cur, from: e.target.value })} />
-              </div>
-              <div className="field">
-                <label>To</label>
-                <input type="color" className="color-input" value={cur.to} aria-label="Gradient end"
-                  onChange={(e) => setBg({ ...cur, to: e.target.value })} onBlur={(e) => commit({ ...cur, to: e.target.value })} />
-              </div>
-              <div className="field">
-                <label>Direction</label>
-                <select className="select" aria-label="Gradient direction" value={cur.angle}
-                  onChange={(e) => commit({ ...cur, angle: e.target.value })}>
-                  <option value="180deg">Top → bottom</option>
-                  <option value="90deg">Left → right</option>
-                  <option value="135deg">Diagonal ↘</option>
-                  <option value="45deg">Diagonal ↗</option>
-                </select>
-              </div>
-            </>
-          )}
-          {cur.type === 'image' && (
-            <>
-              <div className="field grow">
-                <label>Image URL</label>
-                <Input type="url" defaultValue={cur.url} placeholder="https://example.com/wallpaper.jpg" spellCheck={false}
-                  onBlur={(e) => commit({ ...cur, url: e.target.value.trim() })} />
-              </div>
-              <div className="field">
-                <label>Opacity</label>
-                <div className="range-wrap">
-                  <input type="range" className="range" min={10} max={100} step={1} value={cur.opacity}
-                    onChange={(e) => { setBg({ ...cur, opacity: Number(e.target.value) }) }}
-                    onMouseUp={() => commit({ ...cur })} onTouchEnd={() => commit({ ...cur })} />
-                  <span className="range-value">{cur.opacity}%</span>
-                </div>
-              </div>
-              <div className="field">
-                <label>Blur</label>
-                <div className="range-wrap">
-                  <input type="range" className="range" min={0} max={40} step={1} value={cur.blur}
-                    onChange={(e) => { setBg({ ...cur, blur: Number(e.target.value) }) }}
-                    onMouseUp={() => commit({ ...cur })} onTouchEnd={() => commit({ ...cur })} />
-                  <span className="range-value">{cur.blur}px</span>
-                </div>
-              </div>
-              <p className="field-hint">The image loads in your browser, so any URL your devices can reach works.</p>
-            </>
-          )}
-        </div>
-        <div className="bg-preview" style={{ background: preview, opacity: isImage ? (cur.opacity ?? 100) / 100 : undefined, filter: isImage && cur.blur ? `blur(${Math.min(8, cur.blur / 3)}px)` : undefined }} />
-      </div>
-    </div>
+          </div>
+        )}
+        <div
+          className="h-28 rounded-lg border"
+          style={{
+            background: preview,
+            opacity: isImage ? (cur.opacity ?? 100) / 100 : undefined,
+            filter: isImage && cur.blur ? `blur(${Math.min(8, cur.blur / 3)}px)` : undefined,
+            backgroundSize: isImage ? 'cover' : undefined,
+            backgroundPosition: 'center',
+          }}
+        />
+      </CardContent>
+    </Card>
   )
 }
 
 function TopbarSection() {
   const saved = useStore((s) => { s.config.appearance; return currentTopbar() })
-  const [tb, setTb] = useState<any>(null)
-  const cur = tb || saved
+  const [local, setLocal] = useState<any>(null)
+  const cur = local || saved
 
   const commit = async (next: any) => {
-    setTb(next)
-    if (await saveAppearance({ topbar: next })) notify('Top bar saved')
+    setLocal(next)
+    await saveAppearance({ topbar: next })
   }
 
   return (
-    <div className="appearance-block">
-      <h2 className="appearance-h">Top bar</h2>
-      <p className="integrations-note">One top bar spans dashboard and settings; this styles it everywhere.</p>
-      <div className="bg-editor">
-        <ToggleGroup value={[cur.style]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, style: v[0] }) }}>
+    <Card>
+      <CardHeader>
+        <CardTitle>Top bar</CardTitle>
+        <CardDescription>One top bar spans dashboard and settings; this styles it everywhere.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        <ToggleGroup variant="outline" value={[cur.style]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, style: v[0] }) }}>
           <ToggleGroupItem value="theme">Theme</ToggleGroupItem>
           <ToggleGroupItem value="color">Color</ToggleGroupItem>
           <ToggleGroupItem value="transparent">Transparent</ToggleGroupItem>
         </ToggleGroup>
-        <div className="bg-controls">
-          {cur.style === 'theme' && <p className="field-hint">A translucent strip of the theme’s ground color.</p>}
-          {cur.style === 'transparent' && <p className="field-hint">The top bar disappears into the background; only its contents remain.</p>}
-          {cur.style === 'color' && (
-            <div className="field">
-              <label>Color</label>
-              <input type="color" className="color-input" value={cur.color} aria-label="Top bar color"
-                onChange={(e) => setTb({ ...cur, color: e.target.value })} onBlur={(e) => commit({ ...cur, color: e.target.value })} />
-            </div>
-          )}
-          <div className="field">
-            <label>Blur</label>
-            <Switch checked={cur.blur} onCheckedChange={(v: boolean) => commit({ ...cur, blur: v })} />
+        {cur.style === 'theme' && <FieldDescription>A translucent strip of the theme’s ground color.</FieldDescription>}
+        {cur.style === 'transparent' && <FieldDescription>The top bar disappears into the background; only its contents remain.</FieldDescription>}
+        {cur.style === 'color' && (
+          <ColorSwatchInput id="tb-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })} />
+        )}
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <div className="text-sm font-medium">Blur</div>
+            <p className="text-muted-foreground text-[13px]">Blur whatever scrolls behind the top bar</p>
           </div>
+          <Switch checked={cur.blur} onCheckedChange={(v: boolean) => commit({ ...cur, blur: v })} />
         </div>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   )
 }
 
