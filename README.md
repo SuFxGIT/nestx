@@ -12,41 +12,41 @@ editing** locks the grid again. On phones the grid stacks into one column withou
 your saved layout.
 
 The dashboard supports multiple **tabs** (Settings → Dashboard; the default tab can be
-renamed but not deleted — deleting another tab moves its cards home). Settings → **Cards**
-chooses which tabs each card appears on — a card can live on several at once, and the X
+renamed but not deleted, deleting another tab moves its cards home). Settings → **Cards**
+chooses which tabs each card appears on, a card can live on several at once, and the X
 button in edit mode removes it from the current tab. Settings → Dashboard also manages
 **bookmarks**: an uploaded icon plus a URL, placeable on any tab as a small tile that opens
 in a new browser tab.
 
 Current cards:
 
-- **Recently added** (Tautulli) — what just landed in your libraries and when. Two views in
+- **Recently added** (Tautulli), what just landed in your libraries and when. Two views in
   its card settings: **Posters**, a strip you grab with the mouse and throw sideways with
   momentum, or **List**, two lines per item with a poster, type chip, and "3h ago" timing.
   Artwork is proxied through NestX, so the browser never sees your Tautulli URL or key.
-- **Downloads** (SABnzbd) — the queue with per-item progress, size, status, and time left;
+- **Downloads** (SABnzbd), the queue with per-item progress, size, status, and time left;
   header shows queue depth and current speed. List (two lines) or compact (one line) view.
-- **Speed tests** (Speedtest Tracker) — recent results with ↓/↑ Mbps, ping, server, and
+- **Speed tests** (Speedtest Tracker), recent results with ↓/↑ Mbps, ping, server, and
   when they ran; latest result summarized in the header. List or compact view.
-- **Calendar** (Radarr + Sonarr) — the next 14 days: a square date badge (month, day,
+- **Calendar** (Radarr + Sonarr), the next 14 days: a square date badge (month, day,
   weekday), title with a movie/series icon, release info (in cinemas / digital / physical
   or SxxExx), and the exact time.
-- **Poster showcase** (Radarr + Sonarr + Tautulli) — a rotating full-card poster of
+- **Poster showcase** (Radarr + Sonarr + Tautulli), a rotating full-card poster of
   upcoming releases; while something is playing it can pin the active streams instead,
   cycling between them with the watch progress overlaid. Rotation speed (5–60s) and
-  transition (fade / slide / zoom) are per-card settings. Starts hidden — add it from
+  transition (fade / slide / zoom) are per-card settings. Starts hidden, add it from
   Settings → Cards.
-- **Indexers** (Prowlarr) — one line per indexer with protocol and OK/Failing/Disabled
+- **Indexers** (Prowlarr), one line per indexer with protocol and OK/Failing/Disabled
   status; a Test button runs Prowlarr's test-all and pulls the results straight in.
   The Speed tests card has a matching Run test button that triggers a real speed test in
   Speedtest Tracker and shows the result as soon as it finishes.
-- **Jelly requests** (Seerr) — recent Jellyseerr/Overseerr requests with poster, title,
+- **Seerr requests** (Seerr), recent Jellyseerr/Overseerr requests with poster, title,
   a color-coded Approved/Pending/Rejected badge, requester, and request time. Pending
   requests can be approved or rejected right from the card.
-- **Watch history** (Tautulli) — recent plays. List view: tiny poster, title with a
+- **Watch history** (Tautulli), recent plays. List view: tiny poster, title with a
   Direct Play/Transcode chip, then user, watched-percent, and when it was watched.
   Posters view: the same drag strip as Recently added with the watched time overlaid.
-- **Active streams** (Tautulli) — one row per stream with progress bar, elapsed/total time,
+- **Active streams** (Tautulli), one row per stream with progress bar, elapsed/total time,
   username and player, plus badges for play state, Direct Play / Direct Stream / Transcode,
   container (`mkv → mp4` when converting), resolution, subtitle language, LAN/WAN, and
   bandwidth. The header shows total stream count and bandwidth, when the data was last
@@ -56,30 +56,30 @@ Data is fetched by server-side tasks on a schedule (Settings → **Tasks**, pres
 15 seconds to every 24 hours). The browser only polls NestX's cached copy, so short
 intervals don't hammer your services from every open tab.
 
-Each card has a gear button with its own settings — Active streams offers a **view mode**:
+Each card has a gear button with its own settings, Active streams offers a **view mode**:
 List (badges, player, timing) or Compact (one slim line per stream).
 
-Settings → **Appearance** themes the entire app — dashboard, cards, and settings — with six
-palettes: Night Canopy (default), First Light (light), Midnight Slate, Ember, Mossbed, and
-Plum Dusk. Themes are token sets in `public/style.css`; adding one is a single CSS block
-plus matching entries in `THEME_IDS` (server.js) and `THEMES` (app.js).
+Settings → **Appearance** themes the entire app, dashboard, cards, and settings, with two
+palettes: Midnight Slate (default, dark) and First Light (light). Themes are token sets in
+`web/src/anatomy.css`; adding one is a single CSS block plus matching entries in
+`THEME_IDS` (server.js) and `THEMES` (web/src/lib/store.ts).
 
-The background is separate from the theme and shared by every page — dashboard and
-settings alike: a near-black color by default (`#0f1013`), or your own color, two-color
+The background is separate from the theme and shared by every page, dashboard and
+settings alike: the theme's own ground by default, or your own color, two-color
 gradient, or image URL (Appearance → Background). The top bar is also customizable there
 (theme strip, solid color, or fully transparent, with optional blur) and likewise spans
-every page. Stream progress bars are large and color themselves by progress — red-orange
+every page. Stream progress bars are large and color themselves by progress, red-orange
 early, amber midway, vibrant green near the end.
 
 ## Top bar widgets
 
 Settings → **Widgets** toggles what lives in the top bar on every page:
 
-- **Search bar** — type and press Enter to search in a new tab. Configure the redirect URL
+- **Search bar**, type and press Enter to search in a new tab. Configure the redirect URL
   (terms are appended, or replace `{query}`) and the placeholder text.
-- **Weather** — current conditions from [Open-Meteo](https://open-meteo.com), no API key
+- **Weather**, current conditions from [Open-Meteo](https://open-meteo.com), no API key
   needed. Set a location name and °C/°F; fetched on the Tasks schedule (15 min default).
-- **Date & time** — a clock in your device's locale format.
+- **Date & time**, a clock in your device's locale format.
 
 ## Run it
 
@@ -96,7 +96,53 @@ docker build -t nestx .
 docker run -d --name nestx -p 6910:6910 -v /path/to/appdata/nestx:/app/data --restart unless-stopped nestx
 ```
 
-Settings are stored in `/app/data/config.json` — mount it to keep them across updates.
+Settings are stored in `/app/data/config.json`, mount it to keep them across updates.
+Mounting `/var/run/docker.sock` is optional and only needed by the Docker card.
+
+## Private image for collaborators
+
+Every push to `main` builds the image in GitHub Actions and pushes it to GitHub
+Container Registry as `ghcr.io/sufxgit/nestx:latest` (plus a commit-sha tag). The
+package is private and linked to this repo, so exactly the people with repo access can
+pull it, nobody else.
+
+To pull it as a collaborator:
+
+1. Create a GitHub personal access token (classic) with the `read:packages` scope.
+2. `docker login ghcr.io -u <your-github-username>` and paste the token as the password.
+3. `docker pull ghcr.io/sufxgit/nestx:latest`
+
+## Install on Unraid
+
+1. Open the Unraid **terminal** (top right in the web UI) and log in to the registry,
+   using a GitHub token with `read:packages` as the password:
+
+   ```bash
+   docker login ghcr.io -u <your-github-username>
+   ```
+
+2. Go to the **Docker** tab, click **Add Container**, and fill in:
+
+   | Field | Value |
+   | --- | --- |
+   | Name | `nestx` |
+   | Repository | `ghcr.io/sufxgit/nestx:latest` |
+   | Network type | Bridge |
+   | Port | host `6910` → container `6910` |
+   | Path | host `/mnt/user/appdata/nestx` → container `/app/data` |
+   | Path (optional, for the Docker card) | host `/var/run/docker.sock` → container `/var/run/docker.sock` |
+   | WebUI (optional) | `http://[IP]:[PORT:6910]` |
+
+3. Click **Apply**. NestX comes up at `http://<unraid-ip>:6910`; point the integrations
+   at your services with LAN IPs and you are done.
+
+Notes for Unraid:
+
+- The registry login lives in `/root/.docker/config.json`, which does not survive a
+  reboot. The running container is unaffected, but run `docker login ghcr.io` again
+  before updating the container after a reboot.
+- To update: **Check for Updates** on the Docker tab (or force update on the container)
+  after a new push to `main` has finished building in GitHub Actions.
 
 ## Integrations
 
@@ -113,7 +159,7 @@ Settings → Integrations connects NestX to:
 | Tautulli | 8181 | `/api/v2?cmd=get_tautulli_info` | version |
 | TMDB | cloud | `/3/configuration` | key validity (v3 key or v4 token) |
 
-Connection tests run from the NestX server, not your browser, so there are no CORS issues —
+Connection tests run from the NestX server, not your browser, so there are no CORS issues ,
 but it also means the URLs must be reachable **from the container**. Use LAN IPs
 (e.g. `http://192.168.1.10:7878`), not `localhost`.
 
@@ -124,5 +170,5 @@ Tips in the URL fields:
 
 ## Notes
 
-- API keys are stored in plain text in `config.json`, same as most dashboard apps — keep NestX on your LAN.
+- API keys are stored in plain text in `config.json`, same as most dashboard apps, keep NestX on your LAN.
 - Self-signed HTTPS certificates are rejected; use `http://` on the LAN or a trusted cert.
