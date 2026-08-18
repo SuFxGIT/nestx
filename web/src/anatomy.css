@@ -1141,18 +1141,11 @@ html.no-card-scroll .widget-body { overflow-y: hidden; }
   width: 40px;
   height: 40px;
   object-fit: contain;
-  transition: transform 0.15s ease;
-}
-
-.view:not(.editing) .bm-tile:hover .bm-icon,
-.view:not(.editing) .bm-tile:hover .bm-noicon {
-  transform: scale(1.08);
 }
 
 .bm-noicon {
   width: 40px;
   height: 40px;
-  transition: transform 0.15s ease;
   display: grid;
   place-items: center;
   background: var(--nx-surface-2);
