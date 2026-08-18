@@ -3,10 +3,10 @@
 :root {
   /* Midnight Slate (default): cool graphite + glacier blue */
   --nx-bg: #181616;
-  --nx-surface: #151a21;
-  --nx-surface-2: #1a2029;
-  --nx-line: #29323e;
-  --nx-line-soft: #212832;
+  --nx-surface: #1d1b1b;
+  --nx-surface-2: #242121;
+  --nx-line: #363131;
+  --nx-line-soft: #2a2626;
   --nx-text: #e6e9ee;
   --nx-muted: #8d99a8;
   --nx-faint: #5c6875;
@@ -57,10 +57,10 @@
 :root[data-theme="slate"] {
   /* Midnight Slate: cool graphite + glacier blue */
   --nx-bg: #181616;
-  --nx-surface: #151a21;
-  --nx-surface-2: #1a2029;
-  --nx-line: #29323e;
-  --nx-line-soft: #212832;
+  --nx-surface: #1d1b1b;
+  --nx-surface-2: #242121;
+  --nx-line: #363131;
+  --nx-line-soft: #2a2626;
   --nx-text: #e6e9ee;
   --nx-muted: #8d99a8;
   --nx-faint: #5c6875;
