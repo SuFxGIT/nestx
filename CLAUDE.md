@@ -38,7 +38,10 @@ for unbuilt checkouts — new UI work happens in `web/`, never in `public/`. Key
   with a version-counter `useStore` hook; all constants, helpers, formatters, and the
   instant-save functions. `lib/layout.ts` — per-dashboard layout capture/flush/beacon.
 - `web/src/dashboard/GridBoard.tsx` — gridstack stays imperative (cellHeight 1px,
-  `columnOpts.columnMax` MUST equal GRID_COLUMNS=14 or saves die); card content renders
+  `columnOpts.columnMax` MUST equal the configured column count, appearance.grid.columns
+  with default 14, or saves die; the server rescales all layouts when it changes; a
+  pointermove tracker live-corrects the drag placeholder column and preserves gridstack's
+  `_orig` drag bookkeeping across mid-drag updates); card content renders
   into items via React portals. `dashboard/cards.tsx` — the CARDS registry: per-card
   Body/Count/Settings/HeaderAction components composed from `components/anatomy.tsx`
   (ListRow / CompactRow / PosterStrip / Chip / ProgressBar — the Card Anatomy artifact).

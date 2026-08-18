@@ -12,8 +12,8 @@ import { CARDS, useEntry } from './cards'
 import { captureLayout, flushLayoutSave, queueLayoutSave } from '@/lib/layout'
 import { runTask } from '@/lib/api'
 import {
-  GRID_CELL, GRID_COLUMNS, GRID_MARGIN, GRID_MIN_ROWS, SNAP_STEP,
-  useStore, cardSetting, currentGridPrefs, getBookmark, notify, refreshData,
+  GRID_CELL, GRID_MARGIN, GRID_MIN_ROWS, SNAP_STEP,
+  useStore, cardSetting, currentColumns, currentGridPrefs, getBookmark, notify, refreshData,
 } from '@/lib/store'
 
 type BoardApi = {
@@ -42,8 +42,9 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
 
   // sorted: the saved layout comes back in engine order (y,x), and a mere
   // reorder must never wipe and rebuild the live grid mid-interaction
+  const columns = currentColumns()
   const membership = layout.map((n) => n.id).sort().join('|')
-  const prefsKey = `${prefs.compaction}:${prefs.resize}`
+  const prefsKey = `${prefs.compaction}:${prefs.resize}:${columns}`
 
   useEffect(() => {
     const host = hostRef.current
@@ -72,15 +73,15 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     const grid = GridStack.init({
       cellHeight: GRID_CELL,
       margin: GRID_MARGIN,
-      column: GRID_COLUMNS,
+      column: columns,
       animate: true,
       float: prefs.compaction === 'none',
       resizable: { handles: prefs.resize === 'all' ? 'se,sw,ne,nw' : 'se' },
       staticGrid: !editMode,
       handle: '.drag-handle',
-      // columnMax MUST match GRID_COLUMNS: responsive mode derives the column
-      // count from it (default 12), silently overriding `column`.
-      columnOpts: { breakpointForWindow: true, columnMax: GRID_COLUMNS, breakpoints: [{ w: 720, c: 1 }] },
+      // columnMax MUST match the configured column count: responsive mode
+      // derives the count from it (default 12), silently overriding `column`.
+      columnOpts: { breakpointForWindow: true, columnMax: columns, breakpoints: [{ w: 720, c: 1 }] },
     } as any, host)
     gridRef.current = grid
 
@@ -94,9 +95,27 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     let lastDragLeft: number | null = null
     // gridstack's own 'drag' event only fires on column changes, so track the
     // helper's true pixel position on every pointer move instead
+    let correcting = 0
     const trackHelper = () => {
-      const helper = host.querySelector('.ui-draggable-dragging')
-      if (helper) lastDragLeft = helper.getBoundingClientRect().left
+      const helper = host.querySelector('.ui-draggable-dragging') as any
+      if (!helper) return
+      lastDragLeft = helper.getBoundingClientRect().left
+      // live-correct the placeholder column so it tracks the cursor instead of
+      // stalling when the collision engine rejects intermediate positions
+      if (correcting) return
+      correcting = requestAnimationFrame(() => {
+        correcting = 0
+        const node = helper.gridstackNode
+        if (!node || lastDragLeft == null) return
+        const cw = grid.cellWidth()
+        const desired = Math.max(0, Math.min(columns - node.w, Math.round((lastDragLeft - host.getBoundingClientRect().left) / cw)))
+        if (desired === node.x) return
+        // update() runs the engine's begin/endUpdate cycle, which deletes the
+        // drag bookkeeping (_orig); losing it crashes gridstack's mouseup
+        const orig = node._orig
+        try { grid.update(helper, { x: desired }) } catch {}
+        if (orig && !node._orig) node._orig = orig
+      })
     }
     document.addEventListener('pointermove', trackHelper)
     document.addEventListener('mousemove', trackHelper)
@@ -105,7 +124,7 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       if (lastDragLeft == null || !node) { lastDragLeft = null; return }
       const hostRect = host.getBoundingClientRect()
       const cw = grid.cellWidth()
-      const desired = Math.max(0, Math.min(GRID_COLUMNS - node.w, Math.round((lastDragLeft - hostRect.left) / cw)))
+      const desired = Math.max(0, Math.min(columns - node.w, Math.round((lastDragLeft - hostRect.left) / cw)))
       lastDragLeft = null
       if (desired !== node.x) grid.update(elItem, { x: desired })
     }
@@ -123,6 +142,7 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
 
     setMounts(items)
     return () => {
+      if (correcting) cancelAnimationFrame(correcting)
       document.removeEventListener('pointermove', trackHelper)
       document.removeEventListener('mousemove', trackHelper)
       flushLayoutSave()

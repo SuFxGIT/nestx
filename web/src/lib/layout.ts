@@ -1,13 +1,13 @@
 // Layout persistence: serialized at gridstack change time (keyed by dashboard
 // id) so tab switches can't cross-save; only the POST is debounced. flush runs
 // on navigation/Done; pagehide fires pending saves via sendBeacon.
-import { GRID_COLUMNS, activeDashboard, currentDashboards, saveDashboards, getState, setState } from './store'
+import { activeDashboard, currentColumns, currentDashboards, saveDashboards, getState, setState } from './store'
 
 let pendingLayout: { dashId: string; layout: any[] } | null = null
 let saveTimer: any = null
 
 export function captureLayout(grid: any) {
-  if (!grid || grid.getColumn() !== GRID_COLUMNS) return // never persist the squashed phone layout
+  if (!grid || grid.getColumn() !== currentColumns()) return // never persist the squashed phone layout
   pendingLayout = {
     dashId: activeDashboard().id,
     layout: grid.save(false).map((n: any) => ({

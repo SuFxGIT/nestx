@@ -16,7 +16,7 @@ import { runTask } from '@/lib/api'
 import {
   useStore, getState, notify, refreshData, saveDraftSections, saveGeneral, saveAppearance,
   currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout,
-  SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE,
+  SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE, GRID_COLUMN_CHOICES,
   formatAgo,
 } from '@/lib/store'
 import { CARDS } from '@/dashboard/cards'
@@ -85,6 +85,21 @@ function GeneralTab() {
             <ToggleGroupItem value="none">None</ToggleGroupItem>
             <ToggleGroupItem value="vertical">Vertical</ToggleGroupItem>
           </ToggleGroup>
+        </SettingRow>
+        <Separator />
+        <SettingRow title="Grid columns" description="How many columns the dashboard grid has; existing layouts rescale to keep their shape">
+          <Select
+            items={Object.fromEntries(GRID_COLUMN_CHOICES.map((c) => [String(c), `${c} columns`]))}
+            value={String(prefs.columns || 14)}
+            onValueChange={(v: any) => saveAppearance({ grid: { ...prefs, columns: Number(v) } })}
+          >
+            <SelectTrigger size="sm" className="w-36" aria-label="Grid columns"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {GRID_COLUMN_CHOICES.map((c) => <SelectItem key={c} value={String(c)}>{c} columns</SelectItem>)}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </SettingRow>
         <Separator />
         <SettingRow title="Card resizing" description="Resize cards in edit mode from one corner or all four">

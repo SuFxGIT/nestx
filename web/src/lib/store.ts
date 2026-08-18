@@ -75,7 +75,8 @@ export const MEDIA_TYPE_LABELS: Record<string, string> = {
 
 export const DEFAULT_BACKGROUND = { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0 }
 export const DEFAULT_TOPBAR = { style: 'theme', color: '#101014', blur: true }
-export const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one' }
+export const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one', columns: GRID_COLUMNS }
+export const GRID_COLUMN_CHOICES = [10, 12, 14, 16, 20, 24]
 
 // ---------- reactive state ----------
 
@@ -188,6 +189,10 @@ export function currentGridPrefs(): any {
   return { ...DEFAULT_GRID_PREFS, ...(state.config.appearance.grid || {}) }
 }
 
+export function currentColumns(): number {
+  return Number(currentGridPrefs().columns) || GRID_COLUMNS
+}
+
 export function currentGeneral(): any {
   return { showScrollbars: false, cardScroll: true, ...(state.config.general || {}) }
 }
@@ -280,9 +285,10 @@ export function saveDraftSections(sections: Record<string, any>): Promise<boolea
 // ---------- layout placement ----------
 
 export function findSlot(layout: any[], w: number, h: number) {
+  const columns = currentColumns()
   const candidates = [...new Set([0, ...layout.map((n) => n.y + n.h)])].sort((a, b) => a - b)
   for (const y of candidates) {
-    for (let x = 0; x <= GRID_COLUMNS - w; x++) {
+    for (let x = 0; x <= columns - w; x++) {
       const overlaps = layout.some((n) => n.x < x + w && x < n.x + n.w && n.y < y + h && y < n.y + n.h)
       if (!overlaps) return { x, y }
     }

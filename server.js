@@ -175,12 +175,30 @@ function sanitizeGeneral(g) {
   return { showScrollbars: !!g.showScrollbars, cardScroll: g.cardScroll !== false };
 }
 
+const GRID_COLUMN_CHOICES = [10, 12, 14, 16, 20, 24];
+
 function sanitizeGridPrefs(g) {
   if (!g || typeof g !== 'object') g = {};
   return {
     compaction: ['none', 'vertical'].includes(g.compaction) ? g.compaction : 'none',
     resize: ['one', 'all'].includes(g.resize) ? g.resize : 'one',
+    columns: GRID_COLUMN_CHOICES.includes(Number(g.columns)) ? Number(g.columns) : 14,
   };
+}
+
+// Changing the column count rescales every tab's layout so cards keep their
+// relative positions and widths.
+function rescaleDashboards(cfg, fromCols, toCols) {
+  if (!fromCols || !toCols || fromCols === toCols) return;
+  const factor = toCols / fromCols;
+  cfg.dashboards = (cfg.dashboards || []).map((d) => ({
+    ...d,
+    layout: d.layout.map((n) => {
+      const x = Math.min(toCols - 1, Math.max(0, Math.round(n.x * factor)));
+      const w = Math.min(toCols - x, Math.max(1, Math.round(n.w * factor)));
+      return { ...n, x, w };
+    }),
+  }));
 }
 
 // Grid rows are now 1px (76 → 19 → 1) so card heights are continuous; rescale stored layouts once.
@@ -1210,6 +1228,7 @@ app.post('/api/config', (req, res) => {
   }
 
   if (body.appearance && typeof body.appearance === 'object') {
+    const prevColumns = sanitizeGridPrefs(cfg.appearance.grid).columns;
     cfg.appearance = {
       theme: THEME_IDS.includes(body.appearance.theme)
         ? body.appearance.theme
@@ -1224,6 +1243,7 @@ app.post('/api/config', (req, res) => {
         body.appearance.grid !== undefined ? body.appearance.grid : cfg.appearance.grid
       ),
     };
+    rescaleDashboards(cfg, prevColumns, cfg.appearance.grid.columns);
     touched = true;
   }
 
