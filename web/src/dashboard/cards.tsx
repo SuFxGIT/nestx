@@ -382,13 +382,14 @@ function DownloadsBody() {
 
 // ---------- speed tests ----------
 
-function speedSummary(i: any) {
-  return `↓ ${formatMbps(i.downloadMbps)} · ↑ ${formatMbps(i.uploadMbps)} Mbps`
-}
-
-function pingChip(i: any) {
+function speedChips(i: any) {
   if (i.failed) return <Chip tone="bad">Failed</Chip>
-  return <Chip>{i.ping} ms</Chip>
+  return (
+    <>
+      <Chip tone="good">↓ {formatMbps(i.downloadMbps)} Mbps</Chip>
+      <Chip tone="warn">↑ {formatMbps(i.uploadMbps)} Mbps</Chip>
+    </>
+  )
 }
 
 function SpeedtestsCount() {
@@ -415,8 +416,8 @@ function SpeedtestsBody() {
     return (
       <>
         {items.map((i) => (
-          <CompactRow key={i.id} primary={i.failed ? 'Test failed' : speedSummary(i)} primaryTitle={i.server || ''}
-            badges={<>{pingChip(i)}{agoChip(i.when)}</>} />
+          <CompactRow key={i.id} primary={i.server || 'Speed test'} primaryTitle={i.server || ''}
+            badges={<>{speedChips(i)}{agoChip(i.when)}</>} />
         ))}
       </>
     )
@@ -424,8 +425,8 @@ function SpeedtestsBody() {
   return (
     <>
       {items.map((i) => (
-        <ListRow key={i.id} title={i.failed ? 'Test failed' : speedSummary(i)} titleRight={pingChip(i)}
-          subLeft={i.server || 'Speed test'} subRight={agoChip(i.when)} />
+        <ListRow key={i.id} title={i.server || 'Speed test'} titleRight={speedChips(i)}
+          subLeft={i.failed ? 'Speed test' : `${i.ping} ms ping`} subRight={agoChip(i.when)} />
       ))}
     </>
   )
