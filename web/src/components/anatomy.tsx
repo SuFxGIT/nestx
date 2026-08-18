@@ -167,15 +167,13 @@ export function EmptyNest({ text }: { text: string }) {
 
 // The shared unreachable / not-configured / fetching / error body states.
 // Returns null when the entry is OK and the card should render its content.
-export function CardStates({ entry, connectText }: { entry: any; connectText: string }) {
+// Disconnected cards can't be added anymore (the + dialog and Settings, Cards
+// disable them), so the not-configured state only appears when an integration
+// is removed after placement; a quiet nest is enough.
+export function CardStates({ entry }: { entry: any; connectText?: string }) {
   if (!entry) return <div className="widget-empty err">The NestX server is unreachable</div>
   if (!entry.ok && entry.error === 'notConfigured') {
-    return (
-      <div className="widget-empty">
-        <p>{connectText}</p>
-        <Button variant="outline" size="sm" onClick={() => { location.hash = '#/settings' }}>Open integrations</Button>
-      </div>
-    )
+    return <EmptyNest text="Not connected" />
   }
   if (!entry.ok && entry.error === 'pending') {
     return <div className="widget-empty"><Spinner className="size-4" /> Fetching…</div>

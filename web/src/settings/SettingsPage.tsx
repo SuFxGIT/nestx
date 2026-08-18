@@ -160,10 +160,14 @@ function CardsTab() {
                 <p className="text-muted-foreground text-xs leading-snug">{card.desc}</p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5">
-                {dashboards.map((d) => (
-                  <label key={d.id} className="flex cursor-pointer items-center gap-1.5 text-[13px]">
+                {dashboards.map((d) => {
+                  const checked = d.layout.some((n: any) => n.id === id)
+                  const locked = notConnected && !checked
+                  return (
+                  <label key={d.id} className={'flex items-center gap-1.5 text-[13px] ' + (locked ? 'opacity-45' : 'cursor-pointer')}>
                     <Checkbox
-                      checked={d.layout.some((n: any) => n.id === id)}
+                      disabled={locked}
+                      checked={checked}
                       onCheckedChange={async (wants: boolean) => {
                         await saveDashboards(currentDashboards().map((dash) => {
                           if (dash.id !== d.id) return dash
@@ -176,7 +180,8 @@ function CardsTab() {
                     />
                     {d.name}
                   </label>
-                ))}
+                  )
+                })}
               </div>
             </div>
           )

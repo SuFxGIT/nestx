@@ -29,7 +29,7 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
               <button
                 key={id}
                 type="button"
-                disabled={placed}
+                disabled={placed || notConnected}
                 className="hover:bg-accent flex items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-45"
                 onClick={async () => {
                   const target = activeDashboard()
@@ -47,7 +47,7 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
                   </div>
                   <div className="text-muted-foreground truncate text-xs">{card.desc}</div>
                 </div>
-                <span className="text-muted-foreground font-mono text-[11px]">{placed ? 'On this tab' : <Plus className="size-4" />}</span>
+                <span className="text-muted-foreground font-mono text-[11px]">{placed ? 'On this tab' : notConnected ? 'Connect first' : <Plus className="size-4" />}</span>
               </button>
             )
           })}
