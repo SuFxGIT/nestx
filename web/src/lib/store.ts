@@ -1,0 +1,398 @@
+import { useSyncExternalStore } from 'react'
+import { getConfig, getData, postConfig } from './api'
+import { toast } from '@/components/ui/toast'
+
+export function notify(title: string) {
+  toast.add({ title })
+}
+
+// ---------- constants (must match server.js) ----------
+
+export const GRID_CELL = 1
+export const GRID_MARGIN = 5
+export const GRID_MIN_ROWS = 95
+export const GRID_COLUMNS = 14
+export const SNAP_STEP = 20
+
+export const DEFAULT_CARD_SIZE = { w: 7, h: 304 }
+export const BOOKMARK_SIZE = { w: 2, h: 95 }
+
+export const SERVICES = [
+  { id: 'seerr', name: 'Seerr', sub: 'Overseerr / Jellyseerr', port: 5055, color: '#6f6cf1', keyLabel: 'API key' },
+  { id: 'prowlarr', name: 'Prowlarr', sub: 'Indexer manager', port: 9696, color: '#e66000', keyLabel: 'API key' },
+  { id: 'radarr', name: 'Radarr', sub: 'Movies', port: 7878, color: '#ffc230', keyLabel: 'API key' },
+  { id: 'sabnzbd', name: 'SABnzbd', sub: 'Usenet downloads', port: 8080, color: '#fbb03b', keyLabel: 'API key' },
+  { id: 'sonarr', name: 'Sonarr', sub: 'Series', port: 8989, color: '#35c5f0', keyLabel: 'API key' },
+  { id: 'speedtest', name: 'Speedtest Tracker', sub: 'Speed history', port: 2216, color: '#38bdf8', keyLabel: 'API token (optional)' },
+  { id: 'tautulli', name: 'Tautulli', sub: 'Plex activity', port: 8181, color: '#e5a00d', keyLabel: 'API key' },
+  { id: 'tmdb', name: 'TMDB', sub: 'The Movie Database', color: '#01b4e4', keyLabel: 'API key or v4 token', fixedUrl: 'https://api.themoviedb.org/3' },
+] as any[]
+
+export const TASK_DEFS = [
+  { id: 'activeStreams', label: 'Active streams', sourceName: 'Tautulli', desc: 'Feeds the Active streams card', defaultInterval: 60 },
+  { id: 'recentlyAdded', label: 'Recently added', sourceName: 'Tautulli', desc: 'Feeds the Recently added card', defaultInterval: 300 },
+  { id: 'watchHistory', label: 'Watch history', sourceName: 'Tautulli', desc: 'Feeds the Watch history card', defaultInterval: 300 },
+  { id: 'jellyRequests', label: 'Jelly requests', sourceName: 'Seerr', desc: 'Feeds the Jelly requests card', defaultInterval: 300 },
+  { id: 'downloads', label: 'Downloads', sourceName: 'SABnzbd', desc: 'Feeds the Downloads card', defaultInterval: 30 },
+  { id: 'speedtests', label: 'Speed tests', sourceName: 'Speedtest Tracker', desc: 'Feeds the Speed tests card', defaultInterval: 1800 },
+  { id: 'calendar', label: 'Calendar', sourceName: 'Radarr + Sonarr', desc: 'Feeds the Calendar card', defaultInterval: 3600 },
+  { id: 'indexers', label: 'Indexers', sourceName: 'Prowlarr', desc: 'Feeds the Indexers card', defaultInterval: 900 },
+  { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900 },
+]
+
+export const INTERVAL_PRESETS = [
+  { value: 15, label: 'Every 15 seconds' },
+  { value: 30, label: 'Every 30 seconds' },
+  { value: 60, label: 'Every minute' },
+  { value: 300, label: 'Every 5 minutes' },
+  { value: 900, label: 'Every 15 minutes' },
+  { value: 1800, label: 'Every 30 minutes' },
+  { value: 3600, label: 'Every hour' },
+  { value: 21600, label: 'Every 6 hours' },
+  { value: 43200, label: 'Every 12 hours' },
+  { value: 86400, label: 'Every 24 hours' },
+]
+
+export const THEMES = [
+  { id: 'canopy', name: 'Night Canopy', desc: 'Deep pine and egg amber — the default.', sw: { bg: '#0e1411', surface: '#151d19', text: '#e9ede7', muted: '#90a295', accent: '#e8a33d', ok: '#3ddc64', err: '#ff5c47' } },
+  { id: 'dawn', name: 'First Light', desc: 'Warm paper and straw for daylight rooms.', sw: { bg: '#f4f1e8', surface: '#fbf9f3', text: '#262d24', muted: '#6d745f', accent: '#b0730f', ok: '#13a544', err: '#dd2f1f' } },
+  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent.', sw: { bg: '#0e1116', surface: '#151a21', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#2ee08a', err: '#ff5d52' } },
+  { id: 'ember', name: 'Ember', desc: 'Warm charcoal and banked-fire orange.', sw: { bg: '#151010', surface: '#1d1614', text: '#ede7e3', muted: '#a39288', accent: '#e0763a', ok: '#4fdd66', err: '#ff4f43' } },
+  { id: 'moss', name: 'Mossbed', desc: 'Green on green, only the lichen glows.', sw: { bg: '#0c110c', surface: '#131a12', text: '#e7ece5', muted: '#8fa189', accent: '#97c46a', ok: '#3ee06a', err: '#ff6248' } },
+  { id: 'plum', name: 'Plum Dusk', desc: 'Violet dusk with a heather accent.', sw: { bg: '#120f16', surface: '#191521', text: '#eae6ef', muted: '#9a91a8', accent: '#b88ae0', ok: '#3ce072', err: '#ff5a4d' } },
+]
+
+export const WIDGET_DEFAULTS: Record<string, any> = {
+  search: { enabled: false, url: 'https://www.google.com/search?q=', placeholder: 'Search the web…' },
+  weather: { enabled: false, location: '', units: 'celsius' },
+  datetime: { enabled: false },
+  greeting: { enabled: false, text: 'Welcome home' },
+}
+
+export const MEDIA_TYPE_LABELS: Record<string, string> = {
+  movie: 'Movie', episode: 'Episode', season: 'Season', show: 'Series', album: 'Album', track: 'Track',
+}
+
+export const DEFAULT_BACKGROUND = { type: 'color', color: '#0f1013', from: '#0f1013', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0 }
+export const DEFAULT_TOPBAR = { style: 'theme', color: '#101014', blur: true }
+export const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one' }
+
+// ---------- reactive state ----------
+
+type State = {
+  config: any
+  data: any
+  editMode: boolean
+  route: 'dashboard' | 'settings'
+  activeDashId: string | null
+  booted: boolean
+}
+
+const state: State = {
+  config: { integrations: {}, tasks: {}, dashboards: [], bookmarks: [], cards: {}, widgets: {}, general: {}, appearance: {} },
+  data: null,
+  editMode: false,
+  route: location.hash.startsWith('#/settings') ? 'settings' : 'dashboard',
+  activeDashId: safeGet('nestx-dash'),
+  booted: false,
+}
+
+const listeners = new Set<() => void>()
+let version = 0
+
+function emit() {
+  version++
+  for (const fn of listeners) fn()
+}
+
+export function getState() {
+  return state
+}
+
+export function setState(patch: Partial<State>) {
+  Object.assign(state, patch)
+  emit()
+}
+
+const subscribe = (cb: () => void) => {
+  listeners.add(cb)
+  return () => { listeners.delete(cb) }
+}
+
+// The snapshot is a version counter (a stable primitive), so selectors are free
+// to return derived objects without tripping useSyncExternalStore's loop guard.
+export function useStore<T>(selector: (s: State) => T): T {
+  useSyncExternalStore(subscribe, () => version)
+  return selector(state)
+}
+
+function safeGet(key: string): string | null {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
+export function safeSet(key: string, value: string) {
+  try { localStorage.setItem(key, value) } catch {}
+}
+
+// ---------- selectors / helpers (ported from app.js) ----------
+
+export function uid(): string {
+  if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export function currentDashboards(): any[] {
+  return state.config.dashboards.length ? state.config.dashboards : [{ id: 'home', name: 'Home', layout: [] }]
+}
+
+export function activeDashboard(): any {
+  const dashboards = currentDashboards()
+  return dashboards.find((d) => d.id === state.activeDashId) || dashboards[0]
+}
+
+export function setActiveDashboard(id: string) {
+  safeSet('nestx-dash', id)
+  setState({ activeDashId: id })
+}
+
+export function getBookmark(id: string): any {
+  return state.config.bookmarks.find((b: any) => b.id === id) || null
+}
+
+export function cardSetting(cardId: string, key: string, fallback: any): any {
+  const entry = state.config.cards[cardId]
+  return entry && entry[key] !== undefined ? entry[key] : fallback
+}
+
+export function currentWidgets(): Record<string, any> {
+  const widgets: Record<string, any> = {}
+  for (const [id, defaults] of Object.entries(WIDGET_DEFAULTS)) {
+    widgets[id] = { ...defaults, ...(state.config.widgets[id] || {}) }
+  }
+  return widgets
+}
+
+export function currentTheme(): string {
+  return state.config.appearance.theme || 'canopy'
+}
+
+export function currentBackground(): any {
+  return { ...DEFAULT_BACKGROUND, ...(state.config.appearance.background || {}) }
+}
+
+export function currentTopbar(): any {
+  return { ...DEFAULT_TOPBAR, ...(state.config.appearance.topbar || {}) }
+}
+
+export function currentGridPrefs(): any {
+  return { ...DEFAULT_GRID_PREFS, ...(state.config.appearance.grid || {}) }
+}
+
+export function currentGeneral(): any {
+  return { showScrollbars: false, ...(state.config.general || {}) }
+}
+
+// ---------- DOM side-effects (theme / background / scrollbars) ----------
+
+export function applyTheme(id: string) {
+  document.documentElement.dataset.theme = id
+  safeSet('nestx-theme', id)
+}
+
+function escapeCssUrl(url: string) {
+  return url.replace(/["\\\n]/g, encodeURIComponent as any)
+}
+
+export function resolveBackground(bg: any): string {
+  if (!bg || bg.type === 'theme') return ''
+  if (bg.type === 'color') return bg.color
+  if (bg.type === 'gradient') return `linear-gradient(${bg.angle}, ${bg.from}, ${bg.to})`
+  if (bg.type === 'image' && bg.url) return `url("${escapeCssUrl(bg.url)}") center / cover no-repeat, ${DEFAULT_BACKGROUND.color}`
+  return ''
+}
+
+export function applyBackground() {
+  const bg = currentBackground()
+  const layer = document.getElementById('bg-layer')
+  if (!layer) return
+  if (bg.type === 'image' && bg.url) {
+    document.body.style.background = ''
+    layer.style.display = 'block'
+    layer.style.backgroundImage = `url("${escapeCssUrl(bg.url)}")`
+    layer.style.opacity = String((bg.opacity ?? 100) / 100)
+    layer.style.filter = bg.blur ? `blur(${bg.blur}px)` : ''
+  } else {
+    layer.style.display = 'none'
+    document.body.style.background = resolveBackground(bg)
+  }
+}
+
+export function applyGeneral() {
+  document.documentElement.classList.toggle('hide-scrollbars', !currentGeneral().showScrollbars)
+}
+
+export function applyAppearanceSideEffects() {
+  applyTheme(currentTheme())
+  applyBackground()
+  applyGeneral()
+}
+
+// ---------- saves ----------
+
+async function saveSections(sections: Record<string, any>): Promise<boolean> {
+  try {
+    const cfg = await postConfig(sections)
+    setState({ config: cfg })
+    applyAppearanceSideEffects()
+    return true
+  } catch {
+    notify('Could not save — is the NestX server running?')
+    return false
+  }
+}
+
+export function saveAppearance(patch: any): Promise<boolean> {
+  return saveSections({ appearance: { ...state.config.appearance, ...patch } })
+}
+
+export function saveGeneral(patch: any): Promise<boolean> {
+  return saveSections({ general: { ...currentGeneral(), ...patch } })
+}
+
+export function saveCardSettings(cardId: string, patch: any): Promise<boolean> {
+  return saveSections({
+    cards: { ...state.config.cards, [cardId]: { ...(state.config.cards[cardId] || {}), ...patch } },
+  })
+}
+
+export function saveDashboards(dashboards: any[], bookmarks?: any[]): Promise<boolean> {
+  const body: any = { dashboards }
+  if (bookmarks) body.bookmarks = bookmarks
+  return saveSections(body)
+}
+
+export function saveDraftSections(sections: Record<string, any>): Promise<boolean> {
+  return saveSections(sections)
+}
+
+// ---------- layout placement ----------
+
+export function findSlot(layout: any[], w: number, h: number) {
+  const candidates = [...new Set([0, ...layout.map((n) => n.y + n.h)])].sort((a, b) => a - b)
+  for (const y of candidates) {
+    for (let x = 0; x <= GRID_COLUMNS - w; x++) {
+      const overlaps = layout.some((n) => n.x < x + w && x < n.x + n.w && n.y < y + h && y < n.y + n.h)
+      if (!overlaps) return { x, y }
+    }
+  }
+  return { x: 0, y: candidates[candidates.length - 1] || 0 }
+}
+
+export function placeInLayout(layout: any[], id: string, size: { w: number; h: number }) {
+  return [...layout, { id, ...findSlot(layout, size.w, size.h), ...size }]
+}
+
+// ---------- formatting ----------
+
+export function formatClock(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
+}
+
+export function formatAgo(ts: number): string {
+  if (!ts) return ''
+  const secs = Math.max(0, Math.round((Date.now() - ts) / 1000))
+  if (secs < 60) return `${secs}s ago`
+  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
+  if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`
+  return `${Math.floor(secs / 86400)}d ago`
+}
+
+export function intervalLabel(secs: number): string {
+  const preset = INTERVAL_PRESETS.find((p) => p.value === secs)
+  if (preset) return preset.label.replace('Every ', 'every ')
+  return `every ${secs}s`
+}
+
+export function formatSizeMb(mb: number): string {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`
+}
+
+export function formatMbps(mbps: number): string {
+  return mbps >= 100 ? String(Math.round(mbps)) : mbps.toFixed(1)
+}
+
+export function formatResolution(res: any): string {
+  const r = String(res).toLowerCase()
+  if (/^\d+$/.test(r)) return `${r}p`
+  if (r === '4k') return '4K'
+  if (r === 'sd' || r === 'hd') return r.toUpperCase()
+  return String(res)
+}
+
+// Progress-driven color: red-orange at the start, through amber, to green.
+export function progressHue(p: number): number {
+  return Math.round(8 + (Math.min(100, Math.max(0, p)) / 100) * 134)
+}
+
+export function progressColor(p: number): string {
+  return `hsl(${progressHue(p)} 85% 55%)`
+}
+
+export function progressGlow(p: number): string {
+  return `0 0 14px hsl(${progressHue(p)} 85% 55% / 0.35)`
+}
+
+export function searchTarget(template: string, query: string): string {
+  const encoded = encodeURIComponent(query)
+  return template.includes('{query}') ? template.replace('{query}', encoded) : template + encoded
+}
+
+export const WMO_LABELS: Record<number, string> = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Rime fog', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain', 71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains', 80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Snow showers', 95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm' }
+
+export function weatherEmoji(code: number, isDay: boolean): string {
+  if (code === 0) return isDay ? '☀️' : '🌙'
+  if (code === 1 || code === 2) return isDay ? '🌤️' : '☁️'
+  if (code === 3) return '☁️'
+  if (code === 45 || code === 48) return '🌫️'
+  if (code >= 51 && code <= 57) return '🌦️'
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return '🌧️'
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return '🌨️'
+  if (code >= 95) return '⛈️'
+  return '🌡️'
+}
+
+// ---------- boot & polling ----------
+
+let pollTimer: any = null
+
+export async function refreshData() {
+  try {
+    const data = await getData()
+    setState({ data })
+  } catch {
+    setState({ data: null })
+  }
+}
+
+export async function boot() {
+  try {
+    const cfg = await getConfig()
+    state.config = cfg
+  } catch {}
+  state.activeDashId = safeGet('nestx-dash')
+  applyAppearanceSideEffects()
+  setState({ booted: true })
+  refreshData()
+  clearInterval(pollTimer)
+  pollTimer = setInterval(refreshData, 10000)
+  window.addEventListener('hashchange', () => {
+    setState({
+      route: location.hash.startsWith('#/settings') ? 'settings' : 'dashboard',
+      editMode: location.hash.startsWith('#/settings') ? false : state.editMode,
+    })
+  })
+}

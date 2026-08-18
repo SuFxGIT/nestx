@@ -1,3 +1,11 @@
+FROM node:20-alpine AS webbuild
+
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web ./
+RUN npm run build
+
 FROM node:20-alpine
 
 WORKDIR /app
@@ -7,6 +15,7 @@ RUN npm ci --omit=dev
 
 COPY server.js ./
 COPY public ./public
+COPY --from=webbuild /web/dist ./web/dist
 
 ENV NODE_ENV=production
 ENV PORT=6910

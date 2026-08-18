@@ -1,0 +1,773 @@
+// All nine cards: header count, body (composed from the anatomy components),
+// and per-card settings dialog content. The registry at the bottom is what the
+// grid renders from.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field'
+import { Switch } from '@/components/ui/switch'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Spinner } from '@/components/ui/spinner'
+import { Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest } from '@/components/anatomy'
+import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
+import { Film, Tv, Play, Pause, LoaderCircle } from 'lucide-react'
+import { artUrl, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
+import {
+  useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
+  formatAgo, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS,
+} from '@/lib/store'
+
+// ---------- shared bits ----------
+
+function agoChip(ts: number) {
+  return <Chip>{formatAgo(ts)}</Chip>
+}
+
+function decisionChip(decision: string | null) {
+  if (decision === 'transcode') return <Chip tone="bad">Transcode</Chip>
+  if (decision === 'copy') return <Chip tone="warn">Direct Stream</Chip>
+  if (decision) return <Chip tone="good">Direct Play</Chip>
+  return null
+}
+
+export function useEntry(taskId: string) {
+  return useStore((s) => (s.data ? s.data[taskId] : null))
+}
+
+export function FitField({ cardId }: { cardId: string }) {
+  const on = useStore((s) => cardSetting(cardId, 'fitContent', false) === true)
+  return (
+    <Field orientation="horizontal">
+      <FieldLabel htmlFor={`fit-${cardId}`}>Fit height to content</FieldLabel>
+      <Switch id={`fit-${cardId}`} checked={on} onCheckedChange={(v: boolean) => saveCardSettings(cardId, { fitContent: v })} />
+    </Field>
+  )
+}
+
+export function ViewModeField({ cardId, modes, fallback, hint }: { cardId: string; modes: { value: string; label: string }[]; fallback: string; hint: string }) {
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', fallback))
+  return (
+    <Field>
+      <FieldLabel>View mode</FieldLabel>
+      <ToggleGroup value={[mode]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { viewMode: v[0] }) }}>
+        {modes.map((m) => <ToggleGroupItem key={m.value} value={m.value}>{m.label}</ToggleGroupItem>)}
+      </ToggleGroup>
+      <FieldDescription>{hint}</FieldDescription>
+    </Field>
+  )
+}
+
+// ---------- active streams ----------
+
+function streamBadges(s: any) {
+  const out: any[] = []
+  if (s.transcodeDecision === 'transcode') out.push(<Chip key="tc" tone="bad">Transcode</Chip>)
+  else if (s.transcodeDecision === 'copy') out.push(<Chip key="tc" tone="warn">Direct Stream</Chip>)
+  else if (s.transcodeDecision) out.push(<Chip key="tc" tone="good">Direct Play</Chip>)
+  const res = s.streamResolution && s.streamResolution !== s.resolution
+    ? `${formatResolution(s.resolution)} → ${formatResolution(s.streamResolution)}`
+    : s.resolution ? formatResolution(s.resolution) : null
+  if (res) out.push(<Chip key="res" icon={<VideoIcon />}>{res}</Chip>)
+  const aLang = s.audioLanguageCode || s.audioLanguage
+  if (aLang) out.push(<Chip key="aud" icon={<AudioIcon />} title={s.audioLanguage || undefined}>{String(aLang).slice(0, 3).toUpperCase()}</Chip>)
+  if (s.subtitleLanguage || s.subtitleCode) {
+    const code = String(s.subtitleCode || s.subtitleLanguage.slice(0, 3)).toUpperCase()
+    out.push(<Chip key="sub" icon={<CcIcon />} title={`Subtitles · ${s.subtitleLanguage || code}`}>{code}</Chip>)
+  }
+  return out
+}
+
+function StreamStateIcon({ state: st }: { state: string }) {
+  const cls = st === 'playing' ? 'good' : st === 'paused' ? '' : 'warn'
+  const label = st ? st[0].toUpperCase() + st.slice(1) : 'Unknown'
+  const Icon = st === 'paused' ? Pause : st === 'buffering' ? LoaderCircle : Play
+  return (
+    <div className={`stream-state ${cls}`} role="img" title={label} aria-label={label}>
+      <Icon fill={st === 'buffering' ? 'none' : 'currentColor'} strokeWidth={st === 'buffering' ? 2.5 : 0} className={st === 'buffering' ? 'animate-spin' : undefined} />
+    </div>
+  )
+}
+
+function PlatformIcon({ s }: { s: any }) {
+  const Icon = PLATFORM_ICONS[platformKey(s)]
+  return <span className="platform-ic" title={s.player || ''}>{Icon ? <Icon /> : null}</span>
+}
+
+function ActiveStreamsCount() {
+  const entry = useEntry('activeStreams')
+  if (!entry || !entry.ok || !entry.data.streamCount) return null
+  const { streamCount, wanBandwidthKbps, lanBandwidthKbps } = entry.data
+  return (
+    <>
+      {streamCount} stream{streamCount === 1 ? '' : 's'}
+      {wanBandwidthKbps ? <Chip tone="warn">WAN {(wanBandwidthKbps / 1000).toFixed(1)} Mbps</Chip> : null}
+      {lanBandwidthKbps ? <Chip tone="good">LAN {(lanBandwidthKbps / 1000).toFixed(1)} Mbps</Chip> : null}
+    </>
+  )
+}
+
+function ActiveStreamsBody() {
+  const entry = useEntry('activeStreams')
+  const compact = useStore((s) => cardSetting('activeStreams', 'viewMode', 'list') === 'compact')
+  const gate = CardStates({ entry, connectText: 'Connect Tautulli to see who is watching.' })
+  if (gate) return gate
+  const sessions = entry.data.sessions as any[]
+  if (!sessions.length) return <EmptyNest text="No active streams" />
+  if (compact) {
+    return (
+      <>
+        {sessions.map((s) => (
+          <div key={s.id} className={'stream compact' + (s.state === 'paused' ? ' paused' : '')}>
+            <CompactRow
+              lead={<>
+                <span className={'sdot ' + (s.state === 'playing' ? 'good' : s.state === 'paused' ? '' : 'warn')} title={s.state || ''} />
+                <span className="c-user">{s.user}</span>
+              </>}
+              primary={s.title}
+              primaryTitle={s.title}
+              badges={<>
+                {s.transcodeDecision === 'transcode' ? <Chip tone="bad" title="Transcode">TC</Chip>
+                  : s.transcodeDecision === 'copy' ? <Chip tone="warn" title="Direct Stream">DS</Chip>
+                  : s.transcodeDecision ? <Chip tone="good" title="Direct Play">DP</Chip> : null}
+                <span className="c-pct">{Math.round(s.progress)}%</span>
+              </>}
+            />
+            <ProgressBar progress={s.progress} slim />
+          </div>
+        ))}
+      </>
+    )
+  }
+  return (
+    <>
+      {sessions.map((s) => (
+        <ListRow
+          key={s.id}
+          className={s.state === 'paused' ? 'paused' : ''}
+          lead={<StreamStateIcon state={s.state} />}
+          title={s.mediaType === 'movie' && s.year ? `${s.title} (${s.year})` : s.title}
+          titleRight={<div className="chips">{streamBadges(s)}</div>}
+          subLeft={<>{s.user}<PlatformIcon s={s} /></>}
+          subCenter={<ProgressBar progress={s.progress} glow pct />}
+          subRight={<span className="stream-time">{formatClock(s.viewOffsetMs)} / {formatClock(s.durationMs)}</span>}
+        />
+      ))}
+    </>
+  )
+}
+
+// ---------- recently added / watch history (posters shared) ----------
+
+function PosterTile({ thumb, title, sub, when }: { thumb: string | null; title: string; sub?: string; when: number }) {
+  return (
+    <div className="ra-poster" title={`${title}${sub ? ' · ' + sub : ''}`}>
+      {thumb
+        ? <img src={artUrl(thumb, 240, 360)} alt="" loading="lazy" draggable={false} />
+        : <div className="ra-noart">{(title || '?')[0]}</div>}
+      <span className="ra-when">{formatAgo(when)}</span>
+    </div>
+  )
+}
+
+function RecentlyAddedCount() {
+  const entry = useEntry('recentlyAdded')
+  if (!entry || !entry.ok || !entry.data.items.length) return null
+  return <>{entry.data.items.length} items</>
+}
+
+function RecentlyAddedBody() {
+  const entry = useEntry('recentlyAdded')
+  const mode = useStore((s) => cardSetting('recentlyAdded', 'viewMode', 'posters'))
+  const gate = CardStates({ entry, connectText: 'Connect Tautulli to see what just landed.' })
+  if (gate) return gate
+  const items = entry.data.items as any[]
+  if (!items.length) return <EmptyNest text="Nothing new in the nest" />
+  if (mode === 'list') {
+    return (
+      <>
+        {items.map((i) => (
+          <ListRow
+            key={i.id}
+            thumbUrl={i.thumb ? artUrl(i.thumb, 80, 120) : null}
+            fallbackChar={(i.title || '?')[0]}
+            title={i.title}
+            titleRight={<Chip>{MEDIA_TYPE_LABELS[i.mediaType] || i.mediaType}</Chip>}
+            subLeft={i.sub || ''}
+            subRight={agoChip(i.addedAt)}
+          />
+        ))}
+      </>
+    )
+  }
+  return (
+    <PosterStrip scrollKey="recentlyAdded">
+      {items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.sub} when={i.addedAt} />)}
+    </PosterStrip>
+  )
+}
+
+function WatchHistoryCount() {
+  const entry = useEntry('watchHistory')
+  if (!entry || !entry.ok || !entry.data.items.length) return null
+  return <>{entry.data.items.length} plays</>
+}
+
+function WatchHistoryBody() {
+  const entry = useEntry('watchHistory')
+  const mode = useStore((s) => cardSetting('watchHistory', 'viewMode', 'list'))
+  const gate = CardStates({ entry, connectText: 'Connect Tautulli to see what was watched.' })
+  if (gate) return gate
+  const items = entry.data.items as any[]
+  if (!items.length) return <EmptyNest text="Nothing watched yet" />
+  if (mode === 'posters') {
+    return (
+      <PosterStrip scrollKey="watchHistory">
+        {items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.user} when={i.watchedAt} />)}
+      </PosterStrip>
+    )
+  }
+  return (
+    <>
+      {items.map((i) => (
+        <ListRow
+          key={i.id}
+          thumbUrl={i.thumb ? artUrl(i.thumb, 80, 120) : null}
+          fallbackChar={(i.title || '?')[0]}
+          title={i.title}
+          titleRight={decisionChip(i.transcodeDecision)}
+          subLeft={i.user}
+          subCenter={<ProgressBar progress={i.percent} slim title={`${Math.round(i.percent)}% watched`} />}
+          subRight={agoChip(i.watchedAt)}
+        />
+      ))}
+    </>
+  )
+}
+
+// ---------- jelly requests ----------
+
+const REQUEST_BADGES: Record<string, [string, string]> = {
+  available: ['good', 'Available'],
+  partial: ['good', 'Partial'],
+  approved: ['good', 'Approved'],
+  declined: ['bad', 'Rejected'],
+  pending: ['warn', 'Pending'],
+}
+
+function RequestActions({ item }: { item: any }) {
+  const [busy, setBusy] = useState(false)
+  const act = async (action: 'approve' | 'decline') => {
+    setBusy(true)
+    try {
+      const resp = await requestAction(item.id, action)
+      if (resp.ok) {
+        const s = getState()
+        if (s.data) setState({ data: { ...s.data, jellyRequests: { ...resp.task, interval: s.data.jellyRequests?.interval } } })
+        notify(action === 'approve' ? 'Request approved' : 'Request rejected')
+      } else {
+        notify(resp.error || 'Could not update the request')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="req-actions">
+      <button type="button" className="req-btn approve" title="Approve" aria-label={`Approve ${item.title}`} disabled={busy} onClick={() => act('approve')}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+      </button>
+      <button type="button" className="req-btn decline" title="Reject" aria-label={`Reject ${item.title}`} disabled={busy} onClick={() => act('decline')}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+      </button>
+    </div>
+  )
+}
+
+function JellyRequestsCount() {
+  const entry = useEntry('jellyRequests')
+  if (!entry || !entry.ok || !entry.data.items.length) return null
+  const pending = entry.data.items.filter((i: any) => i.status === 'pending').length
+  return (
+    <>
+      {entry.data.items.length} requests
+      {pending ? <Chip tone="warn">{pending} pending</Chip> : null}
+    </>
+  )
+}
+
+function JellyRequestsBody() {
+  const entry = useEntry('jellyRequests')
+  const gate = CardStates({ entry, connectText: 'Connect Seerr to see media requests.' })
+  if (gate) return gate
+  const items = entry.data.items as any[]
+  if (!items.length) return <EmptyNest text="No requests" />
+  return (
+    <>
+      {items.map((i) => {
+        const [tone, label] = REQUEST_BADGES[i.status] || REQUEST_BADGES.pending
+        return (
+          <ListRow
+            key={i.id}
+            thumbUrl={i.posterPath ? `https://image.tmdb.org/t/p/w185${i.posterPath}` : null}
+            fallbackChar={(i.title || '?')[0]}
+            title={i.year ? `${i.title} (${i.year})` : i.title}
+            titleRight={<Chip tone={tone}>{label}</Chip>}
+            subLeft={i.user}
+            subRight={<>
+              {i.status === 'pending' ? <RequestActions item={i} /> : null}
+              {agoChip(i.requestedAt)}
+            </>}
+          />
+        )
+      })}
+    </>
+  )
+}
+
+// ---------- downloads ----------
+
+const DOWNLOAD_STATUS_TONE: Record<string, string> = { Downloading: 'good', Paused: 'warn' }
+
+function DownloadsCount() {
+  const entry = useEntry('downloads')
+  if (!entry || !entry.ok || !entry.data.items.length) return null
+  const { items, speedKbps, paused } = entry.data
+  return (
+    <>
+      {items.length} in queue
+      {paused ? <Chip tone="warn">Paused</Chip> : speedKbps ? <Chip tone="good">{(speedKbps / 1024).toFixed(1)} MB/s</Chip> : null}
+    </>
+  )
+}
+
+function DownloadsBody() {
+  const entry = useEntry('downloads')
+  const compact = useStore((s) => cardSetting('downloads', 'viewMode', 'list') === 'compact')
+  const gate = CardStates({ entry, connectText: 'Connect SABnzbd to watch your downloads.' })
+  if (gate) return gate
+  const items = entry.data.items as any[]
+  if (!items.length) return <EmptyNest text="The queue is empty" />
+  if (compact) {
+    return (
+      <>
+        {items.map((i) => (
+          <CompactRow
+            key={i.id}
+            primary={i.name}
+            primaryTitle={i.name}
+            center={<ProgressBar progress={i.percent} slim extraClass="dl-bar" title={`${Math.round(i.percent)}%`} />}
+            badges={<>
+              <span className="c-pct">{Math.round(i.percent)}%</span>
+              {i.timeleft ? <Chip>{i.timeleft}</Chip> : null}
+            </>}
+          />
+        ))}
+      </>
+    )
+  }
+  return (
+    <>
+      {items.map((i) => (
+        <ListRow
+          key={i.id}
+          title={i.name}
+          titleRight={<Chip tone={DOWNLOAD_STATUS_TONE[i.status] || ''}>{i.status}</Chip>}
+          subLeft={`${formatSizeMb(i.sizeMb - i.leftMb)} of ${formatSizeMb(i.sizeMb)}${i.category ? ` · ${i.category}` : ''}`}
+          subCenter={<ProgressBar progress={i.percent} slim title={`${Math.round(i.percent)}%`} />}
+          subRight={i.timeleft ? <Chip>{i.timeleft}</Chip> : null}
+        />
+      ))}
+    </>
+  )
+}
+
+// ---------- speed tests ----------
+
+function speedSummary(i: any) {
+  return `↓ ${formatMbps(i.downloadMbps)} · ↑ ${formatMbps(i.uploadMbps)} Mbps`
+}
+
+function pingChip(i: any) {
+  if (i.failed) return <Chip tone="bad">Failed</Chip>
+  return <Chip>{i.ping} ms</Chip>
+}
+
+function SpeedtestsCount() {
+  const entry = useEntry('speedtests')
+  if (!entry || !entry.ok || !entry.data.items.length) return null
+  const latest = entry.data.items.find((i: any) => !i.failed)
+  if (!latest) return <Chip tone="bad">Last test failed</Chip>
+  return (
+    <>
+      <Chip tone="good">↓ {formatMbps(latest.downloadMbps)} Mbps</Chip>
+      <Chip tone="warn">↑ {formatMbps(latest.uploadMbps)} Mbps</Chip>
+    </>
+  )
+}
+
+function SpeedtestsBody() {
+  const entry = useEntry('speedtests')
+  const compact = useStore((s) => cardSetting('speedtests', 'viewMode', 'list') === 'compact')
+  const gate = CardStates({ entry, connectText: 'Connect Speedtest Tracker (with an API token) to see results.' })
+  if (gate) return gate
+  const items = entry.data.items as any[]
+  if (!items.length) return <EmptyNest text="No speed tests yet" />
+  if (compact) {
+    return (
+      <>
+        {items.map((i) => (
+          <CompactRow key={i.id} primary={i.failed ? 'Test failed' : speedSummary(i)} primaryTitle={i.server || ''}
+            badges={<>{pingChip(i)}{agoChip(i.when)}</>} />
+        ))}
+      </>
+    )
+  }
+  return (
+    <>
+      {items.map((i) => (
+        <ListRow key={i.id} title={i.failed ? 'Test failed' : speedSummary(i)} titleRight={pingChip(i)}
+          subLeft={i.server || 'Speed test'} subRight={agoChip(i.when)} />
+      ))}
+    </>
+  )
+}
+
+// ---------- calendar ----------
+
+const CAL_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+const CAL_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
+
+function CalendarCount() {
+  const entry = useEntry('calendar')
+  const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
+  if (!entry || !entry.ok || !entry.data.items.length) return null
+  return <>next {lookAhead} days</>
+}
+
+function CalendarBody() {
+  const entry = useEntry('calendar')
+  const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
+  const gate = CardStates({ entry, connectText: 'Connect Radarr or Sonarr to see upcoming releases.' })
+  if (gate) return gate
+  const items = entry.data.items as any[]
+  if (!items.length) return <EmptyNest text={`Nothing scheduled in the next ${lookAhead} days`} />
+  return (
+    <>
+      {items.map((i) => {
+        const d = new Date(i.when)
+        return (
+          <ListRow
+            key={i.id}
+            lead={
+              <div className="cal-date" title={d.toLocaleDateString()}>
+                <span className="cal-month">{CAL_MONTHS[d.getMonth()]}</span>
+                <span className="cal-day">{d.getDate()}</span>
+                <span className="cal-dow">{CAL_DAYS[d.getDay()]}</span>
+              </div>
+            }
+            title={i.title}
+            titleRight={<Chip icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
+            subLeft={i.info}
+            subRight={<Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>}
+          />
+        )
+      })}
+    </>
+  )
+}
+
+// ---------- indexers ----------
+
+function IndexersCount() {
+  const entry = useEntry('indexers')
+  if (!entry || !entry.ok || !entry.data.items.length) return null
+  const failing = entry.data.items.filter((i: any) => i.failing).length
+  return (
+    <>
+      {entry.data.items.length} indexers
+      {failing ? <Chip tone="bad">{failing} failing</Chip> : null}
+    </>
+  )
+}
+
+function IndexersBody() {
+  const entry = useEntry('indexers')
+  const gate = CardStates({ entry, connectText: 'Connect Prowlarr to watch indexer health.' })
+  if (gate) return gate
+  const items = entry.data.items as any[]
+  if (!items.length) return <EmptyNest text="No indexers configured" />
+  return (
+    <>
+      {items.map((i) => (
+        <CompactRow
+          key={i.id}
+          className={i.enabled ? '' : 'dimmed'}
+          primary={i.name}
+          primaryTitle={i.privacy || ''}
+          center={<span className="wh-flex" />}
+          badges={<>
+            {i.grabs != null ? <Chip title={i.queries != null ? `${i.queries} queries` : ''}>{i.grabs} grabs</Chip> : null}
+            {i.protocol ? <Chip>{i.protocol}</Chip> : null}
+            {!i.enabled ? <Chip>Disabled</Chip> : i.failing ? <Chip tone="bad">Failing</Chip> : <Chip tone="good">OK</Chip>}
+          </>}
+        />
+      ))}
+    </>
+  )
+}
+
+// ---------- poster showcase ----------
+
+function buildShowcaseSlides(data: any, pin: boolean): any[] | null {
+  if (pin && data?.activeStreams?.ok) {
+    const sessions = data.activeStreams.data.sessions.filter((s: any) => s.thumb)
+    if (sessions.length) {
+      return sessions.map((s: any) => ({
+        key: `st-${s.id}`,
+        poster: artUrl(s.thumb, 400, 600),
+        title: s.mediaType === 'movie' && s.year ? `${s.title} (${s.year})` : s.title,
+        sub: `${s.user} · ${s.state === 'paused' ? 'Paused' : 'Playing'}`,
+        progress: Math.min(100, Math.max(0, s.progress)),
+      }))
+    }
+  }
+  const cal = data?.calendar
+  if (!cal || !cal.ok) return null
+  return cal.data.items.filter((i: any) => i.poster).slice(0, 15).map((i: any) => ({
+    key: i.id,
+    poster: i.poster,
+    title: i.title,
+    sub: `${i.info} · ${new Date(i.when).toLocaleDateString([], { month: 'short', day: 'numeric' })}`,
+    progress: null,
+  }))
+}
+
+function Slide({ slide, anim }: { slide: any; anim?: string }) {
+  return (
+    <div className={'sc-slide' + (anim ? ` ${anim}` : '')}>
+      <div className="sc-img" style={slide.poster ? { backgroundImage: `url("${slide.poster.replace(/["\\\n]/g, encodeURIComponent as any)}")` } : undefined} />
+      <div className="sc-info">
+        <div className="sc-title">{slide.title}</div>
+        <div className="sc-sub">{slide.sub}</div>
+        {slide.progress != null ? <ProgressBar progress={slide.progress} slim extraClass="sc-progress" /> : null}
+      </div>
+    </div>
+  )
+}
+
+function ShowcaseBody() {
+  const data = useStore((s) => s.data)
+  const pin = useStore((s) => cardSetting('showcase', 'pinStreams', true) === true)
+  const rotate = useStore((s) => cardSetting('showcase', 'rotate', 10))
+  const transition = useStore((s) => cardSetting('showcase', 'transition', 'fade'))
+
+  const slides = useMemo(() => buildShowcaseSlides(data, pin), [data, pin])
+  const slidesKey = slides ? slides.map((s) => s.key).join('|') : ''
+  const slidesRef = useRef(slides)
+  slidesRef.current = slides
+
+  const [index, setIndex] = useState(0)
+  const [prev, setPrev] = useState<number | null>(null)
+  const indexRef = useRef(0)
+  indexRef.current = index
+
+  useEffect(() => {
+    setIndex(0)
+    setPrev(null)
+    indexRef.current = 0
+    if (!slidesKey || slidesKey.indexOf('|') === -1) return
+    const t = setInterval(() => {
+      const list = slidesRef.current
+      if (!list || list.length < 2) return
+      const cur = indexRef.current
+      setPrev(cur)
+      setIndex((cur + 1) % list.length)
+    }, Math.max(3, rotate) * 1000)
+    return () => clearInterval(t)
+  }, [slidesKey, rotate])
+
+  useEffect(() => {
+    if (prev === null) return
+    const t = setTimeout(() => setPrev(null), 700)
+    return () => clearTimeout(t)
+  }, [prev, index])
+
+  if (slides === null) {
+    const gate = CardStates({ entry: data ? data.calendar : null, connectText: 'Connect Radarr or Sonarr to see upcoming posters.' })
+    if (gate) return gate
+  }
+  if (!slides || !slides.length) return <EmptyNest text="No posters to show yet" />
+  const current = slides[index % slides.length]
+  const prevSlide = prev !== null ? slides[prev % slides.length] : null
+  return (
+    <div className="sc-stage" data-effect={transition}>
+      {prevSlide ? <Slide key={`out-${prevSlide.key}-${prev}`} slide={prevSlide} anim="sc-anim-exit" /> : null}
+      <Slide key={`in-${current.key}-${index}`} slide={current} anim={prevSlide ? 'sc-anim-enter' : undefined} />
+    </div>
+  )
+}
+
+// ---------- header action buttons ----------
+
+function HeaderActionButton({ label, busyLabel, onRun }: { label: string; busyLabel: string; onRun: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <Button
+      variant="outline" size="sm" className="head-btn"
+      disabled={busy}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onTouchStart={(e) => e.stopPropagation()}
+      onClick={async () => { setBusy(true); try { await onRun() } finally { setBusy(false) } }}
+    >
+      {busy ? <><Spinner data-icon="inline-start" />{busyLabel}</> : label}
+    </Button>
+  )
+}
+
+function SpeedtestRunButton() {
+  return (
+    <HeaderActionButton label="Run test" busyLabel="Running…" onRun={async () => {
+      let resp: any
+      try { resp = await runSpeedtest() } catch { resp = { ok: false, error: 'The NestX server is unreachable' } }
+      if (resp.ok) {
+        await refreshData()
+        notify(resp.finished ? 'Speed test finished' : 'Test started — the result will appear shortly')
+      } else notify(resp.error || 'Could not run the speed test')
+    }} />
+  )
+}
+
+function IndexersTestButton() {
+  return (
+    <HeaderActionButton label="Test" busyLabel="Testing…" onRun={async () => {
+      let resp: any
+      try { resp = await testAllIndexers() } catch { resp = { ok: false, error: 'The NestX server is unreachable' } }
+      if (resp.ok) {
+        await refreshData()
+        notify(resp.failures ? `${resp.failures} indexer${resp.failures === 1 ? '' : 's'} failed the test` : 'All indexers passed')
+      } else notify(resp.error || 'Could not test the indexers')
+    }} />
+  )
+}
+
+// ---------- settings dialog content per card ----------
+
+function ActiveStreamsSettings() {
+  return (
+    <FieldGroup>
+      <ViewModeField cardId="activeStreams" fallback="list"
+        modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
+        hint="List is two lines with the progress bar inline. Compact fits each stream on one slim line." />
+      <FitField cardId="activeStreams" />
+    </FieldGroup>
+  )
+}
+
+function RecentlyAddedSettings() {
+  return (
+    <FieldGroup>
+      <ViewModeField cardId="recentlyAdded" fallback="posters"
+        modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }]}
+        hint="Posters is a strip you can drag sideways with the mouse. List is two lines per item." />
+      <FitField cardId="recentlyAdded" />
+    </FieldGroup>
+  )
+}
+
+function WatchHistorySettings() {
+  return (
+    <FieldGroup>
+      <ViewModeField cardId="watchHistory" fallback="list"
+        modes={[{ value: 'list', label: 'List' }, { value: 'posters', label: 'Posters' }]}
+        hint="List shows poster, title, play decision, and progress. Posters is the same drag strip as Recently added." />
+      <FitField cardId="watchHistory" />
+    </FieldGroup>
+  )
+}
+
+function ListCompactSettings({ cardId }: { cardId: string }) {
+  return (
+    <FieldGroup>
+      <ViewModeField cardId={cardId} fallback="list"
+        modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
+        hint="List is two lines per item; Compact fits each item on one." />
+      <FitField cardId={cardId} />
+    </FieldGroup>
+  )
+}
+
+function CalendarSettings() {
+  const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
+  return (
+    <FieldGroup>
+      <Field>
+        <FieldLabel>How far to look ahead</FieldLabel>
+        <ToggleGroup value={[String(lookAhead)]} onValueChange={async (v: any[]) => {
+          if (!v[0]) return
+          if (await saveCardSettings('calendar', { lookAhead: Number(v[0]) })) {
+            try { await runTask('calendar') } catch {}
+            refreshData()
+          }
+        }}>
+          <ToggleGroupItem value="3">3 days</ToggleGroupItem>
+          <ToggleGroupItem value="7">1 week</ToggleGroupItem>
+          <ToggleGroupItem value="14">2 weeks</ToggleGroupItem>
+          <ToggleGroupItem value="30">1 month</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      <FitField cardId="calendar" />
+    </FieldGroup>
+  )
+}
+
+function ShowcaseSettings() {
+  const rotate = useStore((s) => cardSetting('showcase', 'rotate', 10))
+  const transition = useStore((s) => cardSetting('showcase', 'transition', 'fade'))
+  const pin = useStore((s) => cardSetting('showcase', 'pinStreams', true) === true)
+  return (
+    <FieldGroup>
+      <Field>
+        <FieldLabel>Animate every</FieldLabel>
+        <ToggleGroup value={[String(rotate)]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { rotate: Number(v[0]) }) }}>
+          {[5, 10, 20, 30, 60].map((s) => <ToggleGroupItem key={s} value={String(s)}>{s}s</ToggleGroupItem>)}
+        </ToggleGroup>
+      </Field>
+      <Field>
+        <FieldLabel>Transition</FieldLabel>
+        <ToggleGroup value={[transition]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { transition: v[0] }) }}>
+          <ToggleGroupItem value="fade">Fade</ToggleGroupItem>
+          <ToggleGroupItem value="slide">Slide</ToggleGroupItem>
+          <ToggleGroupItem value="zoom">Zoom</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      <Field orientation="horizontal">
+        <FieldLabel htmlFor="pin-streams">Pin active streams</FieldLabel>
+        <Switch id="pin-streams" checked={pin} onCheckedChange={(v: boolean) => saveCardSettings('showcase', { pinStreams: v })} />
+      </Field>
+      <FieldDescription>
+        While something is playing, the showcase features it — with several streams it rotates between them. Otherwise it shows upcoming releases.
+      </FieldDescription>
+    </FieldGroup>
+  )
+}
+
+// ---------- registry ----------
+
+export const CARDS: Record<string, {
+  title: string
+  Body: () => any
+  Count: (() => any) | null
+  Settings: (() => any) | null
+  HeaderAction?: () => any
+  refreshTask?: string
+}> = {
+  activeStreams: { title: 'Active streams', Body: ActiveStreamsBody, Count: ActiveStreamsCount, Settings: ActiveStreamsSettings },
+  recentlyAdded: { title: 'Recently added', Body: RecentlyAddedBody, Count: RecentlyAddedCount, Settings: RecentlyAddedSettings },
+  watchHistory: { title: 'Watch history', Body: WatchHistoryBody, Count: WatchHistoryCount, Settings: WatchHistorySettings },
+  jellyRequests: { title: 'Jelly requests', Body: JellyRequestsBody, Count: JellyRequestsCount, Settings: () => <FieldGroup><FitField cardId="jellyRequests" /></FieldGroup> },
+  downloads: { title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: () => <ListCompactSettings cardId="downloads" /> },
+  speedtests: { title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: () => <ListCompactSettings cardId="speedtests" />, HeaderAction: SpeedtestRunButton },
+  calendar: { title: 'Calendar', Body: CalendarBody, Count: CalendarCount, Settings: CalendarSettings },
+  indexers: { title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: () => <FieldGroup><FitField cardId="indexers" /></FieldGroup>, HeaderAction: IndexersTestButton },
+  showcase: { title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
+}

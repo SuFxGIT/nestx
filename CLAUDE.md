@@ -11,11 +11,14 @@ Speedtest Tracker, TMDB) and is deployed as a Docker container on port **6910**.
 ## Commands
 
 ```bash
-npm install                 # deps (express, gridstack)
+npm install                 # server deps (express, gridstack)
 node server.js              # run locally on :6910 (PORT / DATA_DIR env override)
-node --check public/app.js  # syntax check (there is no build step, linter, or test suite)
 
-docker compose up -d --build          # build + run the container (name: nestx)
+cd web && npm install       # frontend deps (React 19, Vite, Tailwind v4, shadcn base-nova)
+cd web && npm run build     # build the frontend into web/dist (tsc -b && vite build)
+cd web && npm run typecheck # type-check only
+
+docker compose up -d --build          # multi-stage: builds web/dist, then the server image
 docker build -t nestx:latest .        # image only
 ```
 
@@ -26,7 +29,28 @@ after rebuilding the image).
 
 ## Architecture
 
-Two pieces, no build step, no framework:
+The frontend is **`web/`** — React 19 + Vite + Tailwind v4 + shadcn/ui (base-nova preset,
+Base UI primitives; use the shadcn skill/CLI for components). `server.js` serves `web/dist`
+when it exists; **`public/` is the frozen legacy vanilla frontend** kept only as a fallback
+for unbuilt checkouts — new UI work happens in `web/`, never in `public/`. Key layout:
+
+- `web/src/lib/store.ts` — module-singleton state (config, polled data, editMode, route)
+  with a version-counter `useStore` hook; all constants, helpers, formatters, and the
+  instant-save functions. `lib/layout.ts` — per-dashboard layout capture/flush/beacon.
+- `web/src/dashboard/GridBoard.tsx` — gridstack stays imperative (cellHeight 1px,
+  `columnOpts.columnMax` MUST equal GRID_COLUMNS=14 or saves die); card content renders
+  into items via React portals. `dashboard/cards.tsx` — the CARDS registry: per-card
+  Body/Count/Settings/HeaderAction components composed from `components/anatomy.tsx`
+  (ListRow / CompactRow / PosterStrip / Chip / ProgressBar — the Card Anatomy artifact).
+- `web/src/settings/*` — SettingsPage owns the draft (integrations+widgets+tasks share
+  the save bar); General/Dashboard/Cards/Appearance tabs save instantly.
+- `web/src/anatomy.css` — the NestX token system with all six themes, prefixed `--nx-*`,
+  plus a mapping block that derives shadcn's semantic variables (--background, --primary,
+  --border…) from the nx tokens so shadcn components theme automatically. shadcn semantic
+  color names collide with old NestX names (--muted, --accent) — always use `--nx-*` for
+  NestX tokens in web/.
+
+The backend (`server.js`) is unchanged by the migration:
 
 - **`server.js`** — single-file Express app. Serves `public/` statically, plus
   `/vendor/gridstack` straight out of `node_modules/gridstack/dist`. All state is one JSON

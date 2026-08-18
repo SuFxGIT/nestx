@@ -1,0 +1,189 @@
+// The four card view modes from the NestX Card Anatomy spec, as React
+// components: ListRow (two-line), CompactRow (one-line), PosterStrip (drag
+// strip), plus Chip / ProgressBar / card body states shared by every card.
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
+import { Spinner } from '@/components/ui/spinner'
+import { NestSvg } from '@/lib/icons'
+import { progressColor, progressGlow } from '@/lib/store'
+
+export function Chip({ tone = '', icon, title, children }: { tone?: string; icon?: ReactNode; title?: string; children?: ReactNode }) {
+  return (
+    <span className={'chip' + (tone ? ` ${tone}` : '') + (icon ? ' icon' : '')} title={title}>
+      {icon ? <span className="chip-ic">{icon}</span> : null}
+      {children}
+    </span>
+  )
+}
+
+export function ProgressBar({ progress, slim = false, glow = false, pct = false, extraClass = '', title }: {
+  progress: number; slim?: boolean; glow?: boolean; pct?: boolean; extraClass?: string; title?: string
+}) {
+  const p = Math.min(100, Math.max(0, progress))
+  return (
+    <div
+      className={'progressbar' + (slim ? ' slim' : '') + (extraClass ? ` ${extraClass}` : '')}
+      role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} title={title}
+    >
+      <div className="fill" style={{ width: `${p}%`, background: progressColor(p), boxShadow: glow ? progressGlow(p) : undefined }} />
+      {pct ? <span className="pct">{Math.round(p)}%</span> : null}
+    </div>
+  )
+}
+
+// List mode: two lines with an optional lead element spanning both.
+export function ListRow({ thumbUrl, fallbackChar, lead, className, title, titleRight, subLeft, subCenter, subRight }: {
+  thumbUrl?: string | null; fallbackChar?: string; lead?: ReactNode; className?: string
+  title: string; titleRight?: ReactNode; subLeft?: ReactNode; subCenter?: ReactNode; subRight?: ReactNode
+}) {
+  const art = lead
+    || (thumbUrl ? <img className="wh-thumb" src={thumbUrl} alt="" loading="lazy" draggable={false} />
+      : fallbackChar ? <div className="wh-noart">{fallbackChar}</div> : null)
+  return (
+    <div className={'wh-row' + (className ? ` ${className}` : '')}>
+      {art}
+      <div className="wh-main">
+        <div className="wh-top">
+          <span className="wh-title" title={title}>{title}</span>
+          {titleRight}
+        </div>
+        <div className="wh-sub">
+          <span className="wh-user">{subLeft}</span>
+          {subCenter || <span className="wh-flex" />}
+          {subRight}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Compact mode: everything on one line.
+export function CompactRow({ lead, className, primary, primaryTitle, center, badges }: {
+  lead?: ReactNode; className?: string; primary: ReactNode; primaryTitle?: string; center?: ReactNode; badges?: ReactNode
+}) {
+  return (
+    <div className={'c-row wh-chips' + (className ? ` ${className}` : '')}>
+      {lead}
+      <span className="c-title" title={primaryTitle || ''}>{primary}</span>
+      {center}
+      {badges}
+    </div>
+  )
+}
+
+// Posters mode: a momentum drag-strip; grab, throw, it glides.
+export function PosterStrip({ children, scrollKey }: { children: ReactNode; scrollKey: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const scrollMemo = useRef<Record<string, number>>({})
+
+  useEffect(() => {
+    const strip = ref.current
+    if (!strip) return
+    strip.scrollLeft = scrollMemo.current[scrollKey] || 0
+
+    let down = false
+    let dragging = false
+    let startX = 0
+    let startScroll = 0
+    let velocity = 0
+    let raf = 0
+    const samples: { x: number; t: number }[] = []
+    const stopGlide = () => { if (raf) cancelAnimationFrame(raf); raf = 0 }
+
+    const onDown = (e: PointerEvent) => {
+      down = true; dragging = false
+      startX = e.clientX; startScroll = strip.scrollLeft
+      samples.length = 0
+      samples.push({ x: e.clientX, t: performance.now() })
+      stopGlide()
+    }
+    const onMove = (e: PointerEvent) => {
+      if (!down) return
+      const dx = e.clientX - startX
+      if (!dragging) {
+        if (Math.abs(dx) < 4) return
+        dragging = true
+        strip.classList.add('dragging')
+        strip.setPointerCapture(e.pointerId)
+      }
+      strip.scrollLeft = startScroll - dx
+      const now = performance.now()
+      samples.push({ x: e.clientX, t: now })
+      while (samples.length > 2 && now - samples[0].t > 80) samples.shift()
+    }
+    const release = () => {
+      if (!down) return
+      down = false
+      if (!dragging) return
+      strip.classList.remove('dragging')
+      const first = samples[0]
+      const last = samples[samples.length - 1]
+      const dt = last.t - first.t
+      if (samples.length < 2 || dt <= 0) return
+      velocity = ((last.x - first.x) / dt) * 1000
+      let prev = performance.now()
+      const glide = (now: number) => {
+        const elapsed = Math.min(0.05, (now - prev) / 1000)
+        prev = now
+        strip.scrollLeft -= velocity * elapsed
+        scrollMemo.current[scrollKey] = strip.scrollLeft
+        velocity *= Math.exp(-elapsed / 0.45)
+        if (Math.abs(velocity) > 15) raf = requestAnimationFrame(glide)
+        else raf = 0
+      }
+      raf = requestAnimationFrame(glide)
+    }
+    const onScroll = () => { scrollMemo.current[scrollKey] = strip.scrollLeft }
+
+    strip.addEventListener('pointerdown', onDown)
+    strip.addEventListener('pointermove', onMove)
+    strip.addEventListener('pointerup', release)
+    strip.addEventListener('pointercancel', release)
+    strip.addEventListener('wheel', stopGlide, { passive: true })
+    strip.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      stopGlide()
+      strip.removeEventListener('pointerdown', onDown)
+      strip.removeEventListener('pointermove', onMove)
+      strip.removeEventListener('pointerup', release)
+      strip.removeEventListener('pointercancel', release)
+      strip.removeEventListener('wheel', stopGlide)
+      strip.removeEventListener('scroll', onScroll)
+    }
+  }, [scrollKey])
+
+  return <div className="ra-strip" ref={ref}>{children}</div>
+}
+
+export function EmptyNest({ text }: { text: string }) {
+  return (
+    <Empty className="widget-empty border-0 bg-transparent p-0">
+      <EmptyMedia variant="default" className="mini-nest bg-transparent"><NestSvg /></EmptyMedia>
+      <EmptyDescription>{text}</EmptyDescription>
+    </Empty>
+  )
+}
+
+// The shared unreachable / not-configured / fetching / error body states.
+// Returns null when the entry is OK and the card should render its content.
+export function CardStates({ entry, connectText }: { entry: any; connectText: string }) {
+  if (!entry) return <div className="widget-empty err">The NestX server is unreachable</div>
+  if (!entry.ok && entry.error === 'notConfigured') {
+    return (
+      <div className="widget-empty">
+        <p>{connectText}</p>
+        <Button variant="outline" size="sm" onClick={() => { location.hash = '#/settings' }}>Open integrations</Button>
+      </div>
+    )
+  }
+  if (!entry.ok && entry.error === 'pending') {
+    return <div className="widget-empty"><Spinner className="size-4" /> Fetching…</div>
+  }
+  if (!entry.ok) return <div className="widget-empty err">{entry.error}</div>
+  return null
+}
+
+export function cardReady(entry: any): boolean {
+  return !!(entry && entry.ok)
+}

@@ -10,8 +10,15 @@ const TEST_TIMEOUT_MS = 8000;
 
 const app = express();
 app.use(express.json({ limit: '2mb' })); // bookmark icons travel as base64 data URIs
-app.use(express.static(path.join(__dirname, 'public')));
-app.use('/vendor/gridstack', express.static(path.join(__dirname, 'node_modules/gridstack/dist')));
+// The React frontend (web/dist) is served when built; the legacy vanilla
+// frontend in public/ remains the fallback for source checkouts without a build.
+const WEB_DIST = path.join(__dirname, 'web/dist');
+if (fs.existsSync(WEB_DIST)) {
+  app.use(express.static(WEB_DIST));
+} else {
+  app.use(express.static(path.join(__dirname, 'public')));
+  app.use('/vendor/gridstack', express.static(path.join(__dirname, 'node_modules/gridstack/dist')));
+}
 
 // ---------- config persistence ----------
 

@@ -1,0 +1,248 @@
+// Gridstack wrapper: the grid itself stays imperative (all the hard-won
+// behavior — 1px rows, columnMax=14, fit-to-content, height snapping, per-tab
+// saves — ports unchanged), while card content renders into the items through
+// React portals.
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { GridStack } from 'gridstack'
+import 'gridstack/dist/gridstack.min.css'
+import { RefreshCw, Settings2, X } from 'lucide-react'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { CARDS, useEntry } from './cards'
+import { captureLayout, flushLayoutSave, queueLayoutSave } from '@/lib/layout'
+import { runTask } from '@/lib/api'
+import {
+  GRID_CELL, GRID_COLUMNS, GRID_MARGIN, GRID_MIN_ROWS, SNAP_STEP,
+  useStore, cardSetting, currentGridPrefs, getBookmark, notify, refreshData,
+} from '@/lib/store'
+
+type BoardApi = {
+  grid: () => any
+  removeItem: (gsId: string) => void
+  fitCard: (cardId: string) => void
+  openSettings: (cardId: string) => void
+}
+
+const BoardContext = createContext<BoardApi | null>(null)
+
+function snapCard(grid: any, itemEl: any) {
+  if (!grid || !itemEl) return
+  const node = itemEl.gridstackNode
+  if (!node) return
+  const h = Math.max(GRID_MIN_ROWS, Math.round(node.h / SNAP_STEP) * SNAP_STEP)
+  if (h !== node.h) grid.update(itemEl, { h })
+}
+
+export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boolean }) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<any>(null)
+  const [mounts, setMounts] = useState<{ gsId: string; el: HTMLElement }[]>([])
+  const [settingsCard, setSettingsCard] = useState<string | null>(null)
+  const prefs = currentGridPrefs()
+
+  const membership = layout.map((n) => n.id).join('|')
+  const prefsKey = `${prefs.compaction}:${prefs.resize}`
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    host.innerHTML = ''
+    const items: { gsId: string; el: HTMLElement }[] = []
+    // render in visual order so vertical compaction packs deterministically
+    const sorted = [...layout].sort((a, b) => (a.y - b.y) || (a.x - b.x))
+    for (const item of sorted) {
+      const itemEl = document.createElement('div')
+      itemEl.className = 'grid-stack-item'
+      itemEl.setAttribute('gs-id', item.id)
+      itemEl.setAttribute('gs-x', String(item.x))
+      itemEl.setAttribute('gs-y', String(item.y))
+      itemEl.setAttribute('gs-w', String(item.w))
+      itemEl.setAttribute('gs-h', String(item.h))
+      itemEl.setAttribute('gs-min-w', item.id.startsWith('bm-') ? '1' : '2')
+      itemEl.setAttribute('gs-min-h', '95')
+      const content = document.createElement('div')
+      content.className = 'grid-stack-item-content widget'
+      itemEl.appendChild(content)
+      host.appendChild(itemEl)
+      items.push({ gsId: item.id, el: content })
+    }
+
+    const grid = GridStack.init({
+      cellHeight: GRID_CELL,
+      margin: GRID_MARGIN,
+      column: GRID_COLUMNS,
+      animate: true,
+      float: prefs.compaction === 'none',
+      resizable: { handles: prefs.resize === 'all' ? 'se,sw,ne,nw' : 'se' },
+      staticGrid: !editMode,
+      handle: '.drag-handle',
+      // columnMax MUST match GRID_COLUMNS: responsive mode derives the column
+      // count from it (default 12), silently overriding `column`.
+      columnOpts: { breakpointForWindow: true, columnMax: GRID_COLUMNS, breakpoints: [{ w: 720, c: 1 }] },
+    } as any, host)
+    gridRef.current = grid
+
+    // attach one frame late so load-time packing never overwrites the saved layout
+    requestAnimationFrame(() => {
+      if (gridRef.current === grid) grid.on('change', () => queueLayoutSave(grid))
+    })
+    const settle = (_e: any, elItem: any) => {
+      const node = elItem && elItem.gridstackNode
+      const id = (node && node.id) || (elItem && elItem.getAttribute && elItem.getAttribute('gs-id'))
+      setTimeout(() => {
+        if (id && !String(id).startsWith('bm-') && cardSetting(id, 'fitContent', false) === true) fitCardById(id)
+        else snapCard(grid, elItem)
+      }, 60)
+    }
+    grid.on('resizestop', settle as any)
+    grid.on('dragstop', settle as any)
+
+    setMounts(items)
+    return () => {
+      flushLayoutSave()
+      grid.destroy(false)
+      if (gridRef.current === grid) gridRef.current = null
+      setMounts([])
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [membership, prefsKey])
+
+  useEffect(() => {
+    if (gridRef.current) gridRef.current.setStatic(!editMode)
+  }, [editMode])
+
+  function fitCardById(cardId: string) {
+    const grid = gridRef.current
+    if (!grid || cardSetting(cardId, 'fitContent', false) !== true) return
+    const itemEl = hostRef.current?.querySelector(`.grid-stack-item[gs-id="${cardId}"]`) as any
+    if (!itemEl) return
+    if (itemEl.classList.contains('ui-draggable-dragging') || itemEl.classList.contains('ui-resizable-resizing')) return
+    const head = itemEl.querySelector('.widget-head') as HTMLElement
+    const body = itemEl.querySelector('.widget-body') as HTMLElement
+    if (!head || !body) return
+    const prevHeight = body.style.height
+    const prevFlex = body.style.flex
+    body.style.height = '0px'
+    body.style.flex = '0 0 auto'
+    const intrinsic = body.scrollHeight
+    body.style.height = prevHeight
+    body.style.flex = prevFlex
+    const needed = head.offsetHeight + intrinsic + 2
+    const rows = Math.max(GRID_MIN_ROWS, Math.ceil((needed + GRID_MARGIN * 2) / GRID_CELL))
+    const node = itemEl.gridstackNode
+    if (node && node.h !== rows) grid.update(itemEl, { h: rows })
+  }
+
+  const api: BoardApi = {
+    grid: () => gridRef.current,
+    removeItem: (gsId) => {
+      const grid = gridRef.current
+      const itemEl = hostRef.current?.querySelector(`.grid-stack-item[gs-id="${gsId}"]`)
+      if (!grid || !itemEl) return
+      grid.removeWidget(itemEl as any)
+      queueLayoutSave(grid)
+    },
+    fitCard: fitCardById,
+    openSettings: (cardId) => setSettingsCard(cardId),
+  }
+
+  const settingsDef = settingsCard ? CARDS[settingsCard] : null
+
+  return (
+    <BoardContext.Provider value={api}>
+      <div className="grid-stack" ref={hostRef} />
+      {mounts.map((m) =>
+        createPortal(
+          m.gsId.startsWith('bm-')
+            ? <BookmarkTileContent bookmarkId={m.gsId.slice(3)} gsId={m.gsId} editMode={editMode} />
+            : <CardShell cardId={m.gsId} editMode={editMode} />,
+          m.el,
+          m.gsId,
+        ),
+      )}
+      <Dialog open={!!settingsCard} onOpenChange={(open: boolean) => { if (!open) setSettingsCard(null) }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>{settingsDef?.title}</DialogTitle></DialogHeader>
+          {settingsDef?.Settings ? <settingsDef.Settings /> : null}
+        </DialogContent>
+      </Dialog>
+    </BoardContext.Provider>
+  )
+}
+
+function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) {
+  const board = useContext(BoardContext)!
+  const card = CARDS[cardId]
+  const entry = useEntry(card.refreshTask || cardId)
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', ''))
+  const fit = useStore((s) => cardSetting(cardId, 'fitContent', false) === true)
+  const [refreshing, setRefreshing] = useState(false)
+
+  const bodyClass = ['widget-body']
+  if (cardId === 'showcase') bodyClass.push('sc-body')
+  else if (mode === 'compact') bodyClass.push('compact')
+  else if (mode === 'posters') bodyClass.push('ra-mode')
+  if (fit) bodyClass.push('fit')
+
+  // fit-to-content re-measures whenever data, mode, or the toggle changes
+  useLayoutEffect(() => {
+    if (fit) queueMicrotask(() => board.fitCard(cardId))
+  })
+
+  const stop = { onPointerDown: (e: any) => e.stopPropagation(), onMouseDown: (e: any) => e.stopPropagation(), onTouchStart: (e: any) => e.stopPropagation() }
+
+  return (
+    <>
+      <div className="widget-head drag-handle">
+        <span className="widget-title">{card.title}</span>
+        <span className="widget-count">{card.Count ? <card.Count /> : null}</span>
+        <span className="widget-spacer" />
+        {card.HeaderAction ? <card.HeaderAction /> : null}
+        <button type="button" className="input-btn widget-act act-1" title="Refresh now" aria-label="Refresh now" disabled={refreshing} {...stop}
+          onClick={async () => {
+            setRefreshing(true)
+            try { await runTask(card.refreshTask || cardId); await refreshData() } finally { setRefreshing(false) }
+          }}>
+          <RefreshCw />
+        </button>
+        <button type="button" className="input-btn widget-act act-2" title="Card settings" aria-label="Card settings" {...stop}
+          onClick={() => board.openSettings(cardId)}>
+          <Settings2 />
+        </button>
+        <button type="button" className="input-btn widget-act act-3" title="Remove from this tab" aria-label={`Remove ${card.title} from this tab`} {...stop}
+          onClick={() => { board.removeItem(cardId); notify('Card removed — bring it back in Settings → Cards') }}>
+          <X />
+        </button>
+      </div>
+      <div className={bodyClass.join(' ')} data-widget-body={cardId}>
+        <card.Body />
+      </div>
+    </>
+  )
+}
+
+function BookmarkTileContent({ bookmarkId, gsId, editMode }: { bookmarkId: string; gsId: string; editMode: boolean }) {
+  const board = useContext(BoardContext)!
+  const bm = useStore((s) => s.config.bookmarks.find((b: any) => b.id === bookmarkId)) || getBookmark(bookmarkId)
+  useEffect(() => {
+    // the whole tile is the drag handle in edit mode
+    const el = document.querySelector(`.grid-stack-item[gs-id="${gsId}"] .grid-stack-item-content`)
+    el?.classList.add('bm-tile', 'drag-handle')
+    return () => { el?.classList.remove('bm-tile', 'drag-handle') }
+  }, [gsId])
+  if (!bm) return null
+  const open = () => { if (!editMode) window.open(bm.url, '_blank', 'noopener') }
+  return (
+    <div className="bm-inner" role="link" tabIndex={0} title={bm.url} onClick={open}
+      onKeyDown={(e) => { if (e.key === 'Enter') open() }}>
+      {bm.icon ? <img className="bm-icon" src={bm.icon} alt="" draggable={false} /> : <div className="bm-noicon">{(bm.name || '?')[0]}</div>}
+      <span className="bm-name">{bm.name || bm.url}</span>
+      <button type="button" className="input-btn widget-act act-3 bm-remove" title="Remove from this tab"
+        aria-label={`Remove ${bm.name || 'bookmark'} from this tab`}
+        onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); board.removeItem(gsId); notify('Removed from this tab — the bookmark stays in Settings → Dashboard') }}>
+        <X />
+      </button>
+    </div>
+  )
+}
