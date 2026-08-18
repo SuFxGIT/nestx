@@ -16,7 +16,7 @@ import { runTask } from '@/lib/api'
 import {
   useStore, getState, notify, refreshData, saveDraftSections, saveGeneral, saveAppearance,
   currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout,
-  SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE, GRID_COLUMN_CHOICES,
+  SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE, GRID_COLUMN_CHOICES, GRID_ROW_CHOICES,
   formatAgo,
 } from '@/lib/store'
 import { CARDS } from '@/dashboard/cards'
@@ -97,6 +97,21 @@ function GeneralTab() {
             <SelectContent>
               <SelectGroup>
                 {GRID_COLUMN_CHOICES.map((c) => <SelectItem key={c} value={String(c)}>{c} columns</SelectItem>)}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </SettingRow>
+        <Separator />
+        <SettingRow title="Row size" description="The vertical step cards snap to when moved or resized, like columns but for height; fit-height cards ignore it">
+          <Select
+            items={Object.fromEntries(GRID_ROW_CHOICES.map((r) => [String(r), `${r} px`]))}
+            value={String(prefs.rowSnap || 20)}
+            onValueChange={(v: any) => saveAppearance({ grid: { ...prefs, rowSnap: Number(v) } })}
+          >
+            <SelectTrigger size="sm" className="w-36" aria-label="Row size"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {GRID_ROW_CHOICES.map((r) => <SelectItem key={r} value={String(r)}>{r} px</SelectItem>)}
               </SelectGroup>
             </SelectContent>
           </Select>

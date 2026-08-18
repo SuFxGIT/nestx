@@ -12,8 +12,8 @@ import { CARDS, useEntry } from './cards'
 import { captureLayout, flushLayoutSave, queueLayoutSave } from '@/lib/layout'
 import { runTask } from '@/lib/api'
 import {
-  GRID_CELL, GRID_MARGIN, GRID_MIN_ROWS, SNAP_STEP,
-  useStore, cardSetting, currentColumns, currentGridPrefs, getBookmark, notify, refreshData,
+  GRID_CELL, GRID_MARGIN, GRID_MIN_ROWS,
+  useStore, cardSetting, currentColumns, currentGridPrefs, currentRowSnap, getBookmark, notify, refreshData,
 } from '@/lib/store'
 
 type BoardApi = {
@@ -29,8 +29,17 @@ function snapCard(grid: any, itemEl: any) {
   if (!grid || !itemEl) return
   const node = itemEl.gridstackNode
   if (!node) return
-  const h = Math.max(GRID_MIN_ROWS, Math.round(node.h / SNAP_STEP) * SNAP_STEP)
-  if (h !== node.h) grid.update(itemEl, { h })
+  const step = currentRowSnap()
+  const patch: any = {}
+  const h = Math.max(GRID_MIN_ROWS, Math.round(node.h / step) * step)
+  if (h !== node.h) patch.h = h
+  // in free-float mode the vertical position snaps like columns do; packed
+  // grids place y themselves
+  if (currentGridPrefs().compaction === 'none') {
+    const y = Math.max(0, Math.round(node.y / step) * step)
+    if (y !== node.y) patch.y = y
+  }
+  if (Object.keys(patch).length) grid.update(itemEl, patch)
 }
 
 export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boolean }) {

@@ -176,6 +176,7 @@ function sanitizeGeneral(g) {
 }
 
 const GRID_COLUMN_CHOICES = [10, 12, 14, 16, 20, 24];
+const GRID_ROW_CHOICES = [10, 20, 40, 80];
 
 function sanitizeGridPrefs(g) {
   if (!g || typeof g !== 'object') g = {};
@@ -183,6 +184,7 @@ function sanitizeGridPrefs(g) {
     compaction: ['none', 'vertical'].includes(g.compaction) ? g.compaction : 'none',
     resize: ['one', 'all'].includes(g.resize) ? g.resize : 'one',
     columns: GRID_COLUMN_CHOICES.includes(Number(g.columns)) ? Number(g.columns) : 14,
+    rowSnap: GRID_ROW_CHOICES.includes(Number(g.rowSnap)) ? Number(g.rowSnap) : 20,
   };
 }
 
