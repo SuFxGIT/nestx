@@ -37,6 +37,10 @@ export function requestAction(id: string | number, action: 'approve' | 'decline'
   return fetch(`/api/requests/${id}/${action}`, { method: 'POST' }).then((r) => r.json())
 }
 
+export function dockerAction(id: string, action: 'start' | 'stop' | 'restart'): Promise<any> {
+  return fetch(`/api/docker/${id}/${action}`, { method: 'POST' }).then((r) => r.json())
+}
+
 export function runSpeedtest(): Promise<any> {
   return fetch('/api/speedtest/run', { method: 'POST' }).then((r) => r.json())
 }

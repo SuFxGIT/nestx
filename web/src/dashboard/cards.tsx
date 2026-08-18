@@ -10,7 +10,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
 import { Film, Tv, Play, Pause, LoaderCircle } from 'lucide-react'
-import { artUrl, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
+import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
   formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS,
@@ -518,6 +518,82 @@ function IndexersBody() {
   )
 }
 
+// ---------- docker ----------
+
+const DOCKER_STATE_TONES: Record<string, string> = { running: 'good', paused: 'warn', restarting: 'warn' }
+
+function DockerActions({ item }: { item: any }) {
+  const [busy, setBusy] = useState(false)
+  const act = async (action: 'start' | 'stop' | 'restart') => {
+    setBusy(true)
+    try {
+      const resp = await dockerAction(item.id, action)
+      if (resp.ok) {
+        const s = getState()
+        if (s.data) setState({ data: { ...s.data, docker: { ...resp.task, interval: s.data.docker?.interval } } })
+        notify(`${item.name}: ${action} sent`)
+      } else {
+        notify(resp.error || `Could not ${action} ${item.name}`)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  const running = item.state === 'running' || item.state === 'paused' || item.state === 'restarting'
+  return (
+    <div className="req-actions">
+      {!running && (
+        <button type="button" className="req-btn approve" title="Start" aria-label={`Start ${item.name}`} disabled={busy} onClick={() => act('start')}>
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.52.86l10.5-6.5a1 1 0 0 0 0-1.72L9.52 4.64A1 1 0 0 0 8 5.5z" /></svg>
+        </button>
+      )}
+      {running && (
+        <button type="button" className="req-btn" title="Restart" aria-label={`Restart ${item.name}`} disabled={busy} onClick={() => act('restart')}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+        </button>
+      )}
+      {running && (
+        <button type="button" className="req-btn decline" title="Stop" aria-label={`Stop ${item.name}`} disabled={busy} onClick={() => act('stop')}>
+          <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5" /></svg>
+        </button>
+      )}
+    </div>
+  )
+}
+
+function DockerCount() {
+  const entry = useEntry('docker')
+  if (!entry || !entry.ok || !entry.data.items.length) return null
+  const running = entry.data.items.filter((i: any) => i.state === 'running').length
+  return <>{running} of {entry.data.items.length} running</>
+}
+
+function DockerBody() {
+  const entry = useEntry('docker')
+  const gate = CardStates({ entry, connectText: 'Mount /var/run/docker.sock into the NestX container to manage Docker.' })
+  if (gate) return gate
+  const items = entry.data.items as any[]
+  if (!items.length) return <EmptyNest text="No containers found" />
+  return (
+    <>
+      {items.map((i) => (
+        <CompactRow
+          key={i.id}
+          className={i.state === 'running' ? '' : 'dimmed'}
+          lead={<span className={'sdot' + (DOCKER_STATE_TONES[i.state] === 'good' ? ' good' : DOCKER_STATE_TONES[i.state] === 'warn' ? ' warn' : '')} />}
+          primary={i.name}
+          primaryTitle={i.image}
+          center={<span className="wh-flex" />}
+          badges={<>
+            <Chip tone={DOCKER_STATE_TONES[i.state] || ''} title={i.status}>{i.state[0].toUpperCase() + i.state.slice(1)}</Chip>
+            <DockerActions item={i} />
+          </>}
+        />
+      ))}
+    </>
+  )
+}
+
 // ---------- user stats ----------
 
 const USER_SORTS: Record<string, (a: any, b: any) => number> = {
@@ -829,5 +905,6 @@ export const CARDS: Record<string, {
   speedtests: { title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: () => <ListCompactSettings cardId="speedtests" />, HeaderAction: SpeedtestRunButton },
   calendar: { title: 'Calendar', Body: CalendarBody, Count: CalendarCount, Settings: CalendarSettings },
   indexers: { title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: () => <FieldGroup><FitField cardId="indexers" /></FieldGroup>, HeaderAction: IndexersTestButton },
+  docker: { title: 'Docker', Body: DockerBody, Count: DockerCount, Settings: () => <FieldGroup><FitField cardId="docker" /></FieldGroup> },
   showcase: { title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
 }

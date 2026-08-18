@@ -7,4 +7,5 @@ services:
       - "6910:6910"
     volumes:
       - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock # Docker card: list and control containers
     restart: unless-stopped

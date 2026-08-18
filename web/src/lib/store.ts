@@ -38,6 +38,7 @@ export const TASK_DEFS = [
   { id: 'speedtests', label: 'Speed tests', sourceName: 'Speedtest Tracker', desc: 'Feeds the Speed tests card', defaultInterval: 1800 },
   { id: 'calendar', label: 'Calendar', sourceName: 'Radarr + Sonarr', desc: 'Feeds the Calendar card', defaultInterval: 3600 },
   { id: 'indexers', label: 'Indexers', sourceName: 'Prowlarr', desc: 'Feeds the Indexers card', defaultInterval: 900 },
+  { id: 'docker', label: 'Docker', sourceName: 'Docker socket', desc: 'Feeds the Docker card', defaultInterval: 60 },
   { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900 },
 ]
 
@@ -55,7 +56,7 @@ export const INTERVAL_PRESETS = [
 ]
 
 export const THEMES = [
-  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent, the default.', sw: { bg: '#181616', surface: '#1d1b1b', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#2ee08a', err: '#ff5d52' } },
+  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent, the default.', sw: { bg: '#181616', surface: '#1d1b1b', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#13a544', err: '#dd2f1f' } },
   { id: 'dawn', name: 'First Light', desc: 'Warm paper and straw for daylight rooms.', sw: { bg: '#f4f1e8', surface: '#fbf9f3', text: '#262d24', muted: '#6d745f', accent: '#b0730f', ok: '#13a544', err: '#dd2f1f' } },
 ]
 

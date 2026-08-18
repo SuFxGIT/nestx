@@ -1,4 +1,5 @@
 const express = require('express');
+const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const pkg = require('./package.json');
@@ -7,6 +8,7 @@ const PORT = process.env.PORT || 6910;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const TEST_TIMEOUT_MS = 8000;
+const DOCKER_SOCK = process.env.DOCKER_SOCK || '/var/run/docker.sock';
 
 const app = express();
 app.use(express.json({ limit: '2mb' })); // bookmark icons travel as base64 data URIs
@@ -266,6 +268,7 @@ const CARD_SETTINGS = {
   calendar: { fitContent: [true, false], lookAhead: [3, 7, 14, 30] },
   indexers: { fitContent: [true, false] },
   userStats: { sortBy: ['plays', 'duration', 'name'], fitContent: [true, false] },
+  docker: { fitContent: [true, false] },
   showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false] },
 };
 
@@ -545,6 +548,27 @@ async function seerrMediaDetails(baseUrl, apiKey, type, tmdbId) {
   };
   seerrMediaCache[key] = details;
   return details;
+}
+
+// Docker Engine API over the unix socket; NestX needs /var/run/docker.sock mounted.
+function dockerRequest(method, apiPath) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { socketPath: DOCKER_SOCK, path: apiPath, method, headers: { Host: 'docker' } },
+      (res) => {
+        let body = '';
+        res.on('data', (chunk) => { body += chunk; });
+        res.on('end', () => {
+          let json = null;
+          try { json = JSON.parse(body); } catch {}
+          resolve({ status: res.statusCode, json });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.setTimeout(30000, () => req.destroy(new Error('Docker did not answer in time')));
+    req.end();
+  });
 }
 
 // Request status codes, matching nestarr's mapping.
@@ -908,6 +932,28 @@ const TASKS = {
     },
   },
 
+  docker: {
+    label: 'Docker',
+    defaultInterval: 60,
+    ready() {
+      return fs.existsSync(DOCKER_SOCK);
+    },
+    async run() {
+      const { status, json } = await dockerRequest('GET', '/containers/json?all=1');
+      if (status !== 200 || !Array.isArray(json)) fail(`Docker answered HTTP ${status}`);
+      const items = json.map((c) => ({
+        id: c.Id.slice(0, 12),
+        name: ((c.Names && c.Names[0]) || c.Id.slice(0, 12)).replace(/^\//, ''),
+        image: c.Image || '',
+        state: c.State || 'unknown',
+        status: c.Status || '',
+      })).sort((a, b) => ((a.state === 'running') === (b.state === 'running')
+        ? a.name.localeCompare(b.name)
+        : a.state === 'running' ? -1 : 1));
+      return { items };
+    },
+  },
+
   weather: {
     label: 'Weather',
     defaultInterval: 900,
@@ -1220,6 +1266,26 @@ app.post('/api/requests/:id/:action', async (req, res) => {
     if (!upstream.ok) return res.json({ ok: false, error: `Seerr answered HTTP ${upstream.status}` });
     const task = await runTask('jellyRequests');
     res.json({ ok: true, task });
+  } catch (e) {
+    res.json({ ok: false, error: friendlyError(e) });
+  }
+});
+
+// Container controls for the Docker card; same shape as the Seerr request
+// actions: perform the action, then hand back the freshly rerun task.
+app.post('/api/docker/:id/:action', async (req, res) => {
+  const { id, action } = req.params;
+  if (!['start', 'stop', 'restart'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action' });
+  if (!/^[a-f0-9]{12,64}$/i.test(id)) return res.status(400).json({ ok: false, error: 'Bad container id' });
+  if (!fs.existsSync(DOCKER_SOCK)) return res.status(503).json({ ok: false, error: 'The Docker socket is not mounted' });
+  try {
+    const r = await dockerRequest('POST', `/containers/${id}/${action}`);
+    // 304 means the container is already in that state, success for our purposes
+    if ((r.status >= 200 && r.status < 300) || r.status === 304) {
+      const task = await runTask('docker');
+      return res.json({ ok: true, task });
+    }
+    res.json({ ok: false, error: (r.json && r.json.message) || `Docker answered HTTP ${r.status}` });
   } catch (e) {
     res.json({ ok: false, error: friendlyError(e) });
   }
