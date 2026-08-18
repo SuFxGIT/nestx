@@ -265,6 +265,7 @@ const CARD_SETTINGS = {
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   calendar: { fitContent: [true, false], lookAhead: [3, 7, 14, 30] },
   indexers: { fitContent: [true, false] },
+  userStats: { sortBy: ['plays', 'duration', 'name'], fitContent: [true, false] },
   showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false] },
 };
 
@@ -653,6 +654,36 @@ const TASKS = {
     },
   },
 
+  userStats: {
+    label: 'User stats',
+    defaultInterval: 900,
+    ready(cfg) {
+      const i = cfg.integrations.tautulli;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const integration = cfg.integrations.tautulli;
+      const url = normalizeUrl(integration.url);
+      const { res, json } = await request(
+        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_users_table&order_column=plays&order_dir=desc&length=50`
+      );
+      if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
+      const r = json && json.response;
+      if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
+      const items = ((r.data && r.data.data) || [])
+        .map((u) => ({
+          id: u.user_id,
+          name: u.friendly_name || u.username || 'Unknown',
+          thumb: typeof u.user_thumb === 'string' && /^https?:\/\//i.test(u.user_thumb) ? u.user_thumb : '',
+          plays: Number(u.plays) || 0,
+          seconds: Number(u.duration) || 0,
+          lastSeen: u.last_seen ? Number(u.last_seen) * 1000 : null,
+        }))
+        .filter((u) => u.plays > 0);
+      return { items };
+    },
+  },
+
   jellyRequests: {
     label: 'Jelly requests',
     defaultInterval: 300,
@@ -870,7 +901,9 @@ const TASKS = {
         failing: failing.has(i.id),
         grabs: byId[i.id] ? byId[i.id].grabs : null,
         queries: byId[i.id] ? byId[i.id].queries : null,
-      })).sort((a, b) => (a.enabled === b.enabled ? a.name.localeCompare(b.name) : a.enabled ? -1 : 1));
+      })).sort((a, b) => (a.enabled === b.enabled
+        ? ((b.grabs || 0) - (a.grabs || 0) || a.name.localeCompare(b.name))
+        : a.enabled ? -1 : 1));
       return { items };
     },
   },

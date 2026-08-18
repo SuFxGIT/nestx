@@ -32,6 +32,7 @@ export const TASK_DEFS = [
   { id: 'activeStreams', label: 'Active streams', sourceName: 'Tautulli', desc: 'Feeds the Active streams card', defaultInterval: 60 },
   { id: 'recentlyAdded', label: 'Recently added', sourceName: 'Tautulli', desc: 'Feeds the Recently added card', defaultInterval: 300 },
   { id: 'watchHistory', label: 'Watch history', sourceName: 'Tautulli', desc: 'Feeds the Watch history card', defaultInterval: 300 },
+  { id: 'userStats', label: 'User stats', sourceName: 'Tautulli', desc: 'Feeds the User stats card', defaultInterval: 900 },
   { id: 'jellyRequests', label: 'Jelly requests', sourceName: 'Seerr', desc: 'Feeds the Jelly requests card', defaultInterval: 300 },
   { id: 'downloads', label: 'Downloads', sourceName: 'SABnzbd', desc: 'Feeds the Downloads card', defaultInterval: 30 },
   { id: 'speedtests', label: 'Speed tests', sourceName: 'Speedtest Tracker', desc: 'Feeds the Speed tests card', defaultInterval: 1800 },
@@ -315,6 +316,13 @@ export function intervalLabel(secs: number): string {
 
 export function formatSizeMb(mb: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`
+}
+
+export function formatWatchTime(seconds: number): string {
+  const h = Math.floor(seconds / 3600)
+  if (h >= 48) return `${Math.floor(h / 24)}d ${h % 24}h`
+  if (h >= 1) return `${h}h ${Math.floor((seconds % 3600) / 60)}m`
+  return `${Math.max(1, Math.floor(seconds / 60))}m`
 }
 
 export function formatMbps(mbps: number): string {

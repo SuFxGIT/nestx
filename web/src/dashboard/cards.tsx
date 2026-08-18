@@ -13,7 +13,7 @@ import { Film, Tv, Play, Pause, LoaderCircle } from 'lucide-react'
 import { artUrl, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
-  formatAgo, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS,
+  formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS,
 } from '@/lib/store'
 
 // ---------- shared bits ----------
@@ -516,6 +516,62 @@ function IndexersBody() {
   )
 }
 
+// ---------- user stats ----------
+
+const USER_SORTS: Record<string, (a: any, b: any) => number> = {
+  plays: (a, b) => b.plays - a.plays,
+  duration: (a, b) => b.seconds - a.seconds,
+  name: (a, b) => a.name.localeCompare(b.name),
+}
+
+function UserStatsCount() {
+  const entry = useEntry('userStats')
+  if (!entry || !entry.ok || !entry.data.items.length) return null
+  return <>{entry.data.items.length} users</>
+}
+
+function UserStatsBody() {
+  const entry = useEntry('userStats')
+  const sortBy = useStore((s) => cardSetting('userStats', 'sortBy', 'plays'))
+  const gate = CardStates({ entry, connectText: 'Connect Tautulli to see who watches the most.' })
+  if (gate) return gate
+  const items = [...(entry.data.items as any[])].sort(USER_SORTS[sortBy] || USER_SORTS.plays)
+  if (!items.length) return <EmptyNest text="No plays recorded yet" />
+  return (
+    <>
+      {items.map((u) => (
+        <ListRow
+          key={u.id}
+          lead={u.thumb
+            ? <img className="us-avatar" src={u.thumb} alt="" loading="lazy" draggable={false} />
+            : <div className="us-noavatar">{(u.name || '?')[0].toUpperCase()}</div>}
+          title={u.name}
+          titleRight={<Chip>{u.plays} plays</Chip>}
+          subLeft={`${formatWatchTime(u.seconds)} watched`}
+          subRight={u.lastSeen ? agoChip(u.lastSeen) : null}
+        />
+      ))}
+    </>
+  )
+}
+
+function UserStatsSettings() {
+  const sortBy = useStore((s) => cardSetting('userStats', 'sortBy', 'plays'))
+  return (
+    <FieldGroup>
+      <Field>
+        <FieldLabel>Sort by</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[sortBy]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('userStats', { sortBy: v[0] }) }}>
+          <ToggleGroupItem value="plays">Most plays</ToggleGroupItem>
+          <ToggleGroupItem value="duration">Watch time</ToggleGroupItem>
+          <ToggleGroupItem value="name">Name</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      <FitField cardId="userStats" />
+    </FieldGroup>
+  )
+}
+
 // ---------- poster showcase ----------
 
 function buildShowcaseSlides(data: any, pin: boolean): any[] | null {
@@ -640,7 +696,7 @@ function SpeedtestRunButton() {
 
 function IndexersTestButton() {
   return (
-    <HeaderActionButton label="Test" busyLabel="Testing…" onRun={async () => {
+    <HeaderActionButton label="Run test" busyLabel="Running…" onRun={async () => {
       let resp: any
       try { resp = await testAllIndexers() } catch { resp = { ok: false, error: 'The NestX server is unreachable' } }
       if (resp.ok) {
@@ -765,6 +821,7 @@ export const CARDS: Record<string, {
   activeStreams: { title: 'Active streams', Body: ActiveStreamsBody, Count: ActiveStreamsCount, Settings: ActiveStreamsSettings },
   recentlyAdded: { title: 'Recently added', Body: RecentlyAddedBody, Count: RecentlyAddedCount, Settings: RecentlyAddedSettings },
   watchHistory: { title: 'Watch history', Body: WatchHistoryBody, Count: WatchHistoryCount, Settings: WatchHistorySettings },
+  userStats: { title: 'User stats', Body: UserStatsBody, Count: UserStatsCount, Settings: UserStatsSettings },
   jellyRequests: { title: 'Jelly requests', Body: JellyRequestsBody, Count: JellyRequestsCount, Settings: () => <FieldGroup><FitField cardId="jellyRequests" /></FieldGroup> },
   downloads: { title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: () => <ListCompactSettings cardId="downloads" /> },
   speedtests: { title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: () => <ListCompactSettings cardId="speedtests" />, HeaderAction: SpeedtestRunButton },
