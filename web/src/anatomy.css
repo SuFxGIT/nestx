@@ -109,6 +109,12 @@
 
 html { color-scheme: dark; }
 
+/* everything clickable gets the pointing cursor (Tailwind preflight defaults buttons to arrow) */
+button:not(:disabled),
+[role="button"]:not(:disabled) {
+  cursor: pointer;
+}
+
 /* scroll bars are hidden by default (Settings → General to show them);
    every surface stays scrollable — only the bars disappear */
 html.hide-scrollbars,
@@ -1111,30 +1117,40 @@ html.no-card-scroll .widget-body { overflow-y: hidden; }
 
 /* bookmark tiles */
 
-.bm-tile {
+/* bookmarks float: no card ground, just the icon with its name beneath */
+.grid-stack-item-content.bm-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   padding: 8px;
   cursor: pointer;
-  transition: border-color 0.15s ease;
+  background: none;
+  border: none;
 }
 
-.view:not(.editing) .bm-tile:hover {
-  border-color: color-mix(in srgb, var(--nx-accent) 45%, var(--nx-line-soft));
+/* a grab affordance while arranging the grid */
+.view.editing .grid-stack-item-content.bm-tile {
+  border: 1px dashed var(--nx-line);
 }
 
 .bm-icon {
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   object-fit: contain;
+  transition: transform 0.15s ease;
+}
+
+.view:not(.editing) .bm-tile:hover .bm-icon,
+.view:not(.editing) .bm-tile:hover .bm-noicon {
+  transform: scale(1.08);
 }
 
 .bm-noicon {
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
+  transition: transform 0.15s ease;
   display: grid;
   place-items: center;
   background: var(--nx-surface-2);

@@ -236,7 +236,7 @@ function BookmarkTileContent({ bookmarkId, gsId, editMode }: { bookmarkId: strin
     <div className="bm-inner" role="link" tabIndex={0} title={bm.url} onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter') open() }}>
       {bm.icon ? <img className="bm-icon" src={bm.icon} alt="" draggable={false} /> : <div className="bm-noicon">{(bm.name || '?')[0]}</div>}
-      <span className="bm-name">{bm.name || bm.url}</span>
+      {bm.showName !== false ? <span className="bm-name">{bm.name || bm.url}</span> : null}
       <button type="button" className="input-btn widget-act act-3 bm-remove" title="Remove from this tab"
         aria-label={`Remove ${bm.name || 'bookmark'} from this tab`}
         onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}

@@ -6,6 +6,7 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { uploadBookmarkIcon } from '@/lib/api'
 import {
@@ -61,6 +62,7 @@ function BookmarkDialog({ bm, onClose }: { bm: any | null; onClose: () => void }
   const [name, setName] = useState(bm?.name || '')
   const [url, setUrl] = useState(bm?.url || '')
   const [icon, setIcon] = useState<string>(bm?.icon || '')
+  const [showName, setShowName] = useState<boolean>(bm ? bm.showName !== false : true)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string>('')
   const [error, setError] = useState('')
@@ -101,7 +103,7 @@ function BookmarkDialog({ bm, onClose }: { bm: any | null; onClose: () => void }
         if (!up.ok || !up.url) { setError(up.error || 'Upload failed'); return }
         finalIcon = up.url
       }
-      const entry = { id, name: name.trim().slice(0, 40), url: trimmedUrl, icon: finalIcon }
+      const entry = { id, name: name.trim().slice(0, 40), showName, url: trimmedUrl, icon: finalIcon }
       const bookmarks = editing
         ? getState().config.bookmarks.map((b: any) => (b.id === id ? entry : b))
         : [...getState().config.bookmarks, entry]
@@ -134,6 +136,13 @@ function BookmarkDialog({ bm, onClose }: { bm: any | null; onClose: () => void }
               <FieldDescription>PNG, JPEG, WebP, GIF, or ICO, stored in NestX’s data folder.</FieldDescription>
             </Field>
             {(icon || preview) ? <Button variant="ghost" size="sm" onClick={clearIcon}>Remove icon</Button> : null}
+          </div>
+          <div className="flex items-center justify-between gap-6">
+            <div>
+              <div className="text-[13px] font-medium">Show name</div>
+              <p className="text-muted-foreground text-xs">Display the bookmark's name under its icon on the dashboard</p>
+            </div>
+            <Switch checked={showName} onCheckedChange={(v: boolean) => setShowName(v)} />
           </div>
           {error ? <p className="text-destructive text-sm">{error}</p> : null}
         </div>

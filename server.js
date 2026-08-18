@@ -106,6 +106,7 @@ function sanitizeBookmarks(list) {
     out.push({
       id: b.id,
       name: typeof b.name === 'string' ? b.name.trim().slice(0, 40) : '',
+      showName: b.showName !== false,
       url: url.slice(0, 500),
       icon: icon && (
         (icon.length <= 220000 && ICON_DATA_URI_RE.test(icon)) ||
