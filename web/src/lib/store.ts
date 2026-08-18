@@ -54,12 +54,9 @@ export const INTERVAL_PRESETS = [
 ]
 
 export const THEMES = [
-  { id: 'canopy', name: 'Night Canopy', desc: 'Deep pine and egg amber — the default.', sw: { bg: '#0e1411', surface: '#151d19', text: '#e9ede7', muted: '#90a295', accent: '#e8a33d', ok: '#3ddc64', err: '#ff5c47' } },
+  { id: 'ember', name: 'Ember', desc: 'Warm charcoal and banked-fire orange — the default.', sw: { bg: '#181616', surface: '#1d1614', text: '#ede7e3', muted: '#a39288', accent: '#e0763a', ok: '#4fdd66', err: '#ff4f43' } },
+  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent.', sw: { bg: '#181616', surface: '#151a21', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#2ee08a', err: '#ff5d52' } },
   { id: 'dawn', name: 'First Light', desc: 'Warm paper and straw for daylight rooms.', sw: { bg: '#f4f1e8', surface: '#fbf9f3', text: '#262d24', muted: '#6d745f', accent: '#b0730f', ok: '#13a544', err: '#dd2f1f' } },
-  { id: 'slate', name: 'Midnight Slate', desc: 'Cool graphite with a glacier-blue accent.', sw: { bg: '#0e1116', surface: '#151a21', text: '#e6e9ee', muted: '#8d99a8', accent: '#6ea8f7', ok: '#2ee08a', err: '#ff5d52' } },
-  { id: 'ember', name: 'Ember', desc: 'Warm charcoal and banked-fire orange.', sw: { bg: '#151010', surface: '#1d1614', text: '#ede7e3', muted: '#a39288', accent: '#e0763a', ok: '#4fdd66', err: '#ff4f43' } },
-  { id: 'moss', name: 'Mossbed', desc: 'Green on green, only the lichen glows.', sw: { bg: '#0c110c', surface: '#131a12', text: '#e7ece5', muted: '#8fa189', accent: '#97c46a', ok: '#3ee06a', err: '#ff6248' } },
-  { id: 'plum', name: 'Plum Dusk', desc: 'Violet dusk with a heather accent.', sw: { bg: '#120f16', surface: '#191521', text: '#eae6ef', muted: '#9a91a8', accent: '#b88ae0', ok: '#3ce072', err: '#ff5a4d' } },
 ]
 
 export const WIDGET_DEFAULTS: Record<string, any> = {
@@ -73,7 +70,7 @@ export const MEDIA_TYPE_LABELS: Record<string, string> = {
   movie: 'Movie', episode: 'Episode', season: 'Season', show: 'Series', album: 'Album', track: 'Track',
 }
 
-export const DEFAULT_BACKGROUND = { type: 'color', color: '#0f1013', from: '#0f1013', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0 }
+export const DEFAULT_BACKGROUND = { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0 }
 export const DEFAULT_TOPBAR = { style: 'theme', color: '#101014', blur: true }
 export const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one' }
 
@@ -173,7 +170,7 @@ export function currentWidgets(): Record<string, any> {
 }
 
 export function currentTheme(): string {
-  return state.config.appearance.theme || 'canopy'
+  return state.config.appearance.theme || 'ember'
 }
 
 export function currentBackground(): any {

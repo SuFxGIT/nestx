@@ -1,23 +1,23 @@
 /* NestX themes — every theme redefines the same token set; components only use tokens. */
 
 :root {
-  /* Night Canopy (default): deep pine + egg amber */
-  --nx-bg: #0e1411;
-  --nx-surface: #151d19;
-  --nx-surface-2: #1a241f;
-  --nx-line: #263129;
-  --nx-line-soft: #1f2a24;
-  --nx-text: #e9ede7;
-  --nx-muted: #90a295;
-  --nx-faint: #5f7066;
-  --nx-accent: #e8a33d;
-  --nx-accent-bright: #f2b558;
-  --nx-on-accent: #171307;
-  --nx-ok: #3ddc64;
-  --nx-err: #ff5c47;
-  --nx-twig1: #33422f;
-  --nx-twig2: #46583f;
-  --nx-twig3: #5c714f;
+  /* Ember (default): warm charcoal + banked-fire orange */
+  --nx-bg: #181616;
+  --nx-surface: #1d1614;
+  --nx-surface-2: #241b18;
+  --nx-line: #3a2c26;
+  --nx-line-soft: #2e221e;
+  --nx-text: #ede7e3;
+  --nx-muted: #a39288;
+  --nx-faint: #6f6058;
+  --nx-accent: #e0763a;
+  --nx-accent-bright: #ef8d55;
+  --nx-on-accent: #1c0f06;
+  --nx-ok: #4fdd66;
+  --nx-err: #ff4f43;
+  --nx-twig1: #3f2d24;
+  --nx-twig2: #54392a;
+  --nx-twig3: #6b4630;
 
   /* derived */
   --nx-accent-soft: color-mix(in srgb, var(--nx-accent) 13%, transparent);
@@ -56,7 +56,7 @@
 
 :root[data-theme="slate"] {
   /* Midnight Slate: cool graphite + glacier blue */
-  --nx-bg: #0e1116;
+  --nx-bg: #181616;
   --nx-surface: #151a21;
   --nx-surface-2: #1a2029;
   --nx-line: #29323e;
@@ -76,7 +76,7 @@
 
 :root[data-theme="ember"] {
   /* Ember: warm charcoal + banked-fire orange */
-  --nx-bg: #151010;
+  --nx-bg: #181616;
   --nx-surface: #1d1614;
   --nx-surface-2: #241b18;
   --nx-line: #3a2c26;
@@ -94,49 +94,9 @@
   --nx-twig3: #6b4630;
 }
 
-:root[data-theme="moss"] {
-  /* Mossbed: green on green, lichen accent */
-  --nx-bg: #0c110c;
-  --nx-surface: #131a12;
-  --nx-surface-2: #182017;
-  --nx-line: #283426;
-  --nx-line-soft: #202b1f;
-  --nx-text: #e7ece5;
-  --nx-muted: #8fa189;
-  --nx-faint: #5e7059;
-  --nx-accent: #97c46a;
-  --nx-accent-bright: #abd57f;
-  --nx-on-accent: #101507;
-  --nx-ok: #3ee06a;
-  --nx-err: #ff6248;
-  --nx-twig1: #26331f;
-  --nx-twig2: #35462b;
-  --nx-twig3: #465a38;
-}
 
-:root[data-theme="plum"] {
-  /* Plum Dusk: violet dusk + heather */
-  --nx-bg: #120f16;
-  --nx-surface: #191521;
-  --nx-surface-2: #1f1a28;
-  --nx-line: #322a40;
-  --nx-line-soft: #282133;
-  --nx-text: #eae6ef;
-  --nx-muted: #9a91a8;
-  --nx-faint: #675e76;
-  --nx-accent: #b88ae0;
-  --nx-accent-bright: #caa2ec;
-  --nx-on-accent: #170d20;
-  --nx-ok: #3ce072;
-  --nx-err: #ff5a4d;
-  --nx-twig1: #2e2539;
-  --nx-twig2: #3d3150;
-  --nx-twig3: #4e3f66;
-}
-
-
-/* ---- shadcn semantic vars resolve from NestX tokens, so all six themes
-   drive shadcn components automatically ---- */
+/* ---- shadcn semantic vars resolve from NestX tokens, so every theme
+   drives shadcn components automatically ---- */
 :root, :root[data-theme] {
   --background: var(--nx-bg);
   --foreground: var(--nx-text);

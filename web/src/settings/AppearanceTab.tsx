@@ -46,7 +46,7 @@ function ThemeSection() {
               </div>
               <div className="flex items-center gap-2 text-[13px] font-medium">
                 {t.name}
-                {t.id === 'canopy' ? <span className="text-muted-foreground rounded-full border px-2 font-mono text-[10px]">default</span> : null}
+                {t.id === 'ember' ? <span className="text-muted-foreground rounded-full border px-2 font-mono text-[10px]">default</span> : null}
               </div>
               <div className="text-muted-foreground text-xs">{t.desc}</div>
               <div className="flex gap-1.5">

@@ -34,6 +34,13 @@ function loadConfig() {
   if (!cfg.widgets || typeof cfg.widgets !== 'object') cfg.widgets = {};
   if (!cfg.general || typeof cfg.general !== 'object') cfg.general = sanitizeGeneral(null);
   if (!cfg.appearance || typeof cfg.appearance !== 'object') cfg.appearance = {};
+  // retired themes (canopy, moss, plum) fall back to the default
+  if (cfg.appearance.theme && !THEME_IDS.includes(cfg.appearance.theme)) cfg.appearance.theme = 'ember';
+  // default-shaped backgrounds follow the theme now that every theme carries the shared ground
+  const bg = cfg.appearance.background;
+  if (bg && bg.type === 'color' && ['#0f1013', '#181616'].includes(String(bg.color).toLowerCase())) {
+    bg.type = 'theme';
+  }
   // pre-rename configs stored activeStreams' list mode as 'normal'
   if (cfg.cards.activeStreams && cfg.cards.activeStreams.viewMode === 'normal') {
     cfg.cards.activeStreams.viewMode = 'list';
@@ -221,10 +228,10 @@ function sanitizeWidgets(w) {
   };
 }
 
-const THEME_IDS = ['canopy', 'dawn', 'slate', 'ember', 'moss', 'plum'];
+const THEME_IDS = ['dawn', 'slate', 'ember'];
 const BG_TYPES = ['theme', 'color', 'gradient', 'image'];
 const BG_ANGLES = ['180deg', '90deg', '135deg', '45deg'];
-const DEFAULT_BG_COLOR = '#0f1013'; // near-black, deliberately not pure black
+const DEFAULT_BG_COLOR = '#181616'; // near-black, deliberately not pure black
 
 function isHexColor(v) {
   return typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v);
@@ -235,7 +242,7 @@ function sanitizeBackground(b) {
   const opacity = Math.round(Number(b.opacity));
   const blur = Math.round(Number(b.blur));
   return {
-    type: BG_TYPES.includes(b.type) ? b.type : 'color',
+    type: BG_TYPES.includes(b.type) ? b.type : 'theme',
     color: isHexColor(b.color) ? b.color : DEFAULT_BG_COLOR,
     from: isHexColor(b.from) ? b.from : DEFAULT_BG_COLOR,
     to: isHexColor(b.to) ? b.to : '#1a1f2b',
@@ -1028,7 +1035,7 @@ app.post('/api/config', (req, res) => {
     cfg.appearance = {
       theme: THEME_IDS.includes(body.appearance.theme)
         ? body.appearance.theme
-        : (cfg.appearance.theme || 'canopy'),
+        : (THEME_IDS.includes(cfg.appearance.theme) ? cfg.appearance.theme : 'ember'),
       background: sanitizeBackground(
         body.appearance.background !== undefined ? body.appearance.background : cfg.appearance.background
       ),
