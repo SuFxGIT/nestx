@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
@@ -128,25 +129,25 @@ function CardsTab() {
                 </div>
                 <p className="text-muted-foreground text-xs leading-snug">{card.desc}</p>
               </div>
-              <ToggleGroup
-                variant="outline"
-                size="sm"
-                multiple
-                className="shrink-0"
-                value={dashboards.filter((d) => d.layout.some((n: any) => n.id === id)).map((d) => d.id)}
-                onValueChange={async (values: any[]) => {
-                  const next = currentDashboards().map((dash) => {
-                    const has = dash.layout.some((n: any) => n.id === id)
-                    const wants = values.includes(dash.id)
-                    if (has === wants) return dash
-                    if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => n.id !== id) }
-                    return { ...dash, layout: placeInLayout(dash.layout, id, DEFAULT_CARD_SIZE) }
-                  })
-                  await saveDashboards(next)
-                }}
-              >
-                {dashboards.map((d) => <ToggleGroupItem key={d.id} value={d.id}>{d.name}</ToggleGroupItem>)}
-              </ToggleGroup>
+              <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5">
+                {dashboards.map((d) => (
+                  <label key={d.id} className="flex cursor-pointer items-center gap-1.5 text-[13px]">
+                    <Checkbox
+                      checked={d.layout.some((n: any) => n.id === id)}
+                      onCheckedChange={async (wants: boolean) => {
+                        await saveDashboards(currentDashboards().map((dash) => {
+                          if (dash.id !== d.id) return dash
+                          const has = dash.layout.some((n: any) => n.id === id)
+                          if (has === wants) return dash
+                          if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => n.id !== id) }
+                          return { ...dash, layout: placeInLayout(dash.layout, id, DEFAULT_CARD_SIZE) }
+                        }))
+                      }}
+                    />
+                    {d.name}
+                  </label>
+                ))}
+              </div>
             </div>
           )
         })}
