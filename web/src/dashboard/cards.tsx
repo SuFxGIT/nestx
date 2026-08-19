@@ -111,7 +111,9 @@ function ActiveStreamsBody() {
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see who is watching.' })
   if (gate) return gate
   const sessions = entry.data.sessions as any[]
-  if (!sessions.length) return <EmptyNest text="No active streams" />
+  // Nothing playing is the normal state, so the body stays empty: no art, no line of
+  // text, which lets fit to content collapse the card down to its header.
+  if (!sessions.length) return null
   if (compact) {
     return (
       <>
@@ -379,7 +381,8 @@ function DownloadsBody() {
   const gate = CardStates({ entry, connectText: 'Connect SABnzbd to watch your downloads.' })
   if (gate) return gate
   const items = entry.data.items as any[]
-  if (!items.length) return <EmptyNest text="The queue is empty" />
+  // An empty queue is the normal state, the body collapses instead of announcing it.
+  if (!items.length) return null
   if (compact) {
     return (
       <>

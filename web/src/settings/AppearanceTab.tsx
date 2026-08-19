@@ -55,20 +55,35 @@ function ThemeSection() {
   )
 }
 
+// Base UI reports a one-thumb slider as a plain number, so every handler normalizes
+// first: reading v[0] off a number yields undefined, which blanks the thumb.
+function scalar(v: number | readonly number[]): number {
+  return Array.isArray(v) ? v[0] : (v as number)
+}
+
+function num(v: any, fallback: number): number {
+  const n = Number(v)
+  return Number.isFinite(n) ? n : fallback
+}
+
 function ColorSwatchInput({ id, label, value, onCommit }: { id: string; label: string; value: string; onCommit: (v: string) => void }) {
   const [local, setLocal] = useState<string | null>(null)
   return (
     <Field className="w-fit">
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <input
-        id={id}
-        type="color"
-        value={local ?? value}
-        aria-label={label}
-        className="border-input h-8 w-12 cursor-pointer rounded-md border bg-transparent p-1"
-        onChange={(e) => setLocal(e.target.value)}
-        onBlur={(e) => { onCommit(e.target.value); setLocal(null) }}
-      />
+      {/* Field stretches its direct children to full width, which would size the swatch
+          to the label text, so the input sits inside a wrapper and keeps its own size. */}
+      <div>
+        <input
+          id={id}
+          type="color"
+          value={local ?? value}
+          aria-label={label}
+          className="border-input h-8 w-12 cursor-pointer rounded-md border bg-transparent p-1"
+          onChange={(e) => setLocal(e.target.value)}
+          onBlur={(e) => { onCommit(e.target.value); setLocal(null) }}
+        />
+      </div>
     </Field>
   )
 }
@@ -166,16 +181,16 @@ function BackgroundSection() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
-                <FieldLabel>Opacity <span className="text-muted-foreground font-mono text-xs">{cur.opacity}%</span></FieldLabel>
-                <Slider min={10} max={100} step={1} value={[cur.opacity]}
-                  onValueChange={(v: number[]) => setLocal({ ...cur, opacity: v[0] })}
-                  onValueCommitted={(v: number[]) => commit({ ...cur, opacity: v[0] })} />
+                <FieldLabel>Opacity <span className="text-muted-foreground font-mono text-xs">{num(cur.opacity, 100)}%</span></FieldLabel>
+                <Slider min={10} max={100} step={1} value={num(cur.opacity, 100)}
+                  onValueChange={(v: any) => setLocal({ ...cur, opacity: scalar(v) })}
+                  onValueCommitted={(v: any) => commit({ ...cur, opacity: scalar(v) })} />
               </Field>
               <Field>
-                <FieldLabel>Blur <span className="text-muted-foreground font-mono text-xs">{cur.blur}px</span></FieldLabel>
-                <Slider min={0} max={40} step={1} value={[cur.blur]}
-                  onValueChange={(v: number[]) => setLocal({ ...cur, blur: v[0] })}
-                  onValueCommitted={(v: number[]) => commit({ ...cur, blur: v[0] })} />
+                <FieldLabel>Blur <span className="text-muted-foreground font-mono text-xs">{num(cur.blur, 0)}px</span></FieldLabel>
+                <Slider min={0} max={40} step={1} value={num(cur.blur, 0)}
+                  onValueChange={(v: any) => setLocal({ ...cur, blur: scalar(v) })}
+                  onValueCommitted={(v: any) => commit({ ...cur, blur: scalar(v) })} />
               </Field>
             </div>
           </div>
