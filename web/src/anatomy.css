@@ -1011,6 +1011,16 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 
 .cal-dow { font-size: 8px; color: var(--nx-muted); letter-spacing: 0.08em; }
 
+/* a release landing today gets the accent treatment */
+.cal-date.today {
+  border-color: color-mix(in srgb, var(--nx-accent) 55%, transparent);
+  background: var(--nx-accent-soft);
+}
+
+.cal-date.today .cal-day { color: var(--nx-accent); }
+
+.cal-date.today .cal-dow { color: var(--nx-accent); font-weight: 700; }
+
 /* approve / reject controls on pending requests */
 .req-actions { display: flex; gap: 5px; }
 

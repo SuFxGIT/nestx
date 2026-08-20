@@ -473,6 +473,20 @@ function SpeedtestsBody() {
 const CAL_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 const CAL_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 
+// Intl.RelativeTimeFormat with numeric:'auto' produces the words themselves:
+// "today", "yesterday", "tomorrow" in the browser's language.
+const REL_DAY = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+
+function calDayDiff(when: number): number {
+  const startOf = (t: number) => new Date(t).setHours(0, 0, 0, 0)
+  return Math.round((startOf(when) - startOf(Date.now())) / 86400000)
+}
+
+function relDayLabel(diff: number): string {
+  const s = REL_DAY.format(diff, 'day')
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
 function CalendarCount() {
   const entry = useEntry('calendar')
   const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
@@ -493,12 +507,15 @@ function CalendarBody() {
       <>
         {items.map((i) => {
           const d = new Date(i.when)
+          const diff = calDayDiff(i.when)
           return (
             <CompactRow key={i.id} primary={i.title} primaryTitle={i.info || ''}
               lead={<Chip tone={i.mediaType === 'movie' ? 'film' : 'tv'} icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
               badges={<>
                 {i.is4k ? <Chip tone="gold">4K</Chip> : null}
-                <Chip>{CAL_MONTHS[d.getMonth()]} {d.getDate()}</Chip>
+                {Math.abs(diff) <= 1
+                  ? <Chip tone={diff === 0 ? 'warn' : ''}>{relDayLabel(diff)}</Chip>
+                  : <Chip>{CAL_MONTHS[d.getMonth()]} {d.getDate()}</Chip>}
                 <Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>
               </>} />
           )
@@ -510,14 +527,15 @@ function CalendarBody() {
     <>
       {items.map((i) => {
         const d = new Date(i.when)
+        const diff = calDayDiff(i.when)
         return (
           <ListRow
             key={i.id}
             lead={
-              <div className="cal-date" title={d.toLocaleDateString()}>
+              <div className={'cal-date' + (diff === 0 ? ' today' : '')} title={d.toLocaleDateString()}>
                 <span className="cal-month">{CAL_MONTHS[d.getMonth()]}</span>
                 <span className="cal-day">{d.getDate()}</span>
-                <span className="cal-dow">{CAL_DAYS[d.getDay()]}</span>
+                <span className="cal-dow">{diff === 0 ? 'TODAY' : CAL_DAYS[d.getDay()]}</span>
               </div>
             }
             title={i.title}
@@ -526,7 +544,10 @@ function CalendarBody() {
               <Chip tone={i.mediaType === 'movie' ? 'film' : 'tv'} icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>
             </>}
             subLeft={i.info}
-            subRight={<Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>}
+            subRight={<>
+              {Math.abs(diff) <= 1 ? <Chip tone={diff === 0 ? 'warn' : ''}>{relDayLabel(diff)}</Chip> : null}
+              <Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>
+            </>}
           />
         )
       })}
@@ -859,7 +880,9 @@ function buildShowcaseSlides(data: any, pin: boolean): any[] | null {
   }
   const cal = data?.calendar
   if (!cal || !cal.ok) return null
-  return cal.data.items.filter((i: any) => i.poster).slice(0, 15).map((i: any) => ({
+  // the showcase spotlights what's coming; look-behind items stay on the calendar card
+  const todayStart = new Date().setHours(0, 0, 0, 0)
+  return cal.data.items.filter((i: any) => i.poster && i.when >= todayStart).slice(0, 15).map((i: any) => ({
     key: i.id,
     poster: i.poster,
     title: i.title,
@@ -1087,23 +1110,34 @@ function RequestsSettings() {
 
 function CalendarSettings() {
   const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
+  const lookBehind = useStore((s) => cardSetting('calendar', 'lookBehind', 0))
+  const saveAndRefetch = async (patch: any) => {
+    if (await saveCardSettings('calendar', patch)) {
+      try { await runTask('calendar') } catch {}
+      refreshData()
+    }
+  }
   return (
     <FieldGroup>
       <CalendarViewField />
       <Field>
         <FieldLabel>How far to look ahead</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[String(lookAhead)]} onValueChange={async (v: any[]) => {
-          if (!v[0]) return
-          if (await saveCardSettings('calendar', { lookAhead: Number(v[0]) })) {
-            try { await runTask('calendar') } catch {}
-            refreshData()
-          }
-        }}>
+        <ToggleGroup variant="outline" size="sm" value={[String(lookAhead)]} onValueChange={(v: any[]) => { if (v[0]) saveAndRefetch({ lookAhead: Number(v[0]) }) }}>
           <ToggleGroupItem value="3">3 days</ToggleGroupItem>
           <ToggleGroupItem value="7">1 week</ToggleGroupItem>
           <ToggleGroupItem value="14">2 weeks</ToggleGroupItem>
           <ToggleGroupItem value="30">1 month</ToggleGroupItem>
         </ToggleGroup>
+      </Field>
+      <Field>
+        <FieldLabel>How far to look behind</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[String(lookBehind)]} onValueChange={(v: any[]) => { if (v[0]) saveAndRefetch({ lookBehind: Number(v[0]) }) }}>
+          <ToggleGroupItem value="0">None</ToggleGroupItem>
+          <ToggleGroupItem value="3">3 days</ToggleGroupItem>
+          <ToggleGroupItem value="5">5 days</ToggleGroupItem>
+          <ToggleGroupItem value="7">1 week</ToggleGroupItem>
+        </ToggleGroup>
+        <FieldDescription>Recent releases stay on the card; today's are highlighted.</FieldDescription>
       </Field>
       <FitField cardId="calendar" />
     </FieldGroup>

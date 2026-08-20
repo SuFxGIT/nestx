@@ -295,7 +295,7 @@ const CARD_SETTINGS = {
   jellyRequests: { viewMode: ['list', 'posters'], fitContent: [true, false] },
   downloads: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
-  calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30] },
+  calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30], lookBehind: [0, 3, 5, 7] },
   indexers: { fitContent: [true, false] },
   userStats: { sortBy: ['plays', 'duration', 'name'], timeRange: ['all', '7', '30', '90'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   libraryStats: { typeFilter: ['all', 'movie', 'show', 'artist'], sortBy: ['name', 'count'], viewMode: ['list', 'compact'], fitContent: [true, false] },
@@ -930,7 +930,10 @@ const TASKS = {
     },
     async run(cfg) {
       const days = (cfg.cards.calendar && Number(cfg.cards.calendar.lookAhead)) || 14;
-      const start = new Date();
+      // look behind starts the range in the past; the window always opens at
+      // midnight so releases from earlier today count as "today"
+      const behind = (cfg.cards.calendar && Number(cfg.cards.calendar.lookBehind)) || 0;
+      const start = new Date(new Date().setHours(0, 0, 0, 0) - behind * 86400000);
       const end = new Date(Date.now() + days * 86400000);
       const range = `start=${start.toISOString()}&end=${end.toISOString()}`;
       const items = [];
