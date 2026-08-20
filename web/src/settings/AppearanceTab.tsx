@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { uploadBackgroundImage } from '@/lib/api'
 import {
   useStore, saveAppearance, currentTheme, currentBackground, currentTopbar,
-  resolveBackground, applyBackground, THEMES,
+  resolveBackground, previewAppearance, THEMES,
 } from '@/lib/store'
 
 function ThemeSection() {
@@ -66,7 +66,7 @@ function num(v: any, fallback: number): number {
   return Number.isFinite(n) ? n : fallback
 }
 
-function ColorSwatchInput({ id, label, value, onCommit }: { id: string; label: string; value: string; onCommit: (v: string) => void }) {
+function ColorSwatchInput({ id, label, value, onCommit, onPreview }: { id: string; label: string; value: string; onCommit: (v: string) => void; onPreview?: (v: string) => void }) {
   const [local, setLocal] = useState<string | null>(null)
   return (
     <Field className="w-fit">
@@ -80,7 +80,7 @@ function ColorSwatchInput({ id, label, value, onCommit }: { id: string; label: s
           value={local ?? value}
           aria-label={label}
           className="border-input h-8 w-12 cursor-pointer rounded-md border bg-transparent p-1"
-          onChange={(e) => setLocal(e.target.value)}
+          onChange={(e) => { setLocal(e.target.value); onPreview?.(e.target.value) }}
           onBlur={(e) => { onCommit(e.target.value); setLocal(null) }}
         />
       </div>
@@ -89,17 +89,16 @@ function ColorSwatchInput({ id, label, value, onCommit }: { id: string; label: s
 }
 
 function BackgroundSection() {
-  const saved = useStore((s) => { s.config.appearance; return currentBackground() })
-  const [local, setLocal] = useState<any>(null)
+  // preview-aware: currentBackground() already merges the in-flight preview, so
+  // the section, the page, and the mini preview all follow the same value
+  const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentBackground() })
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
-  const cur = local || saved
 
   const commit = async (next: any) => {
-    setLocal(next)
     await saveAppearance({ background: next })
-    applyBackground()
   }
+  const live = (next: any) => previewAppearance({ background: next })
 
   const preview = resolveBackground(cur) || 'var(--nx-bg)'
   const isImage = cur.type === 'image' && cur.url
@@ -120,12 +119,12 @@ function BackgroundSection() {
 
         {cur.type === 'theme' && <FieldDescription>Uses the theme’s own background color.</FieldDescription>}
         {cur.type === 'color' && (
-          <ColorSwatchInput id="bg-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })} />
+          <ColorSwatchInput id="bg-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })} onPreview={(v) => live({ ...cur, color: v })} />
         )}
         {cur.type === 'gradient' && (
           <div className="flex flex-wrap items-end gap-4">
-            <ColorSwatchInput id="bg-from" label="From" value={cur.from} onCommit={(v) => commit({ ...cur, from: v })} />
-            <ColorSwatchInput id="bg-to" label="To" value={cur.to} onCommit={(v) => commit({ ...cur, to: v })} />
+            <ColorSwatchInput id="bg-from" label="From" value={cur.from} onCommit={(v) => commit({ ...cur, from: v })} onPreview={(v) => live({ ...cur, from: v })} />
+            <ColorSwatchInput id="bg-to" label="To" value={cur.to} onCommit={(v) => commit({ ...cur, to: v })} onPreview={(v) => live({ ...cur, to: v })} />
             <Field className="w-44">
               <FieldLabel>Direction</FieldLabel>
               <Select
@@ -183,13 +182,13 @@ function BackgroundSection() {
               <Field>
                 <FieldLabel>Opacity <span className="text-muted-foreground font-mono text-xs">{num(cur.opacity, 100)}%</span></FieldLabel>
                 <Slider min={10} max={100} step={1} value={num(cur.opacity, 100)}
-                  onValueChange={(v: any) => setLocal({ ...cur, opacity: scalar(v) })}
+                  onValueChange={(v: any) => live({ ...cur, opacity: scalar(v) })}
                   onValueCommitted={(v: any) => commit({ ...cur, opacity: scalar(v) })} />
               </Field>
               <Field>
                 <FieldLabel>Blur <span className="text-muted-foreground font-mono text-xs">{num(cur.blur, 0)}px</span></FieldLabel>
                 <Slider min={0} max={40} step={1} value={num(cur.blur, 0)}
-                  onValueChange={(v: any) => setLocal({ ...cur, blur: scalar(v) })}
+                  onValueChange={(v: any) => live({ ...cur, blur: scalar(v) })}
                   onValueCommitted={(v: any) => commit({ ...cur, blur: scalar(v) })} />
               </Field>
             </div>
@@ -211,12 +210,9 @@ function BackgroundSection() {
 }
 
 function TopbarSection() {
-  const saved = useStore((s) => { s.config.appearance; return currentTopbar() })
-  const [local, setLocal] = useState<any>(null)
-  const cur = local || saved
+  const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentTopbar() })
 
   const commit = async (next: any) => {
-    setLocal(next)
     await saveAppearance({ topbar: next })
   }
 
@@ -235,7 +231,8 @@ function TopbarSection() {
         {cur.style === 'theme' && <FieldDescription>A translucent strip of the theme’s ground color.</FieldDescription>}
         {cur.style === 'transparent' && <FieldDescription>The top bar disappears into the background; only its contents remain.</FieldDescription>}
         {cur.style === 'color' && (
-          <ColorSwatchInput id="tb-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })} />
+          <ColorSwatchInput id="tb-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })}
+            onPreview={(v) => previewAppearance({ topbar: { ...cur, color: v } })} />
         )}
         <div className="flex items-center justify-between gap-4">
           <div>
@@ -250,6 +247,8 @@ function TopbarSection() {
 }
 
 export function AppearanceTab() {
+  // leaving the tab drops any half-adjusted preview back to the saved look
+  useEffect(() => () => previewAppearance(null), [])
   return (
     <>
       <ThemeSection />

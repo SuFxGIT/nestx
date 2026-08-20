@@ -3,13 +3,15 @@
 
 export function NestSvg({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 200 120" role="img" aria-label="An empty nest with two eggs" className={className}>
+    <svg viewBox="0 0 200 120" role="img" aria-label="A nest with two eggs and a play button" className={className}>
       <ellipse cx="86" cy="52" rx="13" ry="17" fill="var(--nx-accent)" transform="rotate(-8 86 52)" />
       <ellipse cx="113" cy="55" rx="11.5" ry="15.5" fill="var(--nx-muted)" transform="rotate(7 113 55)" />
       <path d="M18 58 C 40 108, 160 108, 182 58" fill="none" stroke="var(--nx-twig1)" strokeWidth="9" strokeLinecap="round" />
       <path d="M34 64 C 55 100, 145 100, 166 64" fill="none" stroke="var(--nx-twig2)" strokeWidth="7" strokeLinecap="round" />
       <path d="M52 70 C 70 94, 130 94, 148 70" fill="none" stroke="var(--nx-twig3)" strokeWidth="5" strokeLinecap="round" />
       <path d="M18 58 l -12 -7 M30 70 l -13 -3 M182 58 l 12 -7 M170 70 l 13 -3" fill="none" stroke="var(--nx-twig1)" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="118" cy="74" r="13.5" fill="var(--nx-accent)" stroke="var(--nx-bg)" strokeWidth="3.5" />
+      <path d="M114.5 68.3 L114.5 79.7 L124.2 74 Z" fill="var(--nx-bg)" stroke="var(--nx-bg)" strokeWidth="2.2" strokeLinejoin="round" />
     </svg>
   )
 }

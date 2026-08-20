@@ -20,6 +20,7 @@ type BoardApi = {
   grid: () => any
   removeItem: (gsId: string) => void
   fitCard: (cardId: string) => void
+  unfitCard: (cardId: string) => void
   openSettings: (cardId: string) => void
 }
 
@@ -184,9 +185,22 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     body.style.height = prevHeight
     body.style.flex = prevFlex
     const needed = head.offsetHeight + intrinsic + 2
-    const rows = Math.max(GRID_MIN_ROWS, Math.ceil((needed + GRID_MARGIN * 2) / GRID_CELL))
+    // fitted cards may shrink below the normal 95-row floor, all the way down to
+    // just the header when the body is empty; minH follows so gridstack won't clamp
+    const rows = Math.ceil((needed + GRID_MARGIN * 2) / GRID_CELL)
     const node = itemEl.gridstackNode
-    if (node && node.h !== rows) grid.update(itemEl, { h: rows })
+    if (node && (node.h !== rows || node.minH !== Math.min(GRID_MIN_ROWS, rows))) {
+      grid.update(itemEl, { h: rows, minH: Math.min(GRID_MIN_ROWS, rows) })
+    }
+  }
+
+  // turning fit off restores the normal floor so manual resizing behaves again
+  function unfitCardById(cardId: string) {
+    const grid = gridRef.current
+    const itemEl = hostRef.current?.querySelector(`.grid-stack-item[gs-id="${cardId}"]`) as any
+    const node = itemEl?.gridstackNode
+    if (!grid || !node || (node.minH ?? 0) >= GRID_MIN_ROWS) return
+    grid.update(itemEl, { minH: GRID_MIN_ROWS, h: Math.max(node.h || 0, GRID_MIN_ROWS) })
   }
 
   const api: BoardApi = {
@@ -199,6 +213,7 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       queueLayoutSave(grid)
     },
     fitCard: fitCardById,
+    unfitCard: unfitCardById,
     openSettings: (cardId) => setSettingsCard(cardId),
   }
 
@@ -243,6 +258,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
   // fit-to-content re-measures whenever data, mode, or the toggle changes
   useLayoutEffect(() => {
     if (fit) queueMicrotask(() => board.fitCard(cardId))
+    else queueMicrotask(() => board.unfitCard(cardId))
   }, [entry, mode, fit])
 
   const stop = { onPointerDown: (e: any) => e.stopPropagation(), onMouseDown: (e: any) => e.stopPropagation(), onTouchStart: (e: any) => e.stopPropagation() }

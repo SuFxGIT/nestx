@@ -25,6 +25,10 @@ export function runTask(id: string): Promise<any> {
   return fetch(`/api/tasks/${id}/run`, { method: 'POST' }).then((r) => r.json())
 }
 
+export function resetTaskStats(): Promise<any> {
+  return fetch('/api/tasks/stats/reset', { method: 'POST' }).then((r) => r.json())
+}
+
 export function testConnection(service: string, url: string, apiKey: string): Promise<any> {
   return fetch('/api/test', {
     method: 'POST',

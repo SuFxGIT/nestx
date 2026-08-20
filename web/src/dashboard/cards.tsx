@@ -870,10 +870,14 @@ function buildShowcaseSlides(data: any, pin: boolean): any[] | null {
   }))
 }
 
-function Slide({ slide, anim }: { slide: any; anim?: string }) {
+function Slide({ slide, anim, posterFit }: { slide: any; anim?: string; posterFit: string }) {
+  const image = slide.poster ? { backgroundImage: `url("${slide.poster.replace(/["\\\n]/g, encodeURIComponent as any)}")` } : undefined
   return (
     <div className={'sc-slide' + (anim ? ` ${anim}` : '')}>
-      <div className="sc-img" style={slide.poster ? { backgroundImage: `url("${slide.poster.replace(/["\\\n]/g, encodeURIComponent as any)}")` } : undefined} />
+      {/* fill crops to cover the card; blur/plain letterbox the whole poster,
+          blur backs it with a soft oversized copy of the same art */}
+      {posterFit === 'blur' && image ? <div className="sc-img-bg" style={image} /> : null}
+      <div className={'sc-img' + (posterFit !== 'fill' ? ' sc-contain' : '')} style={image} />
       <div className="sc-info">
         <div className="sc-title">{slide.title}</div>
         <div className="sc-sub">{slide.sub}</div>
@@ -888,6 +892,7 @@ function ShowcaseBody() {
   const pin = useStore((s) => cardSetting('showcase', 'pinStreams', true) === true)
   const rotate = useStore((s) => cardSetting('showcase', 'rotate', 10))
   const transition = useStore((s) => cardSetting('showcase', 'transition', 'fade'))
+  const posterFit = useStore((s) => cardSetting('showcase', 'posterFit', 'blur'))
 
   const slides = useMemo(() => buildShowcaseSlides(data, pin), [data, pin])
   const slidesKey = slides ? slides.map((s) => s.key).join('|') : ''
@@ -929,8 +934,8 @@ function ShowcaseBody() {
   const prevSlide = prev !== null ? slides[prev % slides.length] : null
   return (
     <div className="sc-stage" data-effect={transition}>
-      {prevSlide ? <Slide key={`out-${prevSlide.key}-${prev}`} slide={prevSlide} anim="sc-anim-exit" /> : null}
-      <Slide key={`in-${current.key}-${index}`} slide={current} anim={prevSlide ? 'sc-anim-enter' : undefined} />
+      {prevSlide ? <Slide key={`out-${prevSlide.key}-${prev}`} slide={prevSlide} anim="sc-anim-exit" posterFit={posterFit} /> : null}
+      <Slide key={`in-${current.key}-${index}`} slide={current} anim={prevSlide ? 'sc-anim-enter' : undefined} posterFit={posterFit} />
     </div>
   )
 }
@@ -1073,8 +1078,18 @@ function ShowcaseSettings() {
   const rotate = useStore((s) => cardSetting('showcase', 'rotate', 10))
   const transition = useStore((s) => cardSetting('showcase', 'transition', 'fade'))
   const pin = useStore((s) => cardSetting('showcase', 'pinStreams', true) === true)
+  const posterFit = useStore((s) => cardSetting('showcase', 'posterFit', 'blur'))
   return (
     <FieldGroup>
+      <Field>
+        <FieldLabel>Poster fit</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[posterFit]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { posterFit: v[0] }) }}>
+          <ToggleGroupItem value="blur">Fit + blur</ToggleGroupItem>
+          <ToggleGroupItem value="plain">Fit</ToggleGroupItem>
+          <ToggleGroupItem value="fill">Fill</ToggleGroupItem>
+        </ToggleGroup>
+        <FieldDescription>Fit always shows the whole poster; Fit + blur fills the rest of the card with a soft copy of the art. Fill crops the poster to cover the card.</FieldDescription>
+      </Field>
       <Field>
         <FieldLabel>Animate every</FieldLabel>
         <ToggleGroup variant="outline" size="sm" value={[String(rotate)]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { rotate: Number(v[0]) }) }}>

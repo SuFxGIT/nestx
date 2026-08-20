@@ -1,3 +1,5 @@
+<img src="logo.png" alt="NestX logo" width="96">
+
 # NestX
 
 A self-hosted home dashboard where your services come home to roost. Runs on port **6910**.

@@ -8,11 +8,12 @@ import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { IntegrationsTab } from './IntegrationsTab'
 import { WidgetsTab } from './WidgetsTab'
 import { DashboardTab } from './DashboardTab'
 import { AppearanceTab } from './AppearanceTab'
-import { runTask } from '@/lib/api'
+import { runTask, resetTaskStats } from '@/lib/api'
 import {
   useStore, getState, notify, refreshData, saveDraftSections, saveGeneral, saveAppearance,
   currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout,
@@ -45,10 +46,10 @@ export function draftFromSaved(): Draft {
 }
 
 // A titled row with the control on the right, the shadcn settings idiom.
-export function SettingRow({ title, description, children }: { title: string; description?: string; children: any }) {
+export function SettingRow({ title, description, dimmed, children }: { title: string; description?: string; dimmed?: boolean; children: any }) {
   return (
     <div className="flex items-center justify-between gap-6">
-      <div className="flex flex-col gap-0.5">
+      <div className={'flex flex-col gap-0.5' + (dimmed ? ' opacity-60' : '')}>
         <div className="text-[13px] font-medium">{title}</div>
         {description ? <p className="text-muted-foreground text-xs leading-snug">{description}</p> : null}
       </div>
@@ -70,7 +71,10 @@ function GeneralTab() {
         <CardDescription>Behavior that applies across the whole app.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <SettingRow title="Show scroll bars" description="Scroll bars are hidden everywhere by default, scrolling itself always works">
+        <SettingRow title="Show scroll bars" dimmed={general.cardScroll === false}
+          description={general.cardScroll === false
+            ? 'Cards clip their content right now (Scroll inside cards is off), so bars can only appear on the page itself'
+            : 'Scroll bars are hidden everywhere by default, scrolling itself always works'}>
           <Switch checked={general.showScrollbars} onCheckedChange={(v: boolean) => saveGeneral({ showScrollbars: v })} />
         </SettingRow>
         <Separator />
@@ -196,6 +200,8 @@ function CardsTab() {
 function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: Draft) => void; markDirty: () => void }) {
   const data = useStore((s) => s.data)
   const [running, setRunning] = useState<string | null>(null)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [resetting, setResetting] = useState(false)
 
   let runs = 0, failures = 0, msSum = 0, msCount = 0
   for (const t of TASK_DEFS) {
@@ -204,6 +210,8 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
     runs += st.runs; failures += st.failures
     if (st.lastMs) { msSum += st.lastMs; msCount++ }
   }
+  // floor to one decimal so a handful of failures can never round up to "100%"
+  const successPct = runs ? (failures ? Math.floor(((runs - failures) / runs) * 1000) / 10 : 100) : 0
 
   const intervalItems = Object.fromEntries(INTERVAL_PRESETS.map((p) => [String(p.value), p.label]))
 
@@ -214,14 +222,37 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
         <CardDescription>
           How often NestX fetches fresh data from each service. Shorter intervals mean fresher cards and a little more chatter on your network.
         </CardDescription>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="secondary">{TASK_DEFS.length} tasks</Badge>
-          {runs ? <Badge variant="secondary">{Math.round(((runs - failures) / runs) * 100)}% success</Badge> : null}
+          {runs ? <Badge variant="secondary">{successPct}% success</Badge> : null}
           {runs ? <Badge variant="secondary">{runs} runs since start</Badge> : null}
           {failures ? <Badge variant="destructive">{failures} failed</Badge> : null}
           {msCount ? <Badge variant="secondary">avg {Math.round(msSum / msCount)} ms</Badge> : null}
+          {runs ? (
+            <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setConfirmReset(true)}>Reset stats</Button>
+          ) : null}
         </div>
       </CardHeader>
+      <Dialog open={confirmReset} onOpenChange={(open: boolean) => { if (!open) setConfirmReset(false) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reset task statistics?</DialogTitle>
+            <DialogDescription>Run counts, failures, and error history start over. The tasks themselves keep running as scheduled.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmReset(false)}>Cancel</Button>
+            <Button disabled={resetting} onClick={async () => {
+              setResetting(true)
+              try {
+                await resetTaskStats()
+                await refreshData()
+                setConfirmReset(false)
+                notify('Task statistics reset')
+              } catch { notify('The NestX server is unreachable') } finally { setResetting(false) }
+            }}>{resetting ? <><Spinner data-icon="inline-start" />Resetting…</> : 'Reset'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <CardContent className="flex flex-col gap-3">
         {TASK_DEFS.map((t, i) => {
           const entry = data?.[t.id]
@@ -232,6 +263,9 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
             st?.runs ? `${st.runs} runs` : null,
             st?.failures ? `${st.failures} failed` : null,
           ].filter(Boolean).join(' · ')
+          const lastError = st?.failures && st?.lastError
+            ? `${st.lastError}${st.lastFailedAt ? ` (${formatAgo(st.lastFailedAt)})` : ''}`
+            : null
           return (
             <div key={t.id} className="flex flex-col gap-3">
               {i > 0 ? <Separator /> : null}
@@ -243,6 +277,7 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
                   </div>
                   <p className="text-muted-foreground text-xs">{t.desc}</p>
                   {detail ? <p className="text-muted-foreground/70 font-mono text-[11px]">{detail}</p> : null}
+                  {lastError ? <p className="text-destructive font-mono text-[11px]">{lastError}</p> : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <Button variant="outline" size="sm" disabled={running === t.id} onClick={async () => {

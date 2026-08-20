@@ -9,6 +9,7 @@ import {
   TASK_DEFS, DEFAULT_CARD_SIZE,
 } from '@/lib/store'
 import { CARDS } from '@/dashboard/cards'
+import { NestSvg } from '@/lib/icons'
 
 // The + button beside Edit dashboard: pick a card, it lands on the current tab.
 function AddCardDialog({ onClose }: { onClose: () => void }) {
@@ -148,7 +149,7 @@ export function TopBar() {
   return (
     <header className="topbar" style={style}>
       <div className="topbar-left">
-        <a className="wordmark" href="#/" aria-label="NestX dashboard">Nest<span className="wordmark-x">X</span></a>
+        <a className="wordmark" href="#/" aria-label="NestX dashboard"><span className="wordmark-nest"><NestSvg /></span>Nest<span className="wordmark-x">X</span></a>
         <Greeting />
       </div>
       <div className="topwidgets-center" id="tw-center">

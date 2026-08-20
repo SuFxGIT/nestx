@@ -89,6 +89,9 @@ type State = {
   route: 'dashboard' | 'settings'
   activeDashId: string | null
   booted: boolean
+  // transient, never saved: appearance values being adjusted right now, so the
+  // page can follow a slider drag or an open color picker before commit
+  appearancePreview: { background?: any; topbar?: any } | null
 }
 
 const state: State = {
@@ -98,6 +101,7 @@ const state: State = {
   route: location.hash.startsWith('#/settings') ? 'settings' : 'dashboard',
   activeDashId: safeGet('nestx-dash'),
   booted: false,
+  appearancePreview: null,
 }
 
 const listeners = new Set<() => void>()
@@ -180,11 +184,24 @@ export function currentTheme(): string {
 }
 
 export function currentBackground(): any {
-  return { ...DEFAULT_BACKGROUND, ...(state.config.appearance.background || {}) }
+  return { ...DEFAULT_BACKGROUND, ...(state.config.appearance.background || {}), ...(state.appearancePreview?.background || {}) }
 }
 
 export function currentTopbar(): any {
-  return { ...DEFAULT_TOPBAR, ...(state.config.appearance.topbar || {}) }
+  return { ...DEFAULT_TOPBAR, ...(state.config.appearance.topbar || {}), ...(state.appearancePreview?.topbar || {}) }
+}
+
+// Live preview while adjusting in Settings, Appearance: the patch wins over the
+// saved config everywhere (page background, topbar) until it is cleared by a
+// commit or by leaving the page. Pass null to drop the preview.
+export function previewAppearance(patch: { background?: any; topbar?: any } | null) {
+  if (patch === null) {
+    if (!state.appearancePreview) return
+    setState({ appearancePreview: null })
+  } else {
+    setState({ appearancePreview: { ...state.appearancePreview, ...patch } })
+  }
+  applyBackground()
 }
 
 export function currentGridPrefs(): any {
@@ -255,7 +272,8 @@ export function applyAppearanceSideEffects() {
 async function saveSections(sections: Record<string, any>): Promise<boolean> {
   try {
     const cfg = await postConfig(sections)
-    setState({ config: cfg })
+    // the saved config takes over from any in-flight appearance preview
+    setState({ config: cfg, appearancePreview: null })
     applyAppearanceSideEffects()
     return true
   } catch {

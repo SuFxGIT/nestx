@@ -279,7 +279,7 @@ const CARD_SETTINGS = {
   userStats: { sortBy: ['plays', 'duration', 'name'], timeRange: ['all', '7', '30', '90'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   libraryStats: { typeFilter: ['all', 'movie', 'show', 'artist'], sortBy: ['name', 'count'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   docker: { fitContent: [true, false] },
-  showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false] },
+  showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false], posterFit: ['blur', 'plain', 'fill'] },
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1079,6 +1079,9 @@ async function runTask(id) {
   } catch (e) {
     dataCache[id] = { ok: false, error: friendlyError(e), fetchedAt: Date.now() };
     stats.failures++;
+    // keep the message so the Tasks tab can say what failed even after a recovery
+    stats.lastError = friendlyError(e);
+    stats.lastFailedAt = Date.now();
   }
   stats.runs++;
   stats.lastMs = Date.now() - started;
@@ -1308,6 +1311,12 @@ app.get('/api/data', (req, res) => {
     };
   }
   res.json(out);
+});
+
+// Registered before /api/tasks/:id/run so ":id" never swallows "stats".
+app.post('/api/tasks/stats/reset', (req, res) => {
+  for (const k of Object.keys(taskStats)) delete taskStats[k];
+  res.json({ ok: true });
 });
 
 app.post('/api/tasks/:id/run', async (req, res) => {
