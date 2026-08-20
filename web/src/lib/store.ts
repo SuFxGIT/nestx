@@ -313,6 +313,13 @@ export function saveCardSettings(cardId: string, patch: any): Promise<boolean> {
   })
 }
 
+// Deleting an instanced card (web pages) also drops its settings entry.
+export function deleteCardSettings(cardId: string): Promise<boolean> {
+  const cards = { ...state.config.cards }
+  delete cards[cardId]
+  return saveSections({ cards })
+}
+
 export function saveDashboards(dashboards: any[], bookmarks?: any[]): Promise<boolean> {
   const body: any = { dashboards }
   if (bookmarks) body.bookmarks = bookmarks

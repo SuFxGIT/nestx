@@ -16,11 +16,11 @@ import { AppearanceTab } from './AppearanceTab'
 import { runTask, resetTaskStats } from '@/lib/api'
 import {
   useStore, getState, notify, refreshData, saveDraftSections, saveGeneral, saveAppearance,
-  currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout, uid,
+  currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout,
   SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE, GRID_COLUMN_CHOICES, GRID_ROW_CHOICES,
   formatAgo,
 } from '@/lib/store'
-import { CARDS, isIframeId } from '@/dashboard/cards'
+import { CARDS } from '@/dashboard/cards'
 
 // ---------- draft (integrations + widgets + tasks share the save bar) ----------
 
@@ -153,7 +153,8 @@ function CardsTab() {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
-        {Object.entries(CARDS).map(([id, card]) => {
+        {/* web page cards are managed in Settings, Dashboard, like bookmarks */}
+        {Object.entries(CARDS).filter(([id]) => id !== 'iframe').map(([id, card]) => {
           const feed = data?.[card.refreshTask || id]
           const notConnected = feed && !feed.ok && feed.error === 'notConfigured'
           const source = TASK_DEFS.find((t) => t.id === (card.refreshTask || id))?.sourceName
@@ -169,8 +170,7 @@ function CardsTab() {
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5">
                 {dashboards.map((d) => {
-                  // the web page card is instanced; the box means "at least one on this tab"
-                  const checked = id === 'iframe' ? d.layout.some((n: any) => isIframeId(n.id)) : d.layout.some((n: any) => n.id === id)
+                  const checked = d.layout.some((n: any) => n.id === id)
                   const locked = notConnected && !checked
                   return (
                   <label key={d.id} className={'flex items-center gap-1.5 text-[13px] ' + (locked ? 'opacity-45' : 'cursor-pointer')}>
@@ -180,11 +180,10 @@ function CardsTab() {
                       onCheckedChange={async (wants: boolean) => {
                         await saveDashboards(currentDashboards().map((dash) => {
                           if (dash.id !== d.id) return dash
-                          const match = (n: any) => (id === 'iframe' ? isIframeId(n.id) : n.id === id)
-                          const has = dash.layout.some(match)
+                          const has = dash.layout.some((n: any) => n.id === id)
                           if (has === wants) return dash
-                          if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => !match(n)) }
-                          return { ...dash, layout: placeInLayout(dash.layout, id === 'iframe' ? `iframe-${uid()}` : id, DEFAULT_CARD_SIZE) }
+                          if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => n.id !== id) }
+                          return { ...dash, layout: placeInLayout(dash.layout, id, DEFAULT_CARD_SIZE) }
                         }))
                       }}
                     />

@@ -7,11 +7,13 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Globe, Pencil, Plus, Trash2 } from 'lucide-react'
 import { uploadBookmarkIcon } from '@/lib/api'
 import {
-  useStore, getState, currentDashboards, saveDashboards, placeInLayout, uid, BOOKMARK_SIZE,
+  useStore, getState, currentDashboards, saveDashboards, placeInLayout, uid,
+  cardSetting, saveCardSettings, deleteCardSettings, BOOKMARK_SIZE, DEFAULT_CARD_SIZE,
 } from '@/lib/store'
+import { isIframeId } from '@/dashboard/cards'
 
 function BookmarkThumb({ icon, name, size = 'size-8' }: { icon?: string; name?: string; size?: string }) {
   return (
@@ -50,6 +52,74 @@ function TabDialog({ tab, onClose }: { tab: any | null; onClose: () => void }) {
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button onClick={submit} disabled={!name.trim() || tabLimit}>{editing ? 'Save' : 'Add tab'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// Web pages are instanced iframe cards; managed here like bookmarks, one dialog
+// for adding (URL + which tab) and for editing an existing page's URL.
+function WebPageDialog({ page, onClose }: { page: { id: string; url: string } | null; onClose: () => void }) {
+  const editing = !!page
+  const [url, setUrl] = useState(page?.url || '')
+  const [tabId, setTabId] = useState(currentDashboards()[0].id)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async () => {
+    const trimmed = url.trim()
+    if (!/^https?:\/\//i.test(trimmed)) {
+      setError('Enter a full URL, starting with http:// or https://')
+      return
+    }
+    setBusy(true)
+    try {
+      if (editing) {
+        if (await saveCardSettings(page.id, { url: trimmed })) onClose()
+        return
+      }
+      const id = `iframe-${uid()}`
+      const okSettings = await saveCardSettings(id, { url: trimmed })
+      const okPlace = okSettings && await saveDashboards(currentDashboards().map((d) => d.id === tabId
+        ? { ...d, layout: placeInLayout(d.layout, id, DEFAULT_CARD_SIZE) }
+        : d))
+      if (okPlace) onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open: boolean) => { if (!open) onClose() }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{editing ? 'Edit web page' : 'Add a web page'}</DialogTitle></DialogHeader>
+        <div className="flex flex-col gap-4">
+          <Field>
+            <FieldLabel htmlFor="wp-url">Web page URL</FieldLabel>
+            <Input id="wp-url" autoFocus type="url" value={url} placeholder="https://grafana.local/d/home" spellCheck={false}
+              onChange={(e) => { setUrl(e.target.value); setError('') }}
+              onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
+            <FieldDescription>The page loads in your browser inside the card. Some sites refuse to be embedded and stay blank.</FieldDescription>
+            {error ? <p className="text-destructive text-sm">{error}</p> : null}
+          </Field>
+          {!editing ? (
+            <Field className="w-fit">
+              <FieldLabel>Add to tab</FieldLabel>
+              <Select items={Object.fromEntries(currentDashboards().map((d) => [d.id, d.name]))} value={tabId} onValueChange={(v: any) => setTabId(v)}>
+                <SelectTrigger className="w-40" aria-label="Which tab gets the web page"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {currentDashboards().map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={submit} disabled={busy || !url.trim()}>{editing ? 'Save' : 'Add web page'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -162,7 +232,19 @@ export function DashboardTab() {
 
   const [tabDialog, setTabDialog] = useState<{ tab: any | null } | null>(null)
   const [bmDialog, setBmDialog] = useState<{ bm: any | null } | null>(null)
+  const [wpDialog, setWpDialog] = useState<{ page: { id: string; url: string } | null } | null>(null)
   const [addTarget, setAddTarget] = useState<Record<string, string>>({})
+
+  // every iframe instance placed on any tab, with the tabs it lives on
+  const webPages: { id: string; url: string; tabs: string[] }[] = []
+  for (const d of dashboards) {
+    for (const n of d.layout) {
+      if (!isIframeId(n.id)) continue
+      const existing = webPages.find((p) => p.id === n.id)
+      if (existing) existing.tabs.push(d.name)
+      else webPages.push({ id: n.id, url: cardSetting(n.id, 'url', ''), tabs: [d.name] })
+    }
+  }
 
   const dashItems = Object.fromEntries(dashboards.map((d) => [d.id, d.name]))
 
@@ -265,8 +347,41 @@ export function DashboardTab() {
         </CardContent>
       </Card>
 
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>Web pages</CardTitle>
+          <CardDescription>A page embedded live inside a card. Add as many as you like, each with its own URL.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {webPages.map((p) => (
+            <div key={p.id} className="flex items-center gap-3">
+              <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-md border"><Globe className="size-4" /></span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{p.url || 'No URL set yet'}</div>
+                <div className="text-muted-foreground truncate text-xs">On {p.tabs.join(', ')}</div>
+              </div>
+              <Button variant="outline" size="icon" aria-label="Edit web page" title="Edit the URL"
+                onClick={() => setWpDialog({ page: { id: p.id, url: p.url } })}>
+                <Pencil />
+              </Button>
+              <Button variant="outline" size="icon" aria-label="Delete web page" title="Remove this web page from every tab"
+                onClick={async () => {
+                  if (await saveDashboards(currentDashboards().map((d) => ({ ...d, layout: d.layout.filter((n: any) => n.id !== p.id) })))) {
+                    await deleteCardSettings(p.id)
+                  }
+                }}>
+                <Trash2 />
+              </Button>
+            </div>
+          ))}
+          {webPages.length ? <Separator className="my-1" /> : null}
+          <Button className="self-start" onClick={() => setWpDialog({ page: null })}><Plus data-icon="inline-start" />Add web page</Button>
+        </CardContent>
+      </Card>
+
       {tabDialog ? <TabDialog key={tabDialog.tab?.id || 'new'} tab={tabDialog.tab} onClose={() => setTabDialog(null)} /> : null}
       {bmDialog ? <BookmarkDialog key={bmDialog.bm?.id || 'new'} bm={bmDialog.bm} onClose={() => setBmDialog(null)} /> : null}
+      {wpDialog ? <WebPageDialog key={wpDialog.page?.id || 'new'} page={wpDialog.page} onClose={() => setWpDialog(null)} /> : null}
     </div>
   )
 }
