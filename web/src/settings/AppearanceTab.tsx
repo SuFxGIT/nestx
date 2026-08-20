@@ -65,11 +65,13 @@ function num(v: any, fallback: number): number {
   return Number.isFinite(n) ? n : fallback
 }
 
-function ColorSwatchInput({ id, label, value, onCommit, onPreview }: { id: string; label: string; value: string; onCommit: (v: string) => void; onPreview?: (v: string) => void }) {
+// hideLabel is for swatches that sit inside a Field which already names them:
+// the label stays as the accessible name, it just stops being drawn twice.
+function ColorSwatchInput({ id, label, hideLabel, value, onCommit, onPreview }: { id: string; label: string; hideLabel?: boolean; value: string; onCommit: (v: string) => void; onPreview?: (v: string) => void }) {
   const [local, setLocal] = useState<string | null>(null)
   return (
     <Field className="w-fit">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {hideLabel ? null : <FieldLabel htmlFor={id}>{label}</FieldLabel>}
       {/* Field stretches its direct children to full width, which would size the swatch
           to the label text, so the input sits inside a wrapper and keeps its own size. */}
       <div>
@@ -223,7 +225,7 @@ function BackgroundSection() {
                   <ToggleGroupItem value="custom">Custom</ToggleGroupItem>
                 </ToggleGroup>
                 {cur.imageBg ? (
-                  <ColorSwatchInput id="bg-under" label="Color" value={cur.imageBg}
+                  <ColorSwatchInput id="bg-under" label="Color behind the image" hideLabel value={cur.imageBg}
                     onCommit={(v) => commit({ ...cur, imageBg: v })}
                     onPreview={(v) => live({ ...cur, imageBg: v })} />
                 ) : null}
