@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -327,9 +327,25 @@ const NAV = [
   { id: 'appearance', label: 'Appearance' },
 ]
 
+// The active tab lives in the URL (#/settings/<tab>) so a refresh or a shared
+// link lands on the same section; the router only checks the #/settings prefix.
+function tabFromHash(): string {
+  const m = location.hash.match(/^#\/settings\/([a-z]+)/)
+  return m && NAV.some((n) => n.id === m[1]) ? m[1] : 'general'
+}
+
 export function SettingsPage() {
   const booted = useStore((s) => s.booted)
-  const [tab, setTab] = useState<string>('general')
+  const [tab, setTabState] = useState<string>(tabFromHash)
+  const setTab = (id: string) => {
+    setTabState(id)
+    history.replaceState(null, '', `#/settings/${id}`)
+  }
+  useEffect(() => {
+    const sync = () => setTabState(tabFromHash())
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
   const [draft, setDraftState] = useState<Draft | null>(null)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
