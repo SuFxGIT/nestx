@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -11,8 +11,8 @@ import { uploadBackgroundImage } from '@/lib/api'
 import { RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
-  useStore, saveAppearance, currentTheme, currentBackground, currentTopbar,
-  resolveBackground, previewAppearance, themeBgDefaults, THEMES,
+  useStore, setTheme, saveThemeAppearance, currentTheme, currentBackground, currentTopbar,
+  resolveBackground, previewAppearance, themeAppearance, themeBgDefaults, THEMES,
 } from '@/lib/store'
 
 function ThemeSection() {
@@ -21,7 +21,7 @@ function ThemeSection() {
     <Card size="sm">
       <CardHeader>
         <CardTitle>Theme</CardTitle>
-        <CardDescription>Themes restyle everything, dashboard, cards, and these settings pages. Picking one applies and saves it instantly.</CardDescription>
+        <CardDescription>Themes restyle everything, dashboard, cards, and these settings pages. Picking one applies and saves it instantly, and each theme keeps its own background and top bar.</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
@@ -34,10 +34,7 @@ function ThemeSection() {
                 'flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors',
                 t.id === active ? 'border-primary ring-primary/30 ring-2' : 'hover:border-input',
               )}
-              onClick={async () => {
-                document.documentElement.dataset.theme = t.id
-                await saveAppearance({ theme: t.id })
-              }}
+              onClick={() => setTheme(t.id)}
             >
               <div className="flex items-center gap-2 text-[13px] font-medium">
                 {t.name}
@@ -90,6 +87,30 @@ function ColorSwatchInput({ id, label, value, onCommit, onPreview }: { id: strin
   )
 }
 
+// Both cards say which theme they belong to, and offer to take the other theme's
+// settings over, which is the usual answer to wanting one look on both.
+function ThemeScope({ title, section }: { title: string; section: 'background' | 'topbar' }) {
+  const theme = useStore((s) => { s.config.appearance; return currentTheme() })
+  const name = THEMES.find((t) => t.id === theme)?.name || theme
+  const other = THEMES.find((t) => t.id !== theme)
+  return (
+    <CardHeader>
+      <CardTitle>{title} <span className="text-muted-foreground font-normal">· {name}</span></CardTitle>
+      <CardDescription>
+        {name}'s own {title.toLowerCase()}.{other ? ` ${other.name} keeps the one you set there.` : ''}
+      </CardDescription>
+      {other ? (
+        <CardAction>
+          <Button variant="outline" size="sm" title={`Take ${other.name}'s ${title.toLowerCase()} for ${name}`}
+            onClick={() => saveThemeAppearance({ [section]: themeAppearance(other.id)[section] })}>
+            Copy from {other.name}
+          </Button>
+        </CardAction>
+      ) : null}
+    </CardHeader>
+  )
+}
+
 function BackgroundSection() {
   // preview-aware: currentBackground() already merges the in-flight preview, so
   // the section, the page, and the mini preview all follow the same value
@@ -98,7 +119,7 @@ function BackgroundSection() {
   const [uploadError, setUploadError] = useState('')
 
   const commit = async (next: any) => {
-    await saveAppearance({ background: next })
+    await saveThemeAppearance({ background: next })
   }
   const live = (next: any) => previewAppearance({ background: next })
   const defaults = themeBgDefaults()
@@ -108,10 +129,7 @@ function BackgroundSection() {
 
   return (
     <Card size="sm">
-      <CardHeader>
-        <CardTitle>Background</CardTitle>
-        <CardDescription>A color, gradient, or image behind every page, dashboard and settings share it.</CardDescription>
-      </CardHeader>
+      <ThemeScope title="Background" section="background" />
       <CardContent className="flex flex-col gap-3">
         <ToggleGroup variant="outline" size="sm" value={[cur.type]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, type: v[0] }) }}>
           <ToggleGroupItem value="theme">Theme</ToggleGroupItem>
@@ -199,7 +217,7 @@ function BackgroundSection() {
                 <ToggleGroup variant="outline" size="sm" value={[cur.imageBg ? 'custom' : 'theme']}
                   onValueChange={(v: any[]) => {
                     if (!v[0]) return
-                    commit({ ...cur, imageBg: v[0] === 'custom' ? (cur.imageBg || '#181616') : '' })
+                    commit({ ...cur, imageBg: v[0] === 'custom' ? (cur.imageBg || defaults.color) : '' })
                   }}>
                   <ToggleGroupItem value="theme">Theme</ToggleGroupItem>
                   <ToggleGroupItem value="custom">Custom</ToggleGroupItem>
@@ -247,15 +265,12 @@ function TopbarSection() {
   const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentTopbar() })
 
   const commit = async (next: any) => {
-    await saveAppearance({ topbar: next })
+    await saveThemeAppearance({ topbar: next })
   }
 
   return (
     <Card size="sm">
-      <CardHeader>
-        <CardTitle>Top bar</CardTitle>
-        <CardDescription>One top bar spans dashboard and settings; this styles it everywhere.</CardDescription>
-      </CardHeader>
+      <ThemeScope title="Top bar" section="topbar" />
       <CardContent className="flex flex-col gap-3">
         <ToggleGroup variant="outline" size="sm" value={[cur.style]} onValueChange={(v: any[]) => { if (v[0]) commit({ ...cur, style: v[0] }) }}>
           <ToggleGroupItem value="theme">Theme</ToggleGroupItem>

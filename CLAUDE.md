@@ -94,8 +94,14 @@ Two subsystems span both files; understand them before touching cards or setting
    the search bar, `#tw-info` for weather + clock beside the nav) present on every page:
    search (client-side redirect, `{query}` template), weather (Open-Meteo
    via the `weather` task; geocoding cached in-memory per location string), and a locale
-   clock. The topbar's own look (`appearance.topbar`: theme|color|transparent + blur) and
-   the page background (`appearance.background`) are shared across dashboard and settings.
+   clock. The topbar's own look (theme|color|transparent + blur) and the page background
+   are **per theme**, stored under `appearance.byTheme[themeId]` as `{ background, topbar }`,
+   each falling back to that theme's own defaults (`THEME_APPEARANCE_DEFAULTS`, mirrored in
+   server.js and store.ts). Within a theme both are shared across dashboard and settings.
+   `appearance.theme` and `appearance.grid` stay global, and one uploaded image file is
+   shared by every theme. Clients post only the keys they changed: `saveThemeAppearance()`
+   writes just the active theme's slot and the server merges per theme id, so a stale tab
+   saving grid prefs can never wipe a background.
 
 The dashboard grid is [gridstack](https://github.com/gridstack/gridstack.js) (vanilla
 equivalent of react-grid-layout), locked (`staticGrid`) outside edit mode. The topbar's
@@ -126,9 +132,9 @@ the dashboard exits edit mode.
   `THEME_IDS` (server) and `THEMES` (client, with preview swatches) must list the same ids.
   Status tokens (`--ok`/`--err`) are deliberately vibrant in every theme. Two things are
   theme-independent: progress bars color by progress (`progressColor()` in app.js, hue
-  8→142), and the dashboard background (`config.appearance.background`: color | gradient |
-  image | theme, default near-black `#0f1013`, sanitized server-side against CSS/URL
-  injection, applied to `body` only on the dashboard route).
+  8→142) and the media badge tokens (`--nx-gold`/`--nx-film`/`--nx-tv`/`--nx-music`). The
+  background itself is per theme (color | gradient | image | theme, sanitized server-side
+  against CSS/URL injection); each theme's own ground is its default.
   New UI must use tokens, never ad-hoc colors — soft tints derive via `color-mix`. The
   nest/egg motif is the app's signature (status "eggs", empty states, twig tokens).
   A published artifact documents all six palettes:

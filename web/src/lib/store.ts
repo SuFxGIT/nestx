@@ -63,15 +63,27 @@ export const THEMES = [
   { id: 'dawn', name: 'First Light', desc: 'Warm paper and straw for daylight rooms.', sw: { bg: '#f4f1e8', surface: '#fbf9f3', text: '#262d24', muted: '#6d745f', accent: '#b0730f', ok: '#13a544', err: '#dd2f1f' } },
 ]
 
-// Per-theme defaults for the custom background modes; the reset buttons in
-// Settings, Appearance restore these.
-export const THEME_BG_DEFAULTS: Record<string, { color: string; from: string; to: string }> = {
-  slate: { color: '#181616', from: '#181616', to: '#1a1f2b' },
-  dawn: { color: '#f4f1e8', from: '#f4f1e8', to: '#e7dfc9' },
+// Background and top bar are stored per theme, so their defaults are too: each
+// theme starts from its own ground, and its top bar color steps toward that
+// scheme's extreme. Mirrors THEME_APPEARANCE_DEFAULTS in server.js.
+export const THEME_APPEARANCE_DEFAULTS: Record<string, { background: any; topbar: any }> = {
+  slate: {
+    background: { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' },
+    topbar: { style: 'theme', color: '#101014', blur: true },
+  },
+  dawn: {
+    background: { type: 'theme', color: '#f4f1e8', from: '#f4f1e8', to: '#e7dfc9', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' },
+    topbar: { style: 'theme', color: '#fbf9f3', blur: true },
+  },
 }
 
+export function themeAppearanceDefaults(theme?: string): { background: any; topbar: any } {
+  return THEME_APPEARANCE_DEFAULTS[theme || currentTheme()] || THEME_APPEARANCE_DEFAULTS.slate
+}
+
+// The reset buttons in Settings, Appearance restore the active theme's own colors.
 export function themeBgDefaults(): { color: string; from: string; to: string } {
-  return THEME_BG_DEFAULTS[currentTheme()] || THEME_BG_DEFAULTS.slate
+  return themeAppearanceDefaults().background
 }
 
 export const WIDGET_DEFAULTS: Record<string, any> = {
@@ -85,8 +97,6 @@ export const MEDIA_TYPE_LABELS: Record<string, string> = {
   movie: 'Movie', episode: 'Episode', season: 'Season', show: 'Series', album: 'Album', track: 'Track',
 }
 
-export const DEFAULT_BACKGROUND = { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' }
-export const DEFAULT_TOPBAR = { style: 'theme', color: '#101014', blur: true }
 export const DEFAULT_GRID_PREFS = { compaction: 'vertical', resize: 'one', columns: GRID_COLUMNS, rowSnap: SNAP_STEP }
 export const GRID_COLUMN_CHOICES = [10, 12, 14, 16, 20, 24]
 export const GRID_ROW_CHOICES = [10, 20, 40, 80]
@@ -104,8 +114,10 @@ type State = {
   // itself just means the first poll hasn't answered yet
   dataFailed: boolean
   // transient, never saved: appearance values being adjusted right now, so the
-  // page can follow a slider drag or an open color picker before commit
-  appearancePreview: { background?: any; topbar?: any } | null
+  // page can follow a slider drag or an open color picker before commit. Stamped
+  // with the theme it belongs to, so a half-adjusted color cannot bleed into
+  // another theme when the picker is switched mid-drag.
+  appearancePreview: { theme: string; background?: any; topbar?: any } | null
 }
 
 const state: State = {
@@ -198,12 +210,35 @@ export function currentTheme(): string {
   return state.config.appearance.theme || 'slate'
 }
 
+// Background and top bar live per theme under appearance.byTheme. A client that
+// loaded a config from before that change still holds the old flat keys, so they
+// are honored, but only for the theme that was active when they were written.
+export function themeAppearance(theme?: string): { background: any; topbar: any } {
+  const id = theme || currentTheme()
+  const appearance = state.config.appearance || {}
+  const defaults = themeAppearanceDefaults(id)
+  const stored = appearance.byTheme?.[id]
+    || (!appearance.byTheme && id === (appearance.theme || 'slate')
+      ? { background: appearance.background, topbar: appearance.topbar }
+      : null)
+    || {}
+  return {
+    background: { ...defaults.background, ...(stored.background || {}) },
+    topbar: { ...defaults.topbar, ...(stored.topbar || {}) },
+  }
+}
+
+function livePreview(): { background?: any; topbar?: any } {
+  const preview = state.appearancePreview
+  return preview && preview.theme === currentTheme() ? preview : {}
+}
+
 export function currentBackground(): any {
-  return { ...DEFAULT_BACKGROUND, ...(state.config.appearance.background || {}), ...(state.appearancePreview?.background || {}) }
+  return { ...themeAppearance().background, ...(livePreview().background || {}) }
 }
 
 export function currentTopbar(): any {
-  return { ...DEFAULT_TOPBAR, ...(state.config.appearance.topbar || {}), ...(state.appearancePreview?.topbar || {}) }
+  return { ...themeAppearance().topbar, ...(livePreview().topbar || {}) }
 }
 
 // Live preview while adjusting in Settings, Appearance: the patch wins over the
@@ -214,7 +249,7 @@ export function previewAppearance(patch: { background?: any; topbar?: any } | nu
     if (!state.appearancePreview) return
     setState({ appearancePreview: null })
   } else {
-    setState({ appearancePreview: { ...state.appearancePreview, ...patch } })
+    setState({ appearancePreview: { ...livePreview(), ...patch, theme: currentTheme() } })
   }
   applyBackground()
 }
@@ -246,11 +281,13 @@ function escapeCssUrl(url: string) {
   return url.replace(/["\\\n]/g, encodeURIComponent as any)
 }
 
-export function resolveBackground(bg: any): string {
+export function resolveBackground(bg: any, ground?: string): string {
   if (!bg || bg.type === 'theme') return ''
   if (bg.type === 'color') return bg.color
   if (bg.type === 'gradient') return `linear-gradient(${bg.angle}, ${bg.from}, ${bg.to})`
-  if (bg.type === 'image' && bg.url) return `url("${escapeCssUrl(bg.url)}") center / cover no-repeat, ${bg.imageBg || DEFAULT_BACKGROUND.color}`
+  if (bg.type === 'image' && bg.url) {
+    return `url("${escapeCssUrl(bg.url)}") center / cover no-repeat, ${bg.imageBg || ground || themeAppearanceDefaults().background.color}`
+  }
   return ''
 }
 
@@ -267,7 +304,12 @@ export function applyBackground() {
     layer.style.opacity = String((bg.opacity ?? 100) / 100)
     layer.style.filter = bg.blur ? `blur(${bg.blur}px)` : ''
   } else {
+    // clear the layer too, so switching to a theme without an image does not
+    // leave the old bitmap (and its blur) alive behind the page
     layer.style.display = 'none'
+    layer.style.backgroundImage = ''
+    layer.style.opacity = ''
+    layer.style.filter = ''
     document.body.style.background = resolveBackground(bg)
   }
 }
@@ -299,8 +341,30 @@ async function saveSections(sections: Record<string, any>): Promise<boolean> {
   }
 }
 
+// Only the keys being changed go over the wire: the server merges appearance per
+// key, so a grid tweak from a stale tab can never overwrite a background.
 export function saveAppearance(patch: any): Promise<boolean> {
-  return saveSections({ appearance: { ...state.config.appearance, ...patch } })
+  return saveSections({ appearance: patch })
+}
+
+// Scoped to the theme in view; the server keeps every other theme as stored.
+export function saveThemeAppearance(patch: any): Promise<boolean> {
+  return saveSections({ appearance: { byTheme: { [currentTheme()]: { ...themeAppearance(), ...patch } } } })
+}
+
+// The theme swap is applied locally first so the background, top bar and card
+// surfaces all change in the same frame instead of waiting out the round trip.
+export async function setTheme(id: string): Promise<boolean> {
+  const previous = currentTheme()
+  if (id === previous) return true
+  setState({ config: { ...state.config, appearance: { ...state.config.appearance, theme: id } }, appearancePreview: null })
+  applyAppearanceSideEffects()
+  const ok = await saveAppearance({ theme: id })
+  if (!ok) {
+    setState({ config: { ...state.config, appearance: { ...state.config.appearance, theme: previous } } })
+    applyAppearanceSideEffects()
+  }
+  return ok
 }
 
 export function saveGeneral(patch: any): Promise<boolean> {

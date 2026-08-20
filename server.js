@@ -38,7 +38,9 @@ function loadConfig() {
   if (!cfg.appearance || typeof cfg.appearance !== 'object') cfg.appearance = {};
   // retired themes fall back to the default
   if (cfg.appearance.theme && !THEME_IDS.includes(cfg.appearance.theme)) cfg.appearance.theme = 'slate';
-  // default-shaped backgrounds follow the theme now that every theme carries the shared ground
+  // default-shaped backgrounds follow the theme now that every theme carries the shared ground.
+  // Must stay above migrateThemeAppearance: once that runs the flat key is gone and this
+  // fixup could never fire again, stranding a near-black solid under the light theme.
   const bg = cfg.appearance.background;
   if (bg && bg.type === 'color' && ['#0f1013', '#181616'].includes(String(bg.color).toLowerCase())) {
     bg.type = 'theme';
@@ -47,8 +49,7 @@ function loadConfig() {
   if (cfg.cards.activeStreams && cfg.cards.activeStreams.viewMode === 'normal') {
     cfg.cards.activeStreams.viewMode = 'list';
   }
-  if (!cfg.appearance.background) cfg.appearance.background = sanitizeBackground(null);
-  if (!cfg.appearance.topbar) cfg.appearance.topbar = sanitizeTopbar(null);
+  migrateThemeAppearance(cfg);
   if (!cfg.appearance.grid) cfg.appearance.grid = sanitizeGridPrefs(null);
   if (!Array.isArray(cfg.dashboards) || !cfg.dashboards.length) {
     // legacy single-dashboard configs: normalize the flat layout before wrapping it
@@ -59,6 +60,27 @@ function loadConfig() {
   migrateDashboards(cfg);
   if (!Array.isArray(cfg.bookmarks)) cfg.bookmarks = [];
   return cfg;
+}
+
+// Background and top bar used to be one global pair; they now live per theme
+// under appearance.byTheme. The existing look belongs to whichever theme was
+// active when it was set, so it moves there and the other theme starts from its
+// own defaults. Runs after the retired-theme fallback, so a stale theme id can
+// never park the user's background under a key THEME_IDS does not read.
+function migrateThemeAppearance(cfg) {
+  const a = cfg.appearance;
+  const active = THEME_IDS.includes(a.theme) ? a.theme : 'slate';
+  if (a.byTheme && typeof a.byTheme === 'object') {
+    a.byTheme = sanitizeThemeAppearance(a.byTheme, null);
+    delete a.background;
+    delete a.topbar;
+    return;
+  }
+  const hadLegacy = !!(a.background || a.topbar);
+  a.byTheme = sanitizeThemeAppearance({ [active]: { background: a.background, topbar: a.topbar } }, null);
+  delete a.background;
+  delete a.topbar;
+  if (hadLegacy) saveConfig(cfg);
 }
 
 // Cards live on named dashboard tabs; the flat config.layout wraps into
@@ -208,11 +230,11 @@ function migrateLayoutScale(cfg) {
   if (cfg.layout.length) saveConfig(cfg);
 }
 
-function sanitizeTopbar(t) {
+function sanitizeTopbar(t, themeId) {
   if (!t || typeof t !== 'object') t = {};
   return {
     style: ['theme', 'color', 'transparent'].includes(t.style) ? t.style : 'theme',
-    color: isHexColor(t.color) ? t.color : '#101014',
+    color: isHexColor(t.color) ? t.color : themeDefaults(themeId).topbar.color,
     blur: t.blur !== false,
   };
 }
@@ -254,21 +276,35 @@ function sanitizeWidgets(w) {
 const THEME_IDS = ['dawn', 'slate'];
 const BG_TYPES = ['theme', 'color', 'gradient', 'image'];
 const BG_ANGLES = ['180deg', '90deg', '135deg', '45deg'];
-const DEFAULT_BG_COLOR = '#181616'; // near-black, deliberately not pure black
+
+// Background and top bar are stored per theme, so their color defaults are too:
+// each theme starts from its own ground, and its top bar color steps toward that
+// scheme's extreme (near-black on the dark theme, paper white on the light one).
+// Mirrored in web/src/lib/store.ts, keep the two in sync.
+const THEME_APPEARANCE_DEFAULTS = {
+  slate: { background: { color: '#181616', from: '#181616', to: '#1a1f2b' }, topbar: { color: '#101014' } },
+  dawn: { background: { color: '#f4f1e8', from: '#f4f1e8', to: '#e7dfc9' }, topbar: { color: '#fbf9f3' } },
+};
+const DEFAULT_BG_COLOR = THEME_APPEARANCE_DEFAULTS.slate.background.color;
+
+function themeDefaults(themeId) {
+  return THEME_APPEARANCE_DEFAULTS[themeId] || THEME_APPEARANCE_DEFAULTS.slate;
+}
 
 function isHexColor(v) {
   return typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v);
 }
 
-function sanitizeBackground(b) {
+function sanitizeBackground(b, themeId) {
   if (!b || typeof b !== 'object') b = {};
+  const d = themeDefaults(themeId).background;
   const opacity = Math.round(Number(b.opacity));
   const blur = Math.round(Number(b.blur));
   return {
     type: BG_TYPES.includes(b.type) ? b.type : 'theme',
-    color: isHexColor(b.color) ? b.color : DEFAULT_BG_COLOR,
-    from: isHexColor(b.from) ? b.from : DEFAULT_BG_COLOR,
-    to: isHexColor(b.to) ? b.to : '#1a1f2b',
+    color: isHexColor(b.color) ? b.color : d.color,
+    from: isHexColor(b.from) ? b.from : d.from,
+    to: isHexColor(b.to) ? b.to : d.to,
     angle: BG_ANGLES.includes(b.angle) ? b.angle : '180deg',
     url: typeof b.url === 'string' && /^(https?:\/\/|\/api\/background(\?v=\d+)?$)/i.test(b.url.trim())
       ? b.url.trim().slice(0, 1000)
@@ -278,6 +314,18 @@ function sanitizeBackground(b) {
     // color behind the image; it shows through when opacity drops. '' = theme ground.
     imageBg: isHexColor(b.imageBg) ? b.imageBg : '',
   };
+}
+
+// Every theme id always gets an entry, and one missing from the input keeps what
+// was already stored: that fallback is what lets a client post just the theme it
+// is editing without wiping the other one.
+function sanitizeThemeAppearance(input, prev) {
+  const out = {};
+  for (const id of THEME_IDS) {
+    const src = (input && input[id] !== undefined ? input[id] : (prev && prev[id])) || {};
+    out[id] = { background: sanitizeBackground(src.background, id), topbar: sanitizeTopbar(src.topbar, id) };
+  }
+  return out;
 }
 
 // Instanced web page cards: iframe-<uid> layout ids share the iframe schema.
@@ -1158,7 +1206,21 @@ app.post('/api/background', express.raw({ type: () => true, limit: '15mb' }), (r
     try { fs.unlinkSync(BG_IMAGE_BASE + '.' + e); } catch {}
   }
   fs.writeFileSync(BG_IMAGE_BASE + '.' + ext, buf);
-  res.json({ ok: true, url: '/api/background?v=' + Date.now() });
+  const url = '/api/background?v=' + Date.now();
+  // Every theme shares this one file, and it is served immutable, so any theme
+  // still holding the previous ?v= stamp would keep showing the old image from
+  // cache. Re-stamp them all here rather than only the theme being edited.
+  const cfg = loadConfig();
+  let restamped = false;
+  for (const id of THEME_IDS) {
+    const entry = cfg.appearance.byTheme[id];
+    if (entry && entry.background.url.startsWith('/api/background')) {
+      entry.background.url = url;
+      restamped = true;
+    }
+  }
+  if (restamped) saveConfig(cfg);
+  res.json({ ok: true, url });
 });
 
 app.get('/api/background', (req, res) => {
@@ -1308,16 +1370,20 @@ app.post('/api/config', (req, res) => {
 
   if (body.appearance && typeof body.appearance === 'object') {
     const prevColumns = sanitizeGridPrefs(cfg.appearance.grid).columns;
+    const theme = THEME_IDS.includes(body.appearance.theme)
+      ? body.appearance.theme
+      : (THEME_IDS.includes(cfg.appearance.theme) ? cfg.appearance.theme : 'slate');
+    // A writer that predates per-theme appearance (the frozen public/ fallback, a
+    // tab loaded before the upgrade, curl) sends a flat background/topbar; fold it
+    // into the theme it claims instead of dropping it on the floor.
+    let byTheme = body.appearance.byTheme;
+    if (byTheme === undefined && (body.appearance.background !== undefined || body.appearance.topbar !== undefined)) {
+      byTheme = { [theme]: { background: body.appearance.background, topbar: body.appearance.topbar } };
+    }
     cfg.appearance = {
-      theme: THEME_IDS.includes(body.appearance.theme)
-        ? body.appearance.theme
-        : (THEME_IDS.includes(cfg.appearance.theme) ? cfg.appearance.theme : 'slate'),
-      background: sanitizeBackground(
-        body.appearance.background !== undefined ? body.appearance.background : cfg.appearance.background
-      ),
-      topbar: sanitizeTopbar(
-        body.appearance.topbar !== undefined ? body.appearance.topbar : cfg.appearance.topbar
-      ),
+      theme,
+      // per id, anything the body leaves out keeps what was stored
+      byTheme: sanitizeThemeAppearance(byTheme, cfg.appearance.byTheme),
       grid: sanitizeGridPrefs(
         body.appearance.grid !== undefined ? body.appearance.grid : cfg.appearance.grid
       ),
