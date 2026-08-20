@@ -181,7 +181,9 @@ a { color: inherit; text-decoration: none; }
 .topbar-left {
   justify-self: start;
   display: flex;
-  align-items: baseline;
+  /* center, not baseline: the wordmark's nest icon drags its baseline down,
+     which used to sink the greeting toward the bottom of the bar */
+  align-items: center;
   gap: 14px;
   min-width: 0;
 }
@@ -193,6 +195,40 @@ a { color: inherit; text-decoration: none; }
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 300px;
+  line-height: 1.4;
+}
+
+/* greeting customization: font, size, effect (Settings, Widgets) */
+
+.tw-greeting.tw-g-serif { font-family: Georgia, 'Times New Roman', serif; }
+.tw-greeting.tw-g-mono { font-family: var(--nx-mono); }
+.tw-greeting.tw-g-script { font-family: 'Segoe Script', 'Brush Script MT', 'Snell Roundhand', cursive; }
+
+.tw-greeting.tw-g-sm { font-size: 12px; }
+.tw-greeting.tw-g-lg { font-size: 16px; }
+.tw-greeting.tw-g-xl { font-size: 19px; font-weight: 600; }
+
+.tw-greeting.tw-g-accent { color: var(--nx-accent); }
+
+.tw-greeting.tw-g-glow {
+  color: var(--nx-accent);
+  text-shadow: 0 0 12px color-mix(in srgb, var(--nx-accent) 55%, transparent);
+}
+
+.tw-greeting.tw-g-gradient {
+  background: linear-gradient(90deg, var(--nx-accent), var(--nx-info));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* while editing inline, effects yield so the caret and text stay visible */
+.tw-greeting.editing {
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  color: var(--nx-muted);
+  text-shadow: none;
 }
 
 .tw-greeting.editing {

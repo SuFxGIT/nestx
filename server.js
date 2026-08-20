@@ -237,6 +237,9 @@ function sanitizeWidgets(w) {
     greeting: {
       enabled: !!(w.greeting && w.greeting.enabled),
       text: typeof (w.greeting && w.greeting.text) === 'string' ? w.greeting.text.trim().slice(0, 80) : '',
+      font: ['sans', 'serif', 'mono', 'script'].includes(w.greeting && w.greeting.font) ? w.greeting.font : 'sans',
+      size: ['sm', 'md', 'lg', 'xl'].includes(w.greeting && w.greeting.size) ? w.greeting.size : 'md',
+      effect: ['none', 'accent', 'gradient', 'glow'].includes(w.greeting && w.greeting.effect) ? w.greeting.effect : 'none',
     },
   };
 }

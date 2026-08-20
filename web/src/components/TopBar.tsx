@@ -109,7 +109,7 @@ function Greeting() {
   return (
     <span
       ref={ref}
-      className={'tw-greeting' + (editable ? ' editing' : '')}
+      className={`tw-greeting tw-g-${g.font || 'sans'} tw-g-${g.size || 'md'} tw-g-${g.effect || 'none'}` + (editable ? ' editing' : '')}
       contentEditable={editable ? 'plaintext-only' as any : false}
       suppressContentEditableWarning
       data-placeholder="Type a greeting…"

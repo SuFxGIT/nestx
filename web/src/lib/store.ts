@@ -78,7 +78,7 @@ export const WIDGET_DEFAULTS: Record<string, any> = {
   search: { enabled: false, url: 'https://www.google.com/search?q=', placeholder: 'Search the web…' },
   weather: { enabled: false, location: '', units: 'celsius' },
   datetime: { enabled: false },
-  greeting: { enabled: false, text: 'Welcome home' },
+  greeting: { enabled: false, text: 'Welcome home', font: 'sans', size: 'md', effect: 'none' },
 }
 
 export const MEDIA_TYPE_LABELS: Record<string, string> = {

@@ -75,11 +75,45 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
 
       <WidgetCard title="Greeting" description="A line of your own next to the wordmark, also editable right in the top bar while editing the dashboard"
         enabled={w.greeting.enabled} onToggle={(v) => patch('greeting', { enabled: v })}>
-        <Field>
-          <FieldLabel htmlFor="greeting-text">Greeting text</FieldLabel>
-          <Input id="greeting-text" value={w.greeting.text} placeholder="Welcome home"
-            onChange={(e) => patch('greeting', { text: e.target.value })} />
-        </Field>
+        <div className="flex flex-col gap-4">
+          <Field>
+            <FieldLabel htmlFor="greeting-text">Greeting text</FieldLabel>
+            <Input id="greeting-text" value={w.greeting.text} placeholder="Welcome home"
+              onChange={(e) => patch('greeting', { text: e.target.value })} />
+          </Field>
+          <div className="flex flex-wrap gap-6">
+            <Field className="w-fit">
+              <FieldLabel>Font</FieldLabel>
+              <ToggleGroup variant="outline" size="sm" value={[w.greeting.font || 'sans']} onValueChange={(v: any[]) => { if (v[0]) patch('greeting', { font: v[0] }) }}>
+                <ToggleGroupItem value="sans">Sans</ToggleGroupItem>
+                <ToggleGroupItem value="serif">Serif</ToggleGroupItem>
+                <ToggleGroupItem value="mono">Mono</ToggleGroupItem>
+                <ToggleGroupItem value="script">Script</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+            <Field className="w-fit">
+              <FieldLabel>Size</FieldLabel>
+              <ToggleGroup variant="outline" size="sm" value={[w.greeting.size || 'md']} onValueChange={(v: any[]) => { if (v[0]) patch('greeting', { size: v[0] }) }}>
+                <ToggleGroupItem value="sm">S</ToggleGroupItem>
+                <ToggleGroupItem value="md">M</ToggleGroupItem>
+                <ToggleGroupItem value="lg">L</ToggleGroupItem>
+                <ToggleGroupItem value="xl">XL</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+            <Field className="w-fit">
+              <FieldLabel>Effect</FieldLabel>
+              <ToggleGroup variant="outline" size="sm" value={[w.greeting.effect || 'none']} onValueChange={(v: any[]) => { if (v[0]) patch('greeting', { effect: v[0] }) }}>
+                <ToggleGroupItem value="none">None</ToggleGroupItem>
+                <ToggleGroupItem value="accent">Accent</ToggleGroupItem>
+                <ToggleGroupItem value="gradient">Gradient</ToggleGroupItem>
+                <ToggleGroupItem value="glow">Glow</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+          </div>
+          <div className="text-muted-foreground text-xs">
+            Preview: <span className={`tw-greeting tw-g-${w.greeting.font || 'sans'} tw-g-${w.greeting.size || 'md'} tw-g-${w.greeting.effect || 'none'}`}>{w.greeting.text || 'Welcome home'}</span>
+          </div>
+        </div>
       </WidgetCard>
       </div>
     </>
