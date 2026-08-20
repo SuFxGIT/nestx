@@ -8,9 +8,11 @@ import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
 import { uploadBackgroundImage } from '@/lib/api'
+import { RotateCcw } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import {
   useStore, saveAppearance, currentTheme, currentBackground, currentTopbar,
-  resolveBackground, previewAppearance, THEMES,
+  resolveBackground, previewAppearance, themeBgDefaults, THEMES,
 } from '@/lib/store'
 
 function ThemeSection() {
@@ -99,6 +101,7 @@ function BackgroundSection() {
     await saveAppearance({ background: next })
   }
   const live = (next: any) => previewAppearance({ background: next })
+  const defaults = themeBgDefaults()
 
   const preview = resolveBackground(cur) || 'var(--nx-bg)'
   const isImage = cur.type === 'image' && cur.url
@@ -119,7 +122,14 @@ function BackgroundSection() {
 
         {cur.type === 'theme' && <FieldDescription>Uses the theme’s own background color.</FieldDescription>}
         {cur.type === 'color' && (
-          <ColorSwatchInput id="bg-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })} onPreview={(v) => live({ ...cur, color: v })} />
+          <div className="flex flex-wrap items-end gap-3">
+            <ColorSwatchInput id="bg-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })} onPreview={(v) => live({ ...cur, color: v })} />
+            <Button variant="ghost" size="icon-sm" title="Reset to the theme's default color" aria-label="Reset to the theme's default color"
+              disabled={cur.color === defaults.color}
+              onClick={() => commit({ ...cur, color: defaults.color })}>
+              <RotateCcw />
+            </Button>
+          </div>
         )}
         {cur.type === 'gradient' && (
           <div className="flex flex-wrap items-end gap-4">
@@ -143,6 +153,11 @@ function BackgroundSection() {
                 </SelectContent>
               </Select>
             </Field>
+            <Button variant="ghost" size="icon-sm" title="Reset to the theme's default gradient" aria-label="Reset to the theme's default gradient"
+              disabled={cur.from === defaults.from && cur.to === defaults.to}
+              onClick={() => commit({ ...cur, from: defaults.from, to: defaults.to })}>
+              <RotateCcw />
+            </Button>
           </div>
         )}
         {cur.type === 'image' && (

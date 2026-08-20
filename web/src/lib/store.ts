@@ -63,6 +63,17 @@ export const THEMES = [
   { id: 'dawn', name: 'First Light', desc: 'Warm paper and straw for daylight rooms.', sw: { bg: '#f4f1e8', surface: '#fbf9f3', text: '#262d24', muted: '#6d745f', accent: '#b0730f', ok: '#13a544', err: '#dd2f1f' } },
 ]
 
+// Per-theme defaults for the custom background modes; the reset buttons in
+// Settings, Appearance restore these.
+export const THEME_BG_DEFAULTS: Record<string, { color: string; from: string; to: string }> = {
+  slate: { color: '#181616', from: '#181616', to: '#1a1f2b' },
+  dawn: { color: '#f4f1e8', from: '#f4f1e8', to: '#e7dfc9' },
+}
+
+export function themeBgDefaults(): { color: string; from: string; to: string } {
+  return THEME_BG_DEFAULTS[currentTheme()] || THEME_BG_DEFAULTS.slate
+}
+
 export const WIDGET_DEFAULTS: Record<string, any> = {
   search: { enabled: false, url: 'https://www.google.com/search?q=', placeholder: 'Search the web…' },
   weather: { enabled: false, location: '', units: 'celsius' },
