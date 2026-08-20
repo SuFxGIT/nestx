@@ -581,6 +581,46 @@ a { color: inherit; text-decoration: none; }
   gap: 6px;
 }
 
+/* Card content animates as it comes and goes. Entrances are pure CSS:
+   @starting-style gives a newly inserted element a from-state, so anything a
+   card renders fades in on its own, with no per-card wiring. Exits need the
+   element to outlive its data, which AnimatedList arranges by holding the
+   departed row for one animation and tagging it .row-exit.
+   Reduced motion is handled globally at the foot of this file. */
+
+.widget-body > *,
+.ra-strip > * {
+  transition: opacity 0.26s ease, transform 0.26s ease;
+}
+
+@starting-style {
+  .widget-body > * {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  .ra-strip > * {
+    opacity: 0;
+    transform: translateX(-14px) scale(0.94);
+  }
+}
+
+.widget-body > .row-exit,
+.ra-strip > .row-exit {
+  pointer-events: none;
+  animation: row-out 0.26s ease forwards;
+}
+
+.ra-strip > .row-exit { animation-name: poster-out; }
+
+@keyframes row-out {
+  to { opacity: 0; transform: translateY(-6px); }
+}
+
+@keyframes poster-out {
+  to { opacity: 0; transform: translateX(-14px) scale(0.94); }
+}
+
 /* Settings -> General can turn card scrolling off; bodies clip instead,
    and the poster strips stop scrolling sideways too */
 html.no-card-scroll .widget-body { overflow-y: hidden; }
@@ -1087,14 +1127,6 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   align-self: stretch;
   aspect-ratio: 2 / 3;
 }
-
-/* A poster that appeared since the previous poll slides in */
-@keyframes poster-in {
-  from { opacity: 0; transform: translateX(-14px) scale(0.94); }
-  to { opacity: 1; transform: none; }
-}
-
-.ra-poster.enter { animation: poster-in 0.45s ease both; }
 
 .ra-poster img,
 .ra-noart {

@@ -8,7 +8,7 @@ import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Spinner } from '@/components/ui/spinner'
-import { Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest } from '@/components/anatomy'
+import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
 import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon } from 'lucide-react'
 import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
@@ -32,17 +32,6 @@ function decisionChip(decision: string | null) {
 
 export function useEntry(taskId: string) {
   return useStore((s) => (s.data ? s.data[taskId] : null))
-}
-
-// Ids present now but not on the previous render of this component instance.
-// The first render seeds the set and reports nothing, so a page load or tab
-// switch never animates; only items that genuinely appear on a later poll do.
-function useNewIds(items: any[]): Set<any> {
-  const prev = useRef<Set<any> | null>(null)
-  const ids = new Set(items.map((i) => i.id))
-  const fresh = prev.current ? new Set([...ids].filter((id) => !prev.current!.has(id))) : new Set<any>()
-  prev.current = ids
-  return fresh
 }
 
 export function FitField({ cardId }: { cardId: string }) {
@@ -128,7 +117,7 @@ function ActiveStreamsBody() {
   if (!sessions.length) return null
   if (compact) {
     return (
-      <>
+      <AnimatedList>
         {sessions.map((s) => (
           <div key={s.id} className={'stream compact' + (s.state === 'paused' ? ' paused' : '')}>
             <CompactRow
@@ -148,11 +137,11 @@ function ActiveStreamsBody() {
             <ProgressBar progress={s.progress} slim />
           </div>
         ))}
-      </>
+      </AnimatedList>
     )
   }
   return (
-    <>
+    <AnimatedList>
       {sessions.map((s) => (
         <ListRow
           key={s.id}
@@ -165,15 +154,15 @@ function ActiveStreamsBody() {
           subRight={<span className="stream-time">{formatClock(s.viewOffsetMs)} / {formatClock(s.durationMs)}</span>}
         />
       ))}
-    </>
+    </AnimatedList>
   )
 }
 
 // ---------- recently added / watch history (posters shared) ----------
 
-function PosterTile({ thumb, title, sub, when, enter }: { thumb: string | null; title: string; sub?: string; when: number; enter?: boolean }) {
+function PosterTile({ thumb, title, sub, when, className }: { thumb: string | null; title: string; sub?: string; when: number; className?: string }) {
   return (
-    <div className={'ra-poster' + (enter ? ' enter' : '')} title={`${title}${sub ? ' · ' + sub : ''}`}>
+    <div className={'ra-poster' + (className ? ` ${className}` : '')} title={`${title}${sub ? ' · ' + sub : ''}`}>
       {thumb
         ? <img src={artUrl(thumb, 240, 360)} alt="" loading="lazy" draggable={false} />
         : <div className="ra-noart">{(title || '?')[0]}</div>}
@@ -186,23 +175,22 @@ function RecentlyAddedBody() {
   const entry = useEntry('recentlyAdded')
   const mode = useStore((s) => cardSetting('recentlyAdded', 'viewMode', 'posters'))
   const items = (entry?.ok ? entry.data.items : []) as any[]
-  const newIds = useNewIds(items)
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see what just landed.' })
   if (gate) return gate
   if (!items.length) return <EmptyNest text="Nothing new in the nest" />
   if (mode === 'compact') {
     return (
-      <>
+      <AnimatedList>
         {items.map((i) => (
           <CompactRow key={i.id} primary={i.title} primaryTitle={i.sub || ''}
             badges={<><Chip>{MEDIA_TYPE_LABELS[i.mediaType] || i.mediaType}</Chip>{agoChip(i.addedAt)}</>} />
         ))}
-      </>
+      </AnimatedList>
     )
   }
   if (mode === 'list') {
     return (
-      <>
+      <AnimatedList>
         {items.map((i) => (
           <ListRow
             key={i.id}
@@ -214,12 +202,12 @@ function RecentlyAddedBody() {
             subRight={agoChip(i.addedAt)}
           />
         ))}
-      </>
+      </AnimatedList>
     )
   }
   return (
     <PosterStrip scrollKey="recentlyAdded">
-      {items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.sub} when={i.addedAt} enter={newIds.has(i.id)} />)}
+      <AnimatedList>{items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.sub} when={i.addedAt} />)}</AnimatedList>
     </PosterStrip>
   )
 }
@@ -228,19 +216,18 @@ function WatchHistoryBody() {
   const entry = useEntry('watchHistory')
   const mode = useStore((s) => cardSetting('watchHistory', 'viewMode', 'list'))
   const items = (entry?.ok ? entry.data.items : []) as any[]
-  const newIds = useNewIds(items)
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see what was watched.' })
   if (gate) return gate
   if (!items.length) return <EmptyNest text="Nothing watched yet" />
   if (mode === 'posters') {
     return (
       <PosterStrip scrollKey="watchHistory">
-        {items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.user} when={i.watchedAt} enter={newIds.has(i.id)} />)}
+        <AnimatedList>{items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.user} when={i.watchedAt} />)}</AnimatedList>
       </PosterStrip>
     )
   }
   return (
-    <>
+    <AnimatedList>
       {items.map((i) => (
         <ListRow
           key={i.id}
@@ -253,7 +240,7 @@ function WatchHistoryBody() {
           subRight={agoChip(i.watchedAt)}
         />
       ))}
-    </>
+    </AnimatedList>
   )
 }
 
@@ -306,10 +293,10 @@ function JellyRequestsCount() {
   return <Chip tone="warn">{pending} pending</Chip>
 }
 
-function RequestPosterTile({ item, enter }: { item: any; enter?: boolean }) {
+function RequestPosterTile({ item, className }: { item: any; className?: string }) {
   const [tone, label] = REQUEST_BADGES[item.status] || REQUEST_BADGES.pending
   return (
-    <div className={'ra-poster' + (enter ? ' enter' : '')} title={`${item.year ? `${item.title} (${item.year})` : item.title}${item.is4k ? ' · 4K' : ''} · ${item.user}`}>
+    <div className={'ra-poster' + (className ? ` ${className}` : '')} title={`${item.year ? `${item.title} (${item.year})` : item.title}${item.is4k ? ' · 4K' : ''} · ${item.user}`}>
       {item.posterPath
         ? <img src={`https://image.tmdb.org/t/p/w342${item.posterPath}`} alt="" loading="lazy" draggable={false} />
         : <div className="ra-noart">{(item.title || '?')[0]}</div>}
@@ -324,19 +311,18 @@ function JellyRequestsBody() {
   const entry = useEntry('jellyRequests')
   const mode = useStore((s) => cardSetting('jellyRequests', 'viewMode', 'list'))
   const items = (entry?.ok ? entry.data.items : []) as any[]
-  const newIds = useNewIds(items)
   const gate = CardStates({ entry, connectText: 'Connect Seerr to see media requests.' })
   if (gate) return gate
   if (!items.length) return <EmptyNest text="No requests" />
   if (mode === 'posters') {
     return (
       <PosterStrip scrollKey="jellyRequests">
-        {items.map((i) => <RequestPosterTile key={i.id} item={i} enter={newIds.has(i.id)} />)}
+        <AnimatedList>{items.map((i) => <RequestPosterTile key={i.id} item={i} />)}</AnimatedList>
       </PosterStrip>
     )
   }
   return (
-    <>
+    <AnimatedList>
       {items.map((i) => {
         const [tone, label] = REQUEST_BADGES[i.status] || REQUEST_BADGES.pending
         return (
@@ -354,7 +340,7 @@ function JellyRequestsBody() {
           />
         )
       })}
-    </>
+    </AnimatedList>
   )
 }
 
@@ -384,7 +370,7 @@ function DownloadsBody() {
   if (!items.length) return null
   if (compact) {
     return (
-      <>
+      <AnimatedList>
         {items.map((i) => (
           <CompactRow
             key={i.id}
@@ -397,11 +383,11 @@ function DownloadsBody() {
             </>}
           />
         ))}
-      </>
+      </AnimatedList>
     )
   }
   return (
-    <>
+    <AnimatedList>
       {items.map((i) => (
         <ListRow
           key={i.id}
@@ -412,7 +398,7 @@ function DownloadsBody() {
           subRight={i.timeleft ? <Chip>{i.timeleft}</Chip> : null}
         />
       ))}
-    </>
+    </AnimatedList>
   )
 }
 
@@ -450,21 +436,21 @@ function SpeedtestsBody() {
   if (!items.length) return <EmptyNest text="No speed tests yet" />
   if (compact) {
     return (
-      <>
+      <AnimatedList>
         {items.map((i) => (
           <CompactRow key={i.id} primary={i.server || 'Speed test'} primaryTitle={i.server || ''}
             badges={<>{speedChips(i)}<Chip className="spd-ago">{formatAgo(i.when)}</Chip></>} />
         ))}
-      </>
+      </AnimatedList>
     )
   }
   return (
-    <>
+    <AnimatedList>
       {items.map((i) => (
         <ListRow key={i.id} title={i.server || 'Speed test'} titleRight={speedChips(i)}
           subLeft={i.failed ? 'Speed test' : `${i.ping} ms ping`} subRight={agoChip(i.when)} />
       ))}
-    </>
+    </AnimatedList>
   )
 }
 
@@ -504,7 +490,7 @@ function CalendarBody() {
   if (!items.length) return <EmptyNest text={`Nothing scheduled in the next ${lookAhead} days`} />
   if (mode === 'compact') {
     return (
-      <>
+      <AnimatedList>
         {items.map((i) => {
           const d = new Date(i.when)
           const diff = calDayDiff(i.when)
@@ -520,11 +506,11 @@ function CalendarBody() {
               </>} />
           )
         })}
-      </>
+      </AnimatedList>
     )
   }
   return (
-    <>
+    <AnimatedList>
       {items.map((i) => {
         const d = new Date(i.when)
         const diff = calDayDiff(i.when)
@@ -551,7 +537,7 @@ function CalendarBody() {
           />
         )
       })}
-    </>
+    </AnimatedList>
   )
 }
 
@@ -576,7 +562,7 @@ function IndexersBody() {
   const items = entry.data.items as any[]
   if (!items.length) return <EmptyNest text="No indexers configured" />
   return (
-    <>
+    <AnimatedList>
       {items.map((i) => (
         <CompactRow
           key={i.id}
@@ -591,7 +577,7 @@ function IndexersBody() {
           </>}
         />
       ))}
-    </>
+    </AnimatedList>
   )
 }
 
@@ -652,7 +638,7 @@ function DockerBody() {
   const items = entry.data.items as any[]
   if (!items.length) return <EmptyNest text="No containers found" />
   return (
-    <>
+    <AnimatedList>
       {items.map((i) => (
         <CompactRow
           key={i.id}
@@ -667,7 +653,7 @@ function DockerBody() {
           </>}
         />
       ))}
-    </>
+    </AnimatedList>
   )
 }
 
@@ -689,7 +675,7 @@ function UserStatsBody() {
   if (!items.length) return <EmptyNest text="No plays recorded yet" />
   if (mode === 'compact') {
     return (
-      <>
+      <AnimatedList>
         {items.map((u) => (
           <CompactRow key={u.id}
             lead={u.thumb
@@ -698,11 +684,11 @@ function UserStatsBody() {
             primary={u.name}
             badges={<><Chip tone="info">{u.plays} plays</Chip><Chip>{formatWatchTime(u.seconds)}</Chip></>} />
         ))}
-      </>
+      </AnimatedList>
     )
   }
   return (
-    <>
+    <AnimatedList>
       {items.map((u) => (
         <ListRow
           key={u.id}
@@ -715,7 +701,7 @@ function UserStatsBody() {
           subRight={u.lastSeen ? agoChip(u.lastSeen) : null}
         />
       ))}
-    </>
+    </AnimatedList>
   )
 }
 
@@ -808,7 +794,7 @@ function LibraryStatsBody() {
   if (!items.length) return <EmptyNest text="No libraries found" />
   if (mode === 'compact') {
     return (
-      <>
+      <AnimatedList>
         {items.map((i) => (
           <CompactRow key={i.id}
             lead={<LibraryLead type={i.type} sm />}
@@ -816,11 +802,11 @@ function LibraryStatsBody() {
             primaryTitle={(LIBRARY_META[i.type] || LIBRARY_META_FALLBACK).label}
             badges={<LibraryCells item={i} />} />
         ))}
-      </>
+      </AnimatedList>
     )
   }
   return (
-    <>
+    <AnimatedList>
       {items.map((i) => (
         <ListRow
           key={i.id}
@@ -830,7 +816,7 @@ function LibraryStatsBody() {
           subRight={<LibraryCells item={i} />}
         />
       ))}
-    </>
+    </AnimatedList>
   )
 }
 

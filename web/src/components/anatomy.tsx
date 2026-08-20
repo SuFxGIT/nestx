@@ -1,7 +1,7 @@
 // The four card view modes from the NestX Card Anatomy spec, as React
 // components: ListRow (two-line), CompactRow (one-line), PosterStrip (drag
 // strip), plus Chip / ProgressBar / card body states shared by every card.
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Children, cloneElement, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
@@ -158,6 +158,71 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
   }, [scrollKey, canScroll])
 
   return <div className="ra-strip" ref={ref}>{children}</div>
+}
+
+// Rows vanish from the DOM the instant their data does, so an exit animation
+// needs the departed element kept around for the length of it. This renders a
+// plain fragment (no wrapper element, so flex and grid parents are untouched)
+// holding the live children plus the ones that just left, tagged .row-exit and
+// slotted back beside the rows they used to sit next to. Entrances need no JS
+// at all: the CSS @starting-style rules fire on insertion.
+const EXIT_MS = 260
+
+export function AnimatedList({ children }: { children: ReactNode }) {
+  const incoming = Children.toArray(children) as any[]
+  const keySig = incoming.map((c) => String(c.key)).join('|')
+  const prev = useRef<any[]>([])
+  const timer = useRef<any>(null)
+  const [exiting, setExiting] = useState<{ els: any[]; gone: Set<string> } | null>(null)
+
+  // membership changed: snapshot whatever left, for one animation's worth of time
+  useEffect(() => {
+    const live = new Set(incoming.map((c) => String(c.key)))
+    const gone = prev.current.map((c) => String(c.key)).filter((k) => !live.has(k))
+    if (timer.current) { clearTimeout(timer.current); timer.current = null }
+    if (!gone.length) {
+      setExiting((cur) => (cur ? null : cur))
+      return
+    }
+    setExiting({ els: prev.current, gone: new Set(gone) })
+    timer.current = setTimeout(() => { timer.current = null; setExiting(null) }, EXIT_MS)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keySig])
+
+  // declared after the effect above, so that one still sees the previous children
+  useEffect(() => { prev.current = incoming })
+
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
+
+  if (!exiting) return <>{incoming}</>
+
+  // Walk the old and new lists together so a departing row stays put relative to
+  // the rows that outlived it, instead of jumping to its old numeric index when
+  // something was prepended in the same poll.
+  const live = new Set(incoming.map((c) => String(c.key)))
+  const oldKeys = exiting.els.map((c) => String(c.key))
+  const wasThere = new Set(oldKeys)
+  const out: any[] = []
+  let oi = 0
+  const pushGhost = (i: number) => {
+    const key = oldKeys[i]
+    // an item that returned before its ghost expired keeps its live row only
+    if (!exiting.gone.has(key) || live.has(key)) return
+    const el = exiting.els[i]
+    out.push(cloneElement(el, { className: `${el.props?.className || ''} row-exit`.trim() }))
+  }
+
+  for (const el of incoming) {
+    const key = String(el.key)
+    if (wasThere.has(key)) {
+      while (oi < exiting.els.length && oldKeys[oi] !== key) { pushGhost(oi); oi++ }
+      oi++
+    }
+    out.push(el)
+  }
+  while (oi < exiting.els.length) { pushGhost(oi); oi++ }
+
+  return <>{out}</>
 }
 
 export function EmptyNest({ text }: { text: string }) {
