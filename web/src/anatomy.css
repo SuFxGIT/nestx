@@ -807,6 +807,46 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 .chip.spd { min-width: 86px; }
 .chip.spd-ago { min-width: 62px; }
 
+/* library stats: icon lead tinted by library type, count chips in fixed columns
+   (total / mid / leaf, one tone per column) so rows read as a table */
+
+.lib-lead {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--nx-line-soft);
+}
+
+.lib-lead svg { width: 16px; height: 16px; }
+
+.lib-lead.sm { width: 22px; height: 22px; border-radius: 6px; }
+
+.lib-lead.sm svg { width: 13px; height: 13px; }
+
+.lib-movie { color: var(--nx-accent); background: var(--nx-accent-soft); }
+.lib-show { color: var(--nx-info); background: var(--nx-info-soft); }
+.lib-artist { color: var(--nx-ok); background: var(--nx-ok-soft); }
+.lib-photo,
+.lib-live,
+.lib-other { color: var(--nx-muted); background: var(--nx-surface-2); }
+
+.lib-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(84px, auto));
+  gap: 5px;
+  justify-content: end;
+}
+
+.chip.lib {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* user stats: round avatar lead, same footprint as the poster thumb */
 
 .us-avatar,

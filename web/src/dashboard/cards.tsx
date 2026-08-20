@@ -9,7 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Spinner } from '@/components/ui/spinner'
 import { Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
-import { Film, Tv, Play, Pause, LoaderCircle } from 'lucide-react'
+import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon } from 'lucide-react'
 import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
@@ -736,37 +736,36 @@ function UserStatsSettings() {
 
 // ---------- library stats ----------
 
-const LIBRARY_TYPE_LABELS: Record<string, string> = {
-  movie: 'Movie library',
-  show: 'TV library',
-  artist: 'Music library',
-  photo: 'Photo library',
-  live: 'Live TV',
+// Per-type identity: label, lead icon, and the tint class the lead tile wears.
+const LIBRARY_META: Record<string, { label: string; noun: string; Icon: any; tile: string }> = {
+  movie: { label: 'Movie library', noun: 'movies', Icon: Film, tile: 'lib-movie' },
+  show: { label: 'TV library', noun: 'shows', Icon: Tv, tile: 'lib-show' },
+  artist: { label: 'Music library', noun: 'artists', Icon: Music, tile: 'lib-artist' },
+  photo: { label: 'Photo library', noun: 'photos', Icon: ImageIcon, tile: 'lib-photo' },
+  live: { label: 'Live TV', noun: 'channels', Icon: Radio, tile: 'lib-live' },
+}
+const LIBRARY_META_FALLBACK = { label: 'Library', noun: 'items', Icon: LibraryIcon, tile: 'lib-other' }
+
+function LibraryLead({ type, sm }: { type: string; sm?: boolean }) {
+  const meta = LIBRARY_META[type] || LIBRARY_META_FALLBACK
+  return <div className={`lib-lead ${meta.tile}${sm ? ' sm' : ''}`}><meta.Icon /></div>
 }
 
-// Primary count chip plus the deeper-level chips for shows and music.
-function libraryCountChips(i: any): [any, any] {
+// Three fixed columns (total / mid level / leaf level), one tone per column, so
+// the chips line up as a table across rows; types without deeper levels leave
+// their cells blank.
+function LibraryCells({ item }: { item: any }) {
+  const meta = LIBRARY_META[item.type] || LIBRARY_META_FALLBACK
   const fmt = (n: any) => (Number(n) || 0).toLocaleString()
-  if (i.type === 'show') {
-    return [
-      <Chip>{fmt(i.count)} shows</Chip>,
-      <>
-        {i.parentCount != null ? <Chip>{fmt(i.parentCount)} seasons</Chip> : null}
-        {i.childCount != null ? <Chip>{fmt(i.childCount)} episodes</Chip> : null}
-      </>,
-    ]
-  }
-  if (i.type === 'artist') {
-    return [
-      <Chip>{fmt(i.count)} artists</Chip>,
-      <>
-        {i.parentCount != null ? <Chip>{fmt(i.parentCount)} albums</Chip> : null}
-        {i.childCount != null ? <Chip>{fmt(i.childCount)} tracks</Chip> : null}
-      </>,
-    ]
-  }
-  const noun = i.type === 'movie' ? 'movies' : i.type === 'photo' ? 'photos' : 'items'
-  return [<Chip>{fmt(i.count)} {noun}</Chip>, null]
+  const mid = item.type === 'show' ? 'seasons' : item.type === 'artist' ? 'albums' : null
+  const leaf = item.type === 'show' ? 'episodes' : item.type === 'artist' ? 'tracks' : null
+  return (
+    <div className="lib-cols">
+      <Chip tone="info" className="lib">{fmt(item.count)} {meta.noun}</Chip>
+      {mid && item.parentCount != null ? <Chip tone="good" className="lib">{fmt(item.parentCount)} {mid}</Chip> : <span />}
+      {leaf && item.childCount != null ? <Chip tone="warn" className="lib">{fmt(item.childCount)} {leaf}</Chip> : <span />}
+    </div>
+  )
 }
 
 const LIBRARY_SORTS: Record<string, (a: any, b: any) => number> = {
@@ -788,29 +787,27 @@ function LibraryStatsBody() {
   if (mode === 'compact') {
     return (
       <>
-        {items.map((i) => {
-          const [primary, secondary] = libraryCountChips(i)
-          return <CompactRow key={i.id} primary={i.name} primaryTitle={LIBRARY_TYPE_LABELS[i.type] || ''} badges={<>{primary}{secondary}</>} />
-        })}
+        {items.map((i) => (
+          <CompactRow key={i.id}
+            lead={<LibraryLead type={i.type} sm />}
+            primary={i.name}
+            primaryTitle={(LIBRARY_META[i.type] || LIBRARY_META_FALLBACK).label}
+            badges={<LibraryCells item={i} />} />
+        ))}
       </>
     )
   }
   return (
     <>
-      {items.map((i) => {
-        const [primary, secondary] = libraryCountChips(i)
-        return (
-          <ListRow
-            key={i.id}
-            thumbUrl={i.thumb ? artUrl(i.thumb, 80, 120) : null}
-            fallbackChar={(i.name || '?')[0]}
-            title={i.name}
-            titleRight={primary}
-            subLeft={LIBRARY_TYPE_LABELS[i.type] || 'Library'}
-            subRight={secondary}
-          />
-        )
-      })}
+      {items.map((i) => (
+        <ListRow
+          key={i.id}
+          lead={<LibraryLead type={i.type} />}
+          title={i.name}
+          subLeft={(LIBRARY_META[i.type] || LIBRARY_META_FALLBACK).label}
+          subRight={<LibraryCells item={i} />}
+        />
+      ))}
     </>
   )
 }
