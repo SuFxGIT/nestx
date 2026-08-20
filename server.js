@@ -235,7 +235,12 @@ function sanitizeWidgets(w) {
       location: typeof we.location === 'string' ? we.location.trim().slice(0, 80) : '',
       units: we.units === 'fahrenheit' ? 'fahrenheit' : 'celsius',
     },
-    datetime: { enabled: !!dt.enabled },
+    datetime: {
+      enabled: !!dt.enabled,
+      timeFormat: ['auto', '12', '24'].includes(dt.timeFormat) ? dt.timeFormat : 'auto',
+      seconds: !!dt.seconds,
+      dateFormat: ['auto', 'long', 'numeric', 'iso', 'none'].includes(dt.dateFormat) ? dt.dateFormat : 'auto',
+    },
     greeting: {
       enabled: !!(w.greeting && w.greeting.enabled),
       text: typeof (w.greeting && w.greeting.text) === 'string' ? w.greeting.text.trim().slice(0, 80) : '',

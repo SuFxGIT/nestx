@@ -77,7 +77,7 @@ export function themeBgDefaults(): { color: string; from: string; to: string } {
 export const WIDGET_DEFAULTS: Record<string, any> = {
   search: { enabled: false, url: 'https://www.google.com/search?q=', placeholder: 'Search the web…' },
   weather: { enabled: false, location: '', units: 'celsius' },
-  datetime: { enabled: false },
+  datetime: { enabled: false, timeFormat: 'auto', seconds: false, dateFormat: 'auto' },
   greeting: { enabled: false, text: 'Welcome home', font: 'sans', size: 'md', effect: 'none' },
 }
 

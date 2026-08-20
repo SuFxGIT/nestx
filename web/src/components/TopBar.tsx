@@ -60,15 +60,29 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
 }
 
 function Clock() {
+  const cfg = useStore((s) => currentWidgets().datetime)
+  const seconds = cfg.seconds === true
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 5000)
+    const t = setInterval(() => setNow(new Date()), seconds ? 1000 : 5000)
     return () => clearInterval(t)
-  }, [])
+  }, [seconds])
+
+  const timeOpts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
+  if (seconds) timeOpts.second = '2-digit'
+  if (cfg.timeFormat === '12') timeOpts.hour12 = true
+  else if (cfg.timeFormat === '24') timeOpts.hour12 = false
+
+  let dateStr = ''
+  if (cfg.dateFormat === 'long') dateStr = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
+  else if (cfg.dateFormat === 'numeric') dateStr = now.toLocaleDateString()
+  else if (cfg.dateFormat === 'iso') dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  else if (cfg.dateFormat !== 'none') dateStr = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
+
   return (
     <span className="tw-chip" data-widget="clock">
-      <span className="tw-time">{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-      <span className="tw-date">{now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+      <span className="tw-time">{now.toLocaleTimeString([], timeOpts)}</span>
+      {dateStr ? <span className="tw-date">{dateStr}</span> : null}
     </span>
   )
 }

@@ -1,4 +1,5 @@
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -70,8 +71,36 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
         </div>
       </WidgetCard>
 
-      <WidgetCard title="Date & time" description="A clock in the top bar, in your device’s format"
-        enabled={w.datetime.enabled} onToggle={(v) => patch('datetime', { enabled: v })} />
+      <WidgetCard title="Date & time" description="A clock in the top bar; Auto follows your device's format"
+        enabled={w.datetime.enabled} onToggle={(v) => patch('datetime', { enabled: v })}>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-end gap-6">
+            <Field className="w-fit">
+              <FieldLabel>Time format</FieldLabel>
+              <ToggleGroup variant="outline" size="sm" value={[w.datetime.timeFormat || 'auto']} onValueChange={(v: any[]) => { if (v[0]) patch('datetime', { timeFormat: v[0] }) }}>
+                <ToggleGroupItem value="auto">Auto</ToggleGroupItem>
+                <ToggleGroupItem value="12">12-hour</ToggleGroupItem>
+                <ToggleGroupItem value="24">24-hour</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+            <label className="flex h-7 cursor-pointer items-center gap-2 text-[13px]">
+              <Checkbox checked={w.datetime.seconds === true} onCheckedChange={(v: boolean) => patch('datetime', { seconds: v })} />
+              Show seconds
+            </label>
+          </div>
+          <Field className="w-fit">
+            <FieldLabel>Date format</FieldLabel>
+            <ToggleGroup variant="outline" size="sm" value={[w.datetime.dateFormat || 'auto']} onValueChange={(v: any[]) => { if (v[0]) patch('datetime', { dateFormat: v[0] }) }}>
+              <ToggleGroupItem value="auto">Wed, Aug 20</ToggleGroupItem>
+              <ToggleGroupItem value="long">Wednesday, August 20</ToggleGroupItem>
+              <ToggleGroupItem value="numeric">8/20/2026</ToggleGroupItem>
+              <ToggleGroupItem value="iso">2026-08-20</ToggleGroupItem>
+              <ToggleGroupItem value="none">No date</ToggleGroupItem>
+            </ToggleGroup>
+            <FieldDescription>Auto and the numeric form follow your device's language and order.</FieldDescription>
+          </Field>
+        </div>
+      </WidgetCard>
 
       <WidgetCard title="Greeting" description="A line of your own next to the wordmark, also editable right in the top bar while editing the dashboard"
         enabled={w.greeting.enabled} onToggle={(v) => patch('greeting', { enabled: v })}>
