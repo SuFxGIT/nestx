@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import { NestSvg } from '@/lib/icons'
-import { progressColor, progressGlow, useStore, currentGeneral } from '@/lib/store'
+import { progressColor, progressGlow, useStore, currentGeneral, getState } from '@/lib/store'
 
 export function Chip({ tone = '', icon, title, children, className }: { tone?: string; icon?: ReactNode; title?: string; children?: ReactNode; className?: string }) {
   return (
@@ -175,7 +175,12 @@ export function EmptyNest({ text }: { text: string }) {
 // disable them), so the not-configured state only appears when an integration
 // is removed after placement; a quiet nest is enough.
 export function CardStates({ entry }: { entry: any; connectText?: string }) {
-  if (!entry) return <div className="widget-empty err">The NestX server is unreachable</div>
+  if (!entry) {
+    // no entry before the first /api/data answer is just "still loading", the
+    // red unreachable state is reserved for a poll that actually failed
+    if (!getState().dataFailed) return <div className="widget-empty"><Spinner className="size-4" /> Fetching…</div>
+    return <div className="widget-empty err">The NestX server is unreachable</div>
+  }
   if (!entry.ok && entry.error === 'notConfigured') {
     return <EmptyNest text="Not connected" />
   }

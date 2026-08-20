@@ -89,6 +89,9 @@ type State = {
   route: 'dashboard' | 'settings'
   activeDashId: string | null
   booted: boolean
+  // true only after a /api/data fetch has actually failed; a null data map by
+  // itself just means the first poll hasn't answered yet
+  dataFailed: boolean
   // transient, never saved: appearance values being adjusted right now, so the
   // page can follow a slider drag or an open color picker before commit
   appearancePreview: { background?: any; topbar?: any } | null
@@ -101,6 +104,7 @@ const state: State = {
   route: location.hash.startsWith('#/settings') ? 'settings' : 'dashboard',
   activeDashId: safeGet('nestx-dash'),
   booted: false,
+  dataFailed: false,
   appearancePreview: null,
 }
 
@@ -411,9 +415,9 @@ let pollTimer: any = null
 export async function refreshData() {
   try {
     const data = await getData()
-    setState({ data })
+    setState({ data, dataFailed: false })
   } catch {
-    setState({ data: null })
+    setState({ data: null, dataFailed: true })
   }
 }
 
