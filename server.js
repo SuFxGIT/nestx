@@ -263,6 +263,8 @@ function sanitizeBackground(b) {
       : '',
     opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(10, opacity)) : 100,
     blur: Number.isFinite(blur) ? Math.min(40, Math.max(0, blur)) : 0,
+    // color behind the image; it shows through when opacity drops. '' = theme ground.
+    imageBg: isHexColor(b.imageBg) ? b.imageBg : '',
   };
 }
 

@@ -74,7 +74,7 @@ export const MEDIA_TYPE_LABELS: Record<string, string> = {
   movie: 'Movie', episode: 'Episode', season: 'Season', show: 'Series', album: 'Album', track: 'Track',
 }
 
-export const DEFAULT_BACKGROUND = { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0 }
+export const DEFAULT_BACKGROUND = { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' }
 export const DEFAULT_TOPBAR = { style: 'theme', color: '#101014', blur: true }
 export const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one', columns: GRID_COLUMNS, rowSnap: SNAP_STEP }
 export const GRID_COLUMN_CHOICES = [10, 12, 14, 16, 20, 24]
@@ -239,7 +239,7 @@ export function resolveBackground(bg: any): string {
   if (!bg || bg.type === 'theme') return ''
   if (bg.type === 'color') return bg.color
   if (bg.type === 'gradient') return `linear-gradient(${bg.angle}, ${bg.from}, ${bg.to})`
-  if (bg.type === 'image' && bg.url) return `url("${escapeCssUrl(bg.url)}") center / cover no-repeat, ${DEFAULT_BACKGROUND.color}`
+  if (bg.type === 'image' && bg.url) return `url("${escapeCssUrl(bg.url)}") center / cover no-repeat, ${bg.imageBg || DEFAULT_BACKGROUND.color}`
   return ''
 }
 
@@ -248,7 +248,9 @@ export function applyBackground() {
   const layer = document.getElementById('bg-layer')
   if (!layer) return
   if (bg.type === 'image' && bg.url) {
-    document.body.style.background = ''
+    // the image layer sits over the body ground, so this is what shows through
+    // at reduced opacity; empty keeps the theme's own ground color
+    document.body.style.background = bg.imageBg || ''
     layer.style.display = 'block'
     layer.style.backgroundImage = `url("${escapeCssUrl(bg.url)}")`
     layer.style.opacity = String((bg.opacity ?? 100) / 100)

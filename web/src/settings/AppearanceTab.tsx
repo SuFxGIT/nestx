@@ -178,6 +178,25 @@ function BackgroundSection() {
                 {uploadError ? <p className="text-destructive text-sm">{uploadError}</p> : null}
               </Field>
             </div>
+            <Field>
+              <FieldLabel>Color behind the image</FieldLabel>
+              <div className="flex items-end gap-3">
+                <ToggleGroup variant="outline" size="sm" value={[cur.imageBg ? 'custom' : 'theme']}
+                  onValueChange={(v: any[]) => {
+                    if (!v[0]) return
+                    commit({ ...cur, imageBg: v[0] === 'custom' ? (cur.imageBg || '#181616') : '' })
+                  }}>
+                  <ToggleGroupItem value="theme">Theme</ToggleGroupItem>
+                  <ToggleGroupItem value="custom">Custom</ToggleGroupItem>
+                </ToggleGroup>
+                {cur.imageBg ? (
+                  <ColorSwatchInput id="bg-under" label="Color" value={cur.imageBg}
+                    onCommit={(v) => commit({ ...cur, imageBg: v })}
+                    onPreview={(v) => live({ ...cur, imageBg: v })} />
+                ) : null}
+              </div>
+              <FieldDescription>This color shows through when opacity is lowered, and fills the screen while the image loads.</FieldDescription>
+            </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel>Opacity <span className="text-muted-foreground font-mono text-xs">{num(cur.opacity, 100)}%</span></FieldLabel>
