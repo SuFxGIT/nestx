@@ -8,7 +8,7 @@ import { GridStack } from 'gridstack'
 import 'gridstack/dist/gridstack.min.css'
 import { RefreshCw, Settings2, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { CARDS, useEntry } from './cards'
+import { cardDef, isIframeId, CardIdContext, useEntry } from './cards'
 import { captureLayout, flushLayoutSave, queueLayoutSave } from '@/lib/layout'
 import { runTask } from '@/lib/api'
 import {
@@ -217,7 +217,7 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     openSettings: (cardId) => setSettingsCard(cardId),
   }
 
-  const settingsDef = settingsCard ? CARDS[settingsCard] : null
+  const settingsDef = settingsCard ? cardDef(settingsCard) : null
 
   return (
     <BoardContext.Provider value={api}>
@@ -234,7 +234,9 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       <Dialog open={!!settingsCard} onOpenChange={(open: boolean) => { if (!open) setSettingsCard(null) }}>
         <DialogContent>
           <DialogHeader><DialogTitle>{settingsDef?.title}</DialogTitle></DialogHeader>
-          {settingsDef?.Settings ? <settingsDef.Settings /> : null}
+          {settingsDef?.Settings ? (
+            <CardIdContext.Provider value={settingsCard || ''}><settingsDef.Settings /></CardIdContext.Provider>
+          ) : null}
         </DialogContent>
       </Dialog>
     </BoardContext.Provider>
@@ -243,7 +245,7 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
 
 function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) {
   const board = useContext(BoardContext)!
-  const card = CARDS[cardId]
+  const card = cardDef(cardId)!
   const entry = useEntry(card.refreshTask || cardId)
   const mode = useStore((s) => cardSetting(cardId, 'viewMode', ''))
   const fit = useStore((s) => cardSetting(cardId, 'fitContent', false) === true)
@@ -251,7 +253,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
 
   const bodyClass = ['widget-body']
   if (cardId === 'showcase') bodyClass.push('sc-body')
-  else if (cardId === 'iframe') bodyClass.push('if-body')
+  else if (isIframeId(cardId)) bodyClass.push('if-body')
   else if (mode === 'compact') bodyClass.push('compact')
   else if (mode === 'posters') bodyClass.push('ra-mode')
   if (fit) bodyClass.push('fit')
@@ -290,7 +292,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
         </button>
       </div>
       <div className={bodyClass.join(' ')} data-widget-body={cardId}>
-        <card.Body />
+        <CardIdContext.Provider value={cardId}><card.Body /></CardIdContext.Provider>
       </div>
     </>
   )

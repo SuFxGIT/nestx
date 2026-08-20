@@ -5,7 +5,7 @@ import { flushLayoutSave } from '@/lib/layout'
 import {
   useStore, setState, getState, currentWidgets, currentTopbar, searchTarget,
   weatherEmoji, WMO_LABELS, notify, saveDraftSections,
-  activeDashboard, currentDashboards, saveDashboards, placeInLayout,
+  activeDashboard, currentDashboards, saveDashboards, placeInLayout, uid,
   TASK_DEFS, DEFAULT_CARD_SIZE,
 } from '@/lib/store'
 import { CARDS } from '@/dashboard/cards'
@@ -22,7 +22,8 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
         <DialogHeader><DialogTitle>Add a card to {dash.name}</DialogTitle></DialogHeader>
         <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
           {Object.entries(CARDS).map(([id, card]) => {
-            const placed = dash.layout.some((n: any) => n.id === id)
+            // the web page card is instanced, another copy can always be added
+            const placed = id === 'iframe' ? false : dash.layout.some((n: any) => n.id === id)
             const feed = data?.[card.refreshTask || id]
             const notConnected = feed && !feed.ok && feed.error === 'notConfigured'
             const source = TASK_DEFS.find((td) => td.id === (card.refreshTask || id))?.sourceName
@@ -34,9 +35,10 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
                 className="hover:bg-accent flex items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-45"
                 onClick={async () => {
                   const target = activeDashboard()
-                  if (target.layout.some((n: any) => n.id === id)) return
+                  const placeId = id === 'iframe' ? `iframe-${uid()}` : id
+                  if (id !== 'iframe' && target.layout.some((n: any) => n.id === id)) return
                   await saveDashboards(currentDashboards().map((d) => d.id === target.id
-                    ? { ...d, layout: placeInLayout(d.layout, id, DEFAULT_CARD_SIZE) }
+                    ? { ...d, layout: placeInLayout(d.layout, placeId, DEFAULT_CARD_SIZE) }
                     : d))
                 }}
               >

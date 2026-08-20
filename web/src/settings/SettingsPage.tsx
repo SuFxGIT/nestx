@@ -16,11 +16,11 @@ import { AppearanceTab } from './AppearanceTab'
 import { runTask, resetTaskStats } from '@/lib/api'
 import {
   useStore, getState, notify, refreshData, saveDraftSections, saveGeneral, saveAppearance,
-  currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout,
+  currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout, uid,
   SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE, GRID_COLUMN_CHOICES, GRID_ROW_CHOICES,
   formatAgo,
 } from '@/lib/store'
-import { CARDS } from '@/dashboard/cards'
+import { CARDS, isIframeId } from '@/dashboard/cards'
 
 // ---------- draft (integrations + widgets + tasks share the save bar) ----------
 
@@ -169,7 +169,8 @@ function CardsTab() {
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5">
                 {dashboards.map((d) => {
-                  const checked = d.layout.some((n: any) => n.id === id)
+                  // the web page card is instanced; the box means "at least one on this tab"
+                  const checked = id === 'iframe' ? d.layout.some((n: any) => isIframeId(n.id)) : d.layout.some((n: any) => n.id === id)
                   const locked = notConnected && !checked
                   return (
                   <label key={d.id} className={'flex items-center gap-1.5 text-[13px] ' + (locked ? 'opacity-45' : 'cursor-pointer')}>
@@ -179,10 +180,11 @@ function CardsTab() {
                       onCheckedChange={async (wants: boolean) => {
                         await saveDashboards(currentDashboards().map((dash) => {
                           if (dash.id !== d.id) return dash
-                          const has = dash.layout.some((n: any) => n.id === id)
+                          const match = (n: any) => (id === 'iframe' ? isIframeId(n.id) : n.id === id)
+                          const has = dash.layout.some(match)
                           if (has === wants) return dash
-                          if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => n.id !== id) }
-                          return { ...dash, layout: placeInLayout(dash.layout, id, DEFAULT_CARD_SIZE) }
+                          if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => !match(n)) }
+                          return { ...dash, layout: placeInLayout(dash.layout, id === 'iframe' ? `iframe-${uid()}` : id, DEFAULT_CARD_SIZE) }
                         }))
                       }}
                     />

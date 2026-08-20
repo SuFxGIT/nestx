@@ -83,10 +83,11 @@
    drives shadcn components automatically ---- */
 :root, :root[data-theme] {
   /* media badge colors, theme-independent like the status eggs:
-     gold for 4K, the arr brand hues for movie and TV */
+     gold for 4K, the arr brand hues for movie and TV, violet for music */
   --nx-gold: #d4af37;
   --nx-film: #ffc230;
   --nx-tv: #35c5f0;
+  --nx-music: #8b5cf6;
 
   --background: var(--nx-bg);
   --foreground: var(--nx-text);
@@ -920,7 +921,7 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 
 .lib-movie { color: var(--nx-film); background: color-mix(in srgb, var(--nx-film) 13%, transparent); }
 .lib-show { color: var(--nx-tv); background: color-mix(in srgb, var(--nx-tv) 13%, transparent); }
-.lib-artist { color: var(--nx-ok); background: var(--nx-ok-soft); }
+.lib-artist { color: var(--nx-music); background: color-mix(in srgb, var(--nx-music) 13%, transparent); }
 .lib-photo,
 .lib-live,
 .lib-other { color: var(--nx-muted); background: var(--nx-surface-2); }

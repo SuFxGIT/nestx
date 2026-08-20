@@ -1,5 +1,5 @@
 import { GridBoard } from './GridBoard'
-import { CARDS } from './cards'
+import { cardDef } from './cards'
 import { flushLayoutSave } from '@/lib/layout'
 import { useStore, currentDashboards, activeDashboard, setActiveDashboard, getBookmark } from '@/lib/store'
 
@@ -11,7 +11,7 @@ export function DashboardPage() {
   const active = activeDashboard()
 
   const layout = active.layout.filter((item: any) =>
-    CARDS[item.id] || (item.id.startsWith('bm-') && getBookmark(item.id.slice(3))))
+    cardDef(item.id) || (item.id.startsWith('bm-') && getBookmark(item.id.slice(3))))
 
   return (
     <main className={'view' + (editMode ? ' editing' : '')}>

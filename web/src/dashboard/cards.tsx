@@ -1,7 +1,7 @@
 // All cards: header count, body (composed from the anatomy components),
 // and per-card settings dialog content. The registry at the bottom is what the
 // grid renders from.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field'
@@ -940,20 +940,36 @@ function ShowcaseBody() {
 
 // ---------- web page (iframe) ----------
 
+// The iframe card is instanced: every add creates a fresh "iframe-<uid>" layout
+// entry with its own settings, so one tab can hold any number of web pages.
+// CardIdContext carries the instance id into the shared Body/Settings.
+export const CardIdContext = createContext<string>('')
+
+export function isIframeId(id: string): boolean {
+  return id === 'iframe' || id.startsWith('iframe-')
+}
+
+// Registry lookup that resolves iframe instances to the shared definition.
+export function cardDef(id: string) {
+  return CARDS[id] || (id.startsWith('iframe-') ? CARDS.iframe : undefined)
+}
+
 function IframeBody() {
-  const url = useStore((s) => cardSetting('iframe', 'url', ''))
+  const cardId = useContext(CardIdContext) || 'iframe'
+  const url = useStore((s) => cardSetting(cardId, 'url', ''))
   if (!/^https?:\/\//i.test(url)) return <EmptyNest text="Set a web page address in this card's settings" />
   return <iframe className="if-frame" src={url} title="Embedded web page" loading="lazy" referrerPolicy="no-referrer" />
 }
 
 function IframeSettings() {
-  const url = useStore((s) => cardSetting('iframe', 'url', ''))
+  const cardId = useContext(CardIdContext) || 'iframe'
+  const url = useStore((s) => cardSetting(cardId, 'url', ''))
   return (
     <FieldGroup>
       <Field>
         <FieldLabel htmlFor="if-url">Web page URL</FieldLabel>
         <Input id="if-url" key={url} type="url" defaultValue={url} placeholder="https://grafana.local/d/home" spellCheck={false}
-          onBlur={(e) => saveCardSettings('iframe', { url: e.target.value.trim() })} />
+          onBlur={(e) => saveCardSettings(cardId, { url: e.target.value.trim() })} />
         <FieldDescription>The page loads in your browser inside the card, so any URL your devices can reach works. Some sites refuse to be embedded and stay blank.</FieldDescription>
       </Field>
     </FieldGroup>

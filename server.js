@@ -108,7 +108,9 @@ function sanitizeLayoutEntries(list, bookmarks) {
   const out = [];
   for (const n of Array.isArray(list) ? list : []) {
     if (!n || typeof n.id !== 'string' || seen.has(n.id)) continue;
-    const isCard = !!TASKS[n.id] || !!CARD_SETTINGS[n.id]; // some cards (showcase) have no task of their own
+    // some cards (showcase) have no task of their own; iframe cards are
+    // instanced, any iframe-<uid> id is a valid web page card
+    const isCard = !!TASKS[n.id] || !!CARD_SETTINGS[n.id] || IFRAME_ID.test(n.id);
     const isBookmark = n.id.startsWith('bm-') && bookmarks.some((b) => `bm-${b.id}` === n.id);
     if (!isCard && !isBookmark) continue;
     seen.add(n.id);
@@ -272,6 +274,9 @@ function sanitizeBackground(b) {
     imageBg: isHexColor(b.imageBg) ? b.imageBg : '',
   };
 }
+
+// Instanced web page cards: iframe-<uid> layout ids share the iframe schema.
+const IFRAME_ID = /^iframe-[a-z0-9-]{1,64}$/i;
 
 // http(s) URL for free-text card settings; '' clears, anything else is dropped.
 function sanitizeCardUrl(v) {
@@ -1265,7 +1270,7 @@ app.post('/api/config', (req, res) => {
   if (body.cards && typeof body.cards === 'object') {
     const cards = {};
     for (const [id, value] of Object.entries(body.cards)) {
-      const allowed = CARD_SETTINGS[id];
+      const allowed = CARD_SETTINGS[id] || (IFRAME_ID.test(id) ? CARD_SETTINGS.iframe : null);
       if (!allowed || !value || typeof value !== 'object') continue;
       const entry = {};
       for (const [key, values] of Object.entries(allowed)) {
