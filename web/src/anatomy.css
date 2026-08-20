@@ -807,6 +807,21 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 .chip.spd { min-width: 86px; }
 .chip.spd-ago { min-width: 62px; }
 
+/* selected pills (toggle groups): shadcn's bg-muted press state is too quiet,
+   the chosen pill wears the theme accent instead, blue on the dark theme,
+   amber on the light one, with the ground color as text for contrast.
+   !important because this file lives in the nestx layer, below tailwind's
+   utilities layer where aria-pressed:bg-muted is declared. */
+
+[data-slot="toggle-group-item"][aria-pressed="true"],
+[data-slot="toggle-group-item"][aria-pressed="true"]:hover,
+[data-slot="toggle"][aria-pressed="true"],
+[data-slot="toggle"][aria-pressed="true"]:hover {
+  background: var(--nx-accent) !important;
+  border-color: var(--nx-accent) !important;
+  color: var(--nx-bg) !important;
+}
+
 /* web page (iframe) card: the page fills the body edge to edge; while editing,
    the frame stops eating pointer events so dragging over it stays smooth */
 
