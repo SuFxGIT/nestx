@@ -251,6 +251,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
 
   const bodyClass = ['widget-body']
   if (cardId === 'showcase') bodyClass.push('sc-body')
+  else if (cardId === 'iframe') bodyClass.push('if-body')
   else if (mode === 'compact') bodyClass.push('compact')
   else if (mode === 'posters') bodyClass.push('ra-mode')
   if (fit) bodyClass.push('fit')
@@ -270,13 +271,15 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
         <span className="widget-count">{card.Count ? <card.Count /> : null}</span>
         <span className="widget-spacer" />
         {card.HeaderAction && !editMode ? <card.HeaderAction /> : null}
-        <button type="button" className="input-btn widget-act act-1" title="Refresh now" aria-label="Refresh now" disabled={refreshing} {...stop}
-          onClick={async () => {
-            setRefreshing(true)
-            try { await runTask(card.refreshTask || cardId); await refreshData() } finally { setRefreshing(false) }
-          }}>
-          <RefreshCw />
-        </button>
+        {card.noRefresh ? null : (
+          <button type="button" className="input-btn widget-act act-1" title="Refresh now" aria-label="Refresh now" disabled={refreshing} {...stop}
+            onClick={async () => {
+              setRefreshing(true)
+              try { await runTask(card.refreshTask || cardId); await refreshData() } finally { setRefreshing(false) }
+            }}>
+            <RefreshCw />
+          </button>
+        )}
         <button type="button" className="input-btn widget-act act-2" title="Card settings" aria-label="Card settings" {...stop}
           onClick={() => board.openSettings(cardId)}>
           <Settings2 />

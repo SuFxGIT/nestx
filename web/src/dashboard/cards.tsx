@@ -3,6 +3,7 @@
 // grid renders from.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -937,6 +938,28 @@ function ShowcaseBody() {
   )
 }
 
+// ---------- web page (iframe) ----------
+
+function IframeBody() {
+  const url = useStore((s) => cardSetting('iframe', 'url', ''))
+  if (!/^https?:\/\//i.test(url)) return <EmptyNest text="Set a web page address in this card's settings" />
+  return <iframe className="if-frame" src={url} title="Embedded web page" loading="lazy" referrerPolicy="no-referrer" />
+}
+
+function IframeSettings() {
+  const url = useStore((s) => cardSetting('iframe', 'url', ''))
+  return (
+    <FieldGroup>
+      <Field>
+        <FieldLabel htmlFor="if-url">Web page URL</FieldLabel>
+        <Input id="if-url" key={url} type="url" defaultValue={url} placeholder="https://grafana.local/d/home" spellCheck={false}
+          onBlur={(e) => saveCardSettings('iframe', { url: e.target.value.trim() })} />
+        <FieldDescription>The page loads in your browser inside the card, so any URL your devices can reach works. Some sites refuse to be embedded and stay blank.</FieldDescription>
+      </Field>
+    </FieldGroup>
+  )
+}
+
 // ---------- header action buttons ----------
 
 function HeaderActionButton({ label, busyLabel, onRun }: { label: string; busyLabel: string; onRun: () => Promise<void> }) {
@@ -1122,6 +1145,7 @@ export const CARDS: Record<string, {
   Settings: (() => any) | null
   HeaderAction?: () => any
   refreshTask?: string
+  noRefresh?: boolean
 }> = {
   activeStreams: { desc: 'Who is watching Plex right now, with progress and stream details.', title: 'Active streams', Body: ActiveStreamsBody, Count: ActiveStreamsCount, Settings: ActiveStreamsSettings },
   recentlyAdded: { desc: 'The latest additions to your libraries.', title: 'Recently added', Body: RecentlyAddedBody, Count: null, Settings: RecentlyAddedSettings },
@@ -1135,4 +1159,5 @@ export const CARDS: Record<string, {
   indexers: { desc: 'Prowlarr indexer health and grab counts.', title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: () => <FieldGroup><FitField cardId="indexers" /></FieldGroup>, HeaderAction: IndexersTestButton },
   docker: { desc: 'Your containers, with start, stop, and restart controls.', title: 'Docker', Body: DockerBody, Count: DockerCount, Settings: () => <FieldGroup><FitField cardId="docker" /></FieldGroup> },
   showcase: { desc: 'A rotating full-poster spotlight of upcoming releases or active streams.', title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
+  iframe: { desc: 'Any web page embedded in a card, set the URL in its settings.', title: 'Web page', Body: IframeBody, Count: null, Settings: IframeSettings, noRefresh: true },
 }

@@ -268,7 +268,16 @@ function sanitizeBackground(b) {
   };
 }
 
-// Per-card settings whitelist: card id -> setting key -> allowed values.
+// http(s) URL for free-text card settings; '' clears, anything else is dropped.
+function sanitizeCardUrl(v) {
+  if (v === '') return '';
+  if (typeof v !== 'string') return undefined;
+  const url = v.trim().slice(0, 1000);
+  return /^https?:\/\//i.test(url) ? url : undefined;
+}
+
+// Per-card settings whitelist: card id -> setting key -> allowed values,
+// or a validator function for free-text values.
 const CARD_SETTINGS = {
   activeStreams: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   recentlyAdded: { viewMode: ['posters', 'list', 'compact'], fitContent: [true, false] },
@@ -282,6 +291,7 @@ const CARD_SETTINGS = {
   libraryStats: { typeFilter: ['all', 'movie', 'show', 'artist'], sortBy: ['name', 'count'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   docker: { fitContent: [true, false] },
   showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false], posterFit: ['blur', 'plain', 'fill'] },
+  iframe: { url: sanitizeCardUrl },
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1254,7 +1264,11 @@ app.post('/api/config', (req, res) => {
       if (!allowed || !value || typeof value !== 'object') continue;
       const entry = {};
       for (const [key, values] of Object.entries(allowed)) {
-        if (values.includes(value[key])) entry[key] = value[key];
+        if (typeof values === 'function') {
+          // free-text settings validate through a function; undefined drops the value
+          const cleaned = values(value[key]);
+          if (cleaned !== undefined) entry[key] = cleaned;
+        } else if (values.includes(value[key])) entry[key] = value[key];
       }
       cards[id] = entry;
     }
