@@ -87,7 +87,7 @@ export const MEDIA_TYPE_LABELS: Record<string, string> = {
 
 export const DEFAULT_BACKGROUND = { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' }
 export const DEFAULT_TOPBAR = { style: 'theme', color: '#101014', blur: true }
-export const DEFAULT_GRID_PREFS = { compaction: 'none', resize: 'one', columns: GRID_COLUMNS, rowSnap: SNAP_STEP }
+export const DEFAULT_GRID_PREFS = { compaction: 'vertical', resize: 'one', columns: GRID_COLUMNS, rowSnap: SNAP_STEP }
 export const GRID_COLUMN_CHOICES = [10, 12, 14, 16, 20, 24]
 export const GRID_ROW_CHOICES = [10, 20, 40, 80]
 
