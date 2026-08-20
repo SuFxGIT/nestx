@@ -495,9 +495,9 @@ function CalendarBody() {
           const d = new Date(i.when)
           return (
             <CompactRow key={i.id} primary={i.title} primaryTitle={i.info || ''}
-              lead={<Chip icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
+              lead={<Chip tone={i.mediaType === 'movie' ? 'film' : 'tv'} icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
               badges={<>
-                {i.is4k ? <Chip>4K</Chip> : null}
+                {i.is4k ? <Chip tone="gold">4K</Chip> : null}
                 <Chip>{CAL_MONTHS[d.getMonth()]} {d.getDate()}</Chip>
                 <Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>
               </>} />
@@ -522,8 +522,8 @@ function CalendarBody() {
             }
             title={i.title}
             titleRight={<>
-              {i.is4k ? <Chip>4K</Chip> : null}
-              <Chip icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>
+              {i.is4k ? <Chip tone="gold">4K</Chip> : null}
+              <Chip tone={i.mediaType === 'movie' ? 'film' : 'tv'} icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>
             </>}
             subLeft={i.info}
             subRight={<Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>}
@@ -675,7 +675,7 @@ function UserStatsBody() {
               ? <img className="us-avatar sm" src={u.thumb} alt="" loading="lazy" draggable={false} />
               : <div className="us-noavatar sm">{(u.name || '?')[0].toUpperCase()}</div>}
             primary={u.name}
-            badges={<><Chip>{u.plays} plays</Chip><Chip>{formatWatchTime(u.seconds)}</Chip></>} />
+            badges={<><Chip tone="info">{u.plays} plays</Chip><Chip>{formatWatchTime(u.seconds)}</Chip></>} />
         ))}
       </>
     )
@@ -689,7 +689,7 @@ function UserStatsBody() {
             ? <img className="us-avatar" src={u.thumb} alt="" loading="lazy" draggable={false} />
             : <div className="us-noavatar">{(u.name || '?')[0].toUpperCase()}</div>}
           title={u.name}
-          titleRight={<Chip>{u.plays} plays</Chip>}
+          titleRight={<Chip tone="info">{u.plays} plays</Chip>}
           subLeft={`${formatWatchTime(u.seconds)} watched`}
           subRight={u.lastSeen ? agoChip(u.lastSeen) : null}
         />

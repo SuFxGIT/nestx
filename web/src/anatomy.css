@@ -82,6 +82,12 @@
 /* ---- shadcn semantic vars resolve from NestX tokens, so every theme
    drives shadcn components automatically ---- */
 :root, :root[data-theme] {
+  /* media badge colors, theme-independent like the status eggs:
+     gold for 4K, the arr brand hues for movie and TV */
+  --nx-gold: #d4af37;
+  --nx-film: #ffc230;
+  --nx-tv: #35c5f0;
+
   --background: var(--nx-bg);
   --foreground: var(--nx-text);
   --card: var(--nx-surface);
@@ -676,6 +682,26 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   color: var(--nx-err);
   background: var(--nx-err-soft);
   border-color: color-mix(in srgb, var(--nx-err) 35%, transparent);
+}
+
+/* media badges: gold 4K, movie yellow, TV blue */
+
+.chip.gold {
+  color: var(--nx-gold);
+  background: color-mix(in srgb, var(--nx-gold) 13%, transparent);
+  border-color: color-mix(in srgb, var(--nx-gold) 40%, transparent);
+}
+
+.chip.film {
+  color: var(--nx-film);
+  background: color-mix(in srgb, var(--nx-film) 13%, transparent);
+  border-color: color-mix(in srgb, var(--nx-film) 40%, transparent);
+}
+
+.chip.tv {
+  color: var(--nx-tv);
+  background: color-mix(in srgb, var(--nx-tv) 13%, transparent);
+  border-color: color-mix(in srgb, var(--nx-tv) 40%, transparent);
 }
 
 /* compact stream rows */
