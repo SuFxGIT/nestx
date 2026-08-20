@@ -1,4 +1,4 @@
-// All nine cards: header count, body (composed from the anatomy components),
+// All cards: header count, body (composed from the anatomy components),
 // and per-card settings dialog content. The registry at the bottom is what the
 // grid renders from.
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -31,6 +31,17 @@ function decisionChip(decision: string | null) {
 
 export function useEntry(taskId: string) {
   return useStore((s) => (s.data ? s.data[taskId] : null))
+}
+
+// Ids present now but not on the previous render of this component instance.
+// The first render seeds the set and reports nothing, so a page load or tab
+// switch never animates; only items that genuinely appear on a later poll do.
+function useNewIds(items: any[]): Set<any> {
+  const prev = useRef<Set<any> | null>(null)
+  const ids = new Set(items.map((i) => i.id))
+  const fresh = prev.current ? new Set([...ids].filter((id) => !prev.current!.has(id))) : new Set<any>()
+  prev.current = ids
+  return fresh
 }
 
 export function FitField({ cardId }: { cardId: string }) {
@@ -159,9 +170,9 @@ function ActiveStreamsBody() {
 
 // ---------- recently added / watch history (posters shared) ----------
 
-function PosterTile({ thumb, title, sub, when }: { thumb: string | null; title: string; sub?: string; when: number }) {
+function PosterTile({ thumb, title, sub, when, enter }: { thumb: string | null; title: string; sub?: string; when: number; enter?: boolean }) {
   return (
-    <div className="ra-poster" title={`${title}${sub ? ' · ' + sub : ''}`}>
+    <div className={'ra-poster' + (enter ? ' enter' : '')} title={`${title}${sub ? ' · ' + sub : ''}`}>
       {thumb
         ? <img src={artUrl(thumb, 240, 360)} alt="" loading="lazy" draggable={false} />
         : <div className="ra-noart">{(title || '?')[0]}</div>}
@@ -170,18 +181,13 @@ function PosterTile({ thumb, title, sub, when }: { thumb: string | null; title: 
   )
 }
 
-function RecentlyAddedCount() {
-  const entry = useEntry('recentlyAdded')
-  if (!entry || !entry.ok || !entry.data.items.length) return null
-  return <>{entry.data.items.length} items</>
-}
-
 function RecentlyAddedBody() {
   const entry = useEntry('recentlyAdded')
   const mode = useStore((s) => cardSetting('recentlyAdded', 'viewMode', 'posters'))
+  const items = (entry?.ok ? entry.data.items : []) as any[]
+  const newIds = useNewIds(items)
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see what just landed.' })
   if (gate) return gate
-  const items = entry.data.items as any[]
   if (!items.length) return <EmptyNest text="Nothing new in the nest" />
   if (mode === 'compact') {
     return (
@@ -212,28 +218,23 @@ function RecentlyAddedBody() {
   }
   return (
     <PosterStrip scrollKey="recentlyAdded">
-      {items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.sub} when={i.addedAt} />)}
+      {items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.sub} when={i.addedAt} enter={newIds.has(i.id)} />)}
     </PosterStrip>
   )
-}
-
-function WatchHistoryCount() {
-  const entry = useEntry('watchHistory')
-  if (!entry || !entry.ok || !entry.data.items.length) return null
-  return <>{entry.data.items.length} plays</>
 }
 
 function WatchHistoryBody() {
   const entry = useEntry('watchHistory')
   const mode = useStore((s) => cardSetting('watchHistory', 'viewMode', 'list'))
+  const items = (entry?.ok ? entry.data.items : []) as any[]
+  const newIds = useNewIds(items)
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see what was watched.' })
   if (gate) return gate
-  const items = entry.data.items as any[]
   if (!items.length) return <EmptyNest text="Nothing watched yet" />
   if (mode === 'posters') {
     return (
       <PosterStrip scrollKey="watchHistory">
-        {items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.user} when={i.watchedAt} />)}
+        {items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.user} when={i.watchedAt} enter={newIds.has(i.id)} />)}
       </PosterStrip>
     )
   }
@@ -300,18 +301,14 @@ function JellyRequestsCount() {
   const entry = useEntry('jellyRequests')
   if (!entry || !entry.ok || !entry.data.items.length) return null
   const pending = entry.data.items.filter((i: any) => i.status === 'pending').length
-  return (
-    <>
-      {entry.data.items.length} requests
-      {pending ? <Chip tone="warn">{pending} pending</Chip> : null}
-    </>
-  )
+  if (!pending) return null
+  return <Chip tone="warn">{pending} pending</Chip>
 }
 
-function RequestPosterTile({ item }: { item: any }) {
+function RequestPosterTile({ item, enter }: { item: any; enter?: boolean }) {
   const [tone, label] = REQUEST_BADGES[item.status] || REQUEST_BADGES.pending
   return (
-    <div className="ra-poster" title={`${item.year ? `${item.title} (${item.year})` : item.title}${item.is4k ? ' · 4K' : ''} · ${item.user}`}>
+    <div className={'ra-poster' + (enter ? ' enter' : '')} title={`${item.year ? `${item.title} (${item.year})` : item.title}${item.is4k ? ' · 4K' : ''} · ${item.user}`}>
       {item.posterPath
         ? <img src={`https://image.tmdb.org/t/p/w342${item.posterPath}`} alt="" loading="lazy" draggable={false} />
         : <div className="ra-noart">{(item.title || '?')[0]}</div>}
@@ -325,14 +322,15 @@ function RequestPosterTile({ item }: { item: any }) {
 function JellyRequestsBody() {
   const entry = useEntry('jellyRequests')
   const mode = useStore((s) => cardSetting('jellyRequests', 'viewMode', 'list'))
+  const items = (entry?.ok ? entry.data.items : []) as any[]
+  const newIds = useNewIds(items)
   const gate = CardStates({ entry, connectText: 'Connect Seerr to see media requests.' })
   if (gate) return gate
-  const items = entry.data.items as any[]
   if (!items.length) return <EmptyNest text="No requests" />
   if (mode === 'posters') {
     return (
       <PosterStrip scrollKey="jellyRequests">
-        {items.map((i) => <RequestPosterTile key={i.id} item={i} />)}
+        {items.map((i) => <RequestPosterTile key={i.id} item={i} enter={newIds.has(i.id)} />)}
       </PosterStrip>
     )
   }
@@ -659,12 +657,6 @@ const USER_SORTS: Record<string, (a: any, b: any) => number> = {
   name: (a, b) => a.name.localeCompare(b.name),
 }
 
-function UserStatsCount() {
-  const entry = useEntry('userStats')
-  if (!entry || !entry.ok || !entry.data.items.length) return null
-  return <>{entry.data.items.length} users</>
-}
-
 function UserStatsBody() {
   const entry = useEntry('userStats')
   const sortBy = useStore((s) => cardSetting('userStats', 'sortBy', 'plays'))
@@ -707,8 +699,25 @@ function UserStatsBody() {
 
 function UserStatsSettings() {
   const sortBy = useStore((s) => cardSetting('userStats', 'sortBy', 'plays'))
+  const timeRange = useStore((s) => cardSetting('userStats', 'timeRange', 'all'))
   return (
     <FieldGroup>
+      <Field>
+        <FieldLabel>Time range</FieldLabel>
+        {/* The task reads this server-side, so a change has to refetch, same as the calendar look-ahead. */}
+        <ToggleGroup variant="outline" size="sm" value={[timeRange]} onValueChange={async (v: any[]) => {
+          if (!v[0]) return
+          if (await saveCardSettings('userStats', { timeRange: v[0] })) {
+            try { await runTask('userStats') } catch {}
+            refreshData()
+          }
+        }}>
+          <ToggleGroupItem value="7">7 days</ToggleGroupItem>
+          <ToggleGroupItem value="30">30 days</ToggleGroupItem>
+          <ToggleGroupItem value="90">90 days</ToggleGroupItem>
+          <ToggleGroupItem value="all">All time</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
       <Field>
         <FieldLabel>Sort by</FieldLabel>
         <ToggleGroup variant="outline" size="sm" value={[sortBy]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('userStats', { sortBy: v[0] }) }}>
@@ -721,6 +730,116 @@ function UserStatsSettings() {
         modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
         hint="List shows avatar, watch time, and last-seen. Compact fits each user on one line." />
       <FitField cardId="userStats" />
+    </FieldGroup>
+  )
+}
+
+// ---------- library stats ----------
+
+const LIBRARY_TYPE_LABELS: Record<string, string> = {
+  movie: 'Movie library',
+  show: 'TV library',
+  artist: 'Music library',
+  photo: 'Photo library',
+  live: 'Live TV',
+}
+
+// Primary count chip plus the deeper-level chips for shows and music.
+function libraryCountChips(i: any): [any, any] {
+  const fmt = (n: any) => (Number(n) || 0).toLocaleString()
+  if (i.type === 'show') {
+    return [
+      <Chip>{fmt(i.count)} shows</Chip>,
+      <>
+        {i.parentCount != null ? <Chip>{fmt(i.parentCount)} seasons</Chip> : null}
+        {i.childCount != null ? <Chip>{fmt(i.childCount)} episodes</Chip> : null}
+      </>,
+    ]
+  }
+  if (i.type === 'artist') {
+    return [
+      <Chip>{fmt(i.count)} artists</Chip>,
+      <>
+        {i.parentCount != null ? <Chip>{fmt(i.parentCount)} albums</Chip> : null}
+        {i.childCount != null ? <Chip>{fmt(i.childCount)} tracks</Chip> : null}
+      </>,
+    ]
+  }
+  const noun = i.type === 'movie' ? 'movies' : i.type === 'photo' ? 'photos' : 'items'
+  return [<Chip>{fmt(i.count)} {noun}</Chip>, null]
+}
+
+const LIBRARY_SORTS: Record<string, (a: any, b: any) => number> = {
+  name: (a, b) => a.name.localeCompare(b.name),
+  count: (a, b) => b.count - a.count,
+}
+
+function LibraryStatsBody() {
+  const entry = useEntry('libraryStats')
+  const mode = useStore((s) => cardSetting('libraryStats', 'viewMode', 'list'))
+  const typeFilter = useStore((s) => cardSetting('libraryStats', 'typeFilter', 'all'))
+  const sortBy = useStore((s) => cardSetting('libraryStats', 'sortBy', 'name'))
+  const gate = CardStates({ entry, connectText: 'Connect Tautulli to see your libraries.' })
+  if (gate) return gate
+  const items = (entry.data.items as any[])
+    .filter((i) => typeFilter === 'all' || i.type === typeFilter)
+    .sort(LIBRARY_SORTS[sortBy] || LIBRARY_SORTS.name)
+  if (!items.length) return <EmptyNest text="No libraries found" />
+  if (mode === 'compact') {
+    return (
+      <>
+        {items.map((i) => {
+          const [primary, secondary] = libraryCountChips(i)
+          return <CompactRow key={i.id} primary={i.name} primaryTitle={LIBRARY_TYPE_LABELS[i.type] || ''} badges={<>{primary}{secondary}</>} />
+        })}
+      </>
+    )
+  }
+  return (
+    <>
+      {items.map((i) => {
+        const [primary, secondary] = libraryCountChips(i)
+        return (
+          <ListRow
+            key={i.id}
+            thumbUrl={i.thumb ? artUrl(i.thumb, 80, 120) : null}
+            fallbackChar={(i.name || '?')[0]}
+            title={i.name}
+            titleRight={primary}
+            subLeft={LIBRARY_TYPE_LABELS[i.type] || 'Library'}
+            subRight={secondary}
+          />
+        )
+      })}
+    </>
+  )
+}
+
+function LibraryStatsSettings() {
+  const typeFilter = useStore((s) => cardSetting('libraryStats', 'typeFilter', 'all'))
+  const sortBy = useStore((s) => cardSetting('libraryStats', 'sortBy', 'name'))
+  return (
+    <FieldGroup>
+      <Field>
+        <FieldLabel>Show</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[typeFilter]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('libraryStats', { typeFilter: v[0] }) }}>
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
+          <ToggleGroupItem value="movie">Movies</ToggleGroupItem>
+          <ToggleGroupItem value="show">TV</ToggleGroupItem>
+          <ToggleGroupItem value="artist">Music</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      <Field>
+        <FieldLabel>Sort by</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[sortBy]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('libraryStats', { sortBy: v[0] }) }}>
+          <ToggleGroupItem value="name">Name</ToggleGroupItem>
+          <ToggleGroupItem value="count">Item count</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      <ViewModeField cardId="libraryStats" fallback="list"
+        modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
+        hint="List shows library art, type, and per-level counts. Compact fits each library on one line." />
+      <FitField cardId="libraryStats" />
     </FieldGroup>
   )
 }
@@ -993,9 +1112,10 @@ export const CARDS: Record<string, {
   refreshTask?: string
 }> = {
   activeStreams: { desc: 'Who is watching Plex right now, with progress and stream details.', title: 'Active streams', Body: ActiveStreamsBody, Count: ActiveStreamsCount, Settings: ActiveStreamsSettings },
-  recentlyAdded: { desc: 'The latest additions to your libraries.', title: 'Recently added', Body: RecentlyAddedBody, Count: RecentlyAddedCount, Settings: RecentlyAddedSettings },
-  watchHistory: { desc: 'Recent plays with progress and transcode decisions.', title: 'Watch history', Body: WatchHistoryBody, Count: WatchHistoryCount, Settings: WatchHistorySettings },
-  userStats: { desc: 'Per-user play counts and total watch time.', title: 'User stats', Body: UserStatsBody, Count: UserStatsCount, Settings: UserStatsSettings },
+  recentlyAdded: { desc: 'The latest additions to your libraries.', title: 'Recently added', Body: RecentlyAddedBody, Count: null, Settings: RecentlyAddedSettings },
+  watchHistory: { desc: 'Recent plays with progress and transcode decisions.', title: 'Watch history', Body: WatchHistoryBody, Count: null, Settings: WatchHistorySettings },
+  userStats: { desc: 'Per-user play counts and total watch time.', title: 'User stats', Body: UserStatsBody, Count: null, Settings: UserStatsSettings },
+  libraryStats: { desc: 'Per-library item counts from Tautulli.', title: 'Library stats', Body: LibraryStatsBody, Count: null, Settings: LibraryStatsSettings },
   jellyRequests: { desc: 'Media requests with status badges and inline approve/reject.', title: 'Seerr requests', Body: JellyRequestsBody, Count: JellyRequestsCount, Settings: RequestsSettings },
   downloads: { desc: 'The SABnzbd queue with progress and time left.', title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: () => <ListCompactSettings cardId="downloads" /> },
   speedtests: { desc: 'Latest download and upload speeds from Speedtest Tracker.', title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: () => <ListCompactSettings cardId="speedtests" />, HeaderAction: SpeedtestRunButton },

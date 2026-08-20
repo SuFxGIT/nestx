@@ -276,7 +276,8 @@ const CARD_SETTINGS = {
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30] },
   indexers: { fitContent: [true, false] },
-  userStats: { sortBy: ['plays', 'duration', 'name'], viewMode: ['list', 'compact'], fitContent: [true, false] },
+  userStats: { sortBy: ['plays', 'duration', 'name'], timeRange: ['all', '7', '30', '90'], viewMode: ['list', 'compact'], fitContent: [true, false] },
+  libraryStats: { typeFilter: ['all', 'movie', 'show', 'artist'], sortBy: ['name', 'count'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   docker: { fitContent: [true, false] },
   showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false] },
 };
@@ -701,6 +702,29 @@ const TASKS = {
     async run(cfg) {
       const integration = cfg.integrations.tautulli;
       const url = normalizeUrl(integration.url);
+      // The card's time range setting picks the source: all-time totals come from
+      // get_users_table, a windowed view from get_home_stats' top-users stat.
+      const timeRange = (cfg.cards && cfg.cards.userStats && cfg.cards.userStats.timeRange) || 'all';
+      if (timeRange !== 'all') {
+        const { res, json } = await request(
+          `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_home_stats&grouping=0&time_range=${encodeURIComponent(timeRange)}&stats_type=duration&stats_count=50&stat_id=top_users`
+        );
+        if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
+        const r = json && json.response;
+        if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
+        const stat = Array.isArray(r.data) ? r.data.find((s) => s.stat_id === 'top_users') : r.data;
+        const items = ((stat && stat.rows) || [])
+          .map((u) => ({
+            id: u.user_id,
+            name: u.friendly_name || u.user || 'Unknown',
+            thumb: typeof u.user_thumb === 'string' && /^https?:\/\//i.test(u.user_thumb) ? u.user_thumb : '',
+            plays: Number(u.total_plays) || 0,
+            seconds: Number(u.total_duration) || 0,
+            lastSeen: u.last_play ? Number(u.last_play) * 1000 : null,
+          }))
+          .filter((u) => u.plays > 0);
+        return { items };
+      }
       const { res, json } = await request(
         `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_users_table&order_column=plays&order_dir=desc&length=50`
       );
@@ -717,6 +741,37 @@ const TASKS = {
           lastSeen: u.last_seen ? Number(u.last_seen) * 1000 : null,
         }))
         .filter((u) => u.plays > 0);
+      return { items };
+    },
+  },
+
+  libraryStats: {
+    label: 'Library stats',
+    defaultInterval: 1800,
+    ready(cfg) {
+      const i = cfg.integrations.tautulli;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const integration = cfg.integrations.tautulli;
+      const url = normalizeUrl(integration.url);
+      const { res, json } = await request(
+        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_libraries`
+      );
+      if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
+      const r = json && json.response;
+      if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
+      const items = (Array.isArray(r.data) ? r.data : [])
+        .filter((l) => Number(l.is_active) !== 0)
+        .map((l) => ({
+          id: l.section_id,
+          name: l.section_name || 'Unknown',
+          type: l.section_type || 'unknown',
+          count: Number(l.count) || 0,
+          parentCount: l.parent_count != null ? Number(l.parent_count) || 0 : null,
+          childCount: l.child_count != null ? Number(l.child_count) || 0 : null,
+          thumb: typeof l.thumb === 'string' && l.thumb.startsWith('/') ? l.thumb : '',
+        }));
       return { items };
     },
   },

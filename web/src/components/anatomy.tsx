@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import { NestSvg } from '@/lib/icons'
-import { progressColor, progressGlow } from '@/lib/store'
+import { progressColor, progressGlow, useStore, currentGeneral } from '@/lib/store'
 
 export function Chip({ tone = '', icon, title, children, className }: { tone?: string; icon?: ReactNode; title?: string; children?: ReactNode; className?: string }) {
   return (
@@ -76,10 +76,14 @@ export function CompactRow({ lead, className, primary, primaryTitle, center, bad
 export function PosterStrip({ children, scrollKey }: { children: ReactNode; scrollKey: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const scrollMemo = useRef<Record<string, number>>({})
+  // "Scroll inside cards" off also stops the strip: CSS hides the horizontal
+  // overflow, and skipping the listeners keeps drag/glide from moving it anyway.
+  const canScroll = useStore((s) => { s.config.general; return currentGeneral().cardScroll !== false })
 
   useEffect(() => {
     const strip = ref.current
     if (!strip) return
+    if (!canScroll) { strip.scrollLeft = 0; return }
     strip.scrollLeft = scrollMemo.current[scrollKey] || 0
 
     let down = false
@@ -151,7 +155,7 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
       strip.removeEventListener('wheel', stopGlide)
       strip.removeEventListener('scroll', onScroll)
     }
-  }, [scrollKey])
+  }, [scrollKey, canScroll])
 
   return <div className="ra-strip" ref={ref}>{children}</div>
 }

@@ -35,6 +35,7 @@ export const TASK_DEFS = [
   { id: 'recentlyAdded', label: 'Recently added', sourceName: 'Tautulli', desc: 'Feeds the Recently added card', defaultInterval: 300 },
   { id: 'watchHistory', label: 'Watch history', sourceName: 'Tautulli', desc: 'Feeds the Watch history card', defaultInterval: 300 },
   { id: 'userStats', label: 'User stats', sourceName: 'Tautulli', desc: 'Feeds the User stats card', defaultInterval: 900 },
+  { id: 'libraryStats', label: 'Library stats', sourceName: 'Tautulli', desc: 'Feeds the Library stats card', defaultInterval: 1800 },
   { id: 'jellyRequests', label: 'Seerr requests', sourceName: 'Seerr', desc: 'Feeds the Seerr requests card', defaultInterval: 300 },
   { id: 'downloads', label: 'Downloads', sourceName: 'SABnzbd', desc: 'Feeds the Downloads card', defaultInterval: 30 },
   { id: 'speedtests', label: 'Speed tests', sourceName: 'Speedtest Tracker', desc: 'Feeds the Speed tests card', defaultInterval: 1800 },
