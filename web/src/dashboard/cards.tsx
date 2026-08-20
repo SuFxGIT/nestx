@@ -7,14 +7,15 @@ import { Input } from '@/components/ui/input'
 import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
-import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon } from 'lucide-react'
+import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star } from 'lucide-react'
 import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
-  formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS,
+  formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS, TMDB_REGIONS,
 } from '@/lib/store'
 
 // ---------- shared bits ----------
@@ -1064,6 +1065,156 @@ function WatchHistorySettings() {
   )
 }
 
+// ---------- TMDB: recently released / upcoming / trending ----------
+// One card, three feeds. The overlay badge is the only thing that differs per
+// feed: how long ago for released, how soon for upcoming, and the rank for
+// trending, where TMDB's own order is the information.
+
+const TMDB_IMG = 'https://image.tmdb.org/t/p/'
+
+// Region codes read as names in the viewer's language; no table to maintain.
+const REGION_NAMES = new Intl.DisplayNames(undefined, { type: 'region' })
+
+function tmdbBadge(cardId: string, item: any, index: number): { text: string; tone: string } {
+  if (cardId === 'tmdbTrending') return { text: `#${index + 1}`, tone: index < 3 ? 'warn' : '' }
+  if (cardId === 'tmdbUpcoming') {
+    // formatAgo clamps the future to "0s ago", so upcoming dates take the
+    // calendar's relative day words instead: tomorrow, in 12 days
+    const diff = calDayDiff(item.releaseDate)
+    return { text: relDayLabel(diff), tone: diff === 0 ? 'warn' : '' }
+  }
+  return { text: formatAgo(item.releaseDate), tone: '' }
+}
+
+function ratingChip(item: any) {
+  if (!item.votes) return null
+  return <Chip tone={item.rating >= 7 ? 'good' : ''} icon={<Star />} title={`${item.rating} from ${item.votes.toLocaleString()} votes`}>{item.rating.toFixed(1)}</Chip>
+}
+
+function tmdbTitle(item: any) {
+  const year = item.releaseDate ? new Date(item.releaseDate).getFullYear() : null
+  return year ? `${item.title} (${year})` : item.title
+}
+
+// className must be accepted and merged: AnimatedList clones departing tiles
+// with row-exit on it, and a tile that drops the prop loses its exit animation.
+function TmdbPosterTile({ item, badge, className }: { item: any; badge: { text: string; tone: string }; className?: string }) {
+  return (
+    <div className={'ra-poster' + (className ? ` ${className}` : '')} title={tmdbTitle(item)}>
+      {item.posterPath
+        ? <img src={`${TMDB_IMG}w342${item.posterPath}`} alt="" loading="lazy" draggable={false} />
+        : <div className="ra-noart">{(item.title || '?')[0]}</div>}
+      <span className={'ra-when' + (badge.tone ? ` ${badge.tone}` : '')}>{badge.text}</span>
+    </div>
+  )
+}
+
+function TmdbBody({ cardId, emptyText }: { cardId: string; emptyText: string }) {
+  const entry = useEntry(cardId)
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'posters'))
+  const items = (entry?.ok ? entry.data.items : []) as any[]
+  const gate = CardStates({ entry, connectText: 'Connect TMDB to see what is out.' })
+  if (gate) return gate
+  if (!items.length) return <EmptyNest text={emptyText} />
+  if (mode === 'list') {
+    return (
+      <AnimatedList>
+        {items.map((i, index) => {
+          const badge = tmdbBadge(cardId, i, index)
+          return (
+            <ListRow
+              key={i.id}
+              thumbUrl={i.posterPath ? `${TMDB_IMG}w185${i.posterPath}` : null}
+              fallbackChar={(i.title || '?')[0]}
+              title={tmdbTitle(i)}
+              titleRight={ratingChip(i)}
+              subLeft={cardId === 'tmdbTrending'
+                ? (i.mediaType === 'tv' ? 'Series' : 'Movie')
+                : (i.releaseDate ? new Date(i.releaseDate).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '')}
+              subRight={<Chip tone={badge.tone}>{badge.text}</Chip>}
+            />
+          )
+        })}
+      </AnimatedList>
+    )
+  }
+  return (
+    <PosterStrip scrollKey={cardId}>
+      <AnimatedList>{items.map((i, index) => <TmdbPosterTile key={i.id} item={i} badge={tmdbBadge(cardId, i, index)} />)}</AnimatedList>
+    </PosterStrip>
+  )
+}
+
+// Every TMDB setting below is read by the task on the server, so a change
+// saves, reruns the task, and refreshes, the same as the calendar look-ahead.
+function useTmdbSetting(cardId: string) {
+  return async (patch: any) => {
+    if (await saveCardSettings(cardId, patch)) {
+      try { await runTask(cardId) } catch {}
+      refreshData()
+    }
+  }
+}
+
+function TmdbViewField({ cardId }: { cardId: string }) {
+  return (
+    <ViewModeField cardId={cardId} fallback="posters"
+      modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }]}
+      hint="Posters is a strip you can drag sideways. List shows poster, title, rating, and date." />
+  )
+}
+
+function TmdbRegionSettings({ cardId }: { cardId: string }) {
+  const region = useStore((s) => cardSetting(cardId, 'region', 'US'))
+  const save = useTmdbSetting(cardId)
+  const items = Object.fromEntries(TMDB_REGIONS.map((c) => [c, REGION_NAMES.of(c) || c]))
+  return (
+    <FieldGroup>
+      <TmdbViewField cardId={cardId} />
+      <Field className="w-56">
+        <FieldLabel>Region</FieldLabel>
+        <Select items={items} value={region} onValueChange={(v: any) => { if (v) save({ region: v }) }}>
+          <SelectTrigger className="w-full" aria-label="Release region"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {TMDB_REGIONS.map((c) => <SelectItem key={c} value={c}>{REGION_NAMES.of(c) || c}</SelectItem>)}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <FieldDescription>Films open on different dates in different countries; this picks whose dates count.</FieldDescription>
+      </Field>
+      <FitField cardId={cardId} />
+    </FieldGroup>
+  )
+}
+
+function TmdbTrendingSettings() {
+  const mediaType = useStore((s) => cardSetting('tmdbTrending', 'mediaType', 'all'))
+  const window = useStore((s) => cardSetting('tmdbTrending', 'window', 'day'))
+  const save = useTmdbSetting('tmdbTrending')
+  return (
+    <FieldGroup>
+      <TmdbViewField cardId="tmdbTrending" />
+      <Field>
+        <FieldLabel>Show</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[mediaType]} onValueChange={(v: any[]) => { if (v[0]) save({ mediaType: v[0] }) }}>
+          <ToggleGroupItem value="all">Movies and series</ToggleGroupItem>
+          <ToggleGroupItem value="movie">Movies</ToggleGroupItem>
+          <ToggleGroupItem value="tv">Series</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      <Field>
+        <FieldLabel>Trending over</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[window]} onValueChange={(v: any[]) => { if (v[0]) save({ window: v[0] }) }}>
+          <ToggleGroupItem value="day">Today</ToggleGroupItem>
+          <ToggleGroupItem value="week">This week</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      <FitField cardId="tmdbTrending" />
+    </FieldGroup>
+  )
+}
+
 function ListCompactSettings({ cardId }: { cardId: string }) {
   return (
     <FieldGroup>
@@ -1196,4 +1347,7 @@ export const CARDS: Record<string, {
   docker: { desc: 'Your containers, with start, stop, and restart controls.', title: 'Docker', Body: DockerBody, Count: DockerCount, Settings: () => <FieldGroup><FitField cardId="docker" /></FieldGroup> },
   showcase: { desc: 'A rotating full-poster spotlight of upcoming releases or active streams.', title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
   iframe: { desc: 'Any web page embedded in a card, set the URL in its settings.', title: 'Web page', Body: IframeBody, Count: null, Settings: IframeSettings, noRefresh: true },
+  tmdbReleased: { desc: 'Films in cinemas now, from TMDB, whatever is in your library.', title: 'Recently released', Body: () => <TmdbBody cardId="tmdbReleased" emptyText="Nothing out right now" />, Count: null, Settings: () => <TmdbRegionSettings cardId="tmdbReleased" /> },
+  tmdbUpcoming: { desc: 'Films due out soon, from TMDB, whatever is in your library.', title: 'Upcoming movies', Body: () => <TmdbBody cardId="tmdbUpcoming" emptyText="Nothing on the horizon" />, Count: null, Settings: () => <TmdbRegionSettings cardId="tmdbUpcoming" /> },
+  tmdbTrending: { desc: 'What the world is watching today or this week, from TMDB.', title: 'Trending', Body: () => <TmdbBody cardId="tmdbTrending" emptyText="Nothing trending yet" />, Count: null, Settings: TmdbTrendingSettings },
 }

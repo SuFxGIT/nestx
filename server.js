@@ -339,6 +339,9 @@ function sanitizeCardUrl(v) {
   return /^https?:\/\//i.test(url) ? url : undefined;
 }
 
+// Regions the release cards can ask TMDB about; shared with the client picker.
+const TMDB_REGIONS = ['US', 'GB', 'CA', 'AU', 'IE', 'DE', 'FR', 'ES', 'IT', 'NL', 'SE', 'BR', 'MX', 'IN', 'JP', 'KR', 'AE', 'SA', 'KW'];
+
 // Per-card settings whitelist: card id -> setting key -> allowed values,
 // or a validator function for free-text values.
 const CARD_SETTINGS = {
@@ -355,6 +358,9 @@ const CARD_SETTINGS = {
   docker: { fitContent: [true, false] },
   showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false], posterFit: ['blur', 'plain', 'fill'] },
   iframe: { url: sanitizeCardUrl },
+  tmdbReleased: { viewMode: ['posters', 'list'], fitContent: [true, false], region: TMDB_REGIONS },
+  tmdbUpcoming: { viewMode: ['posters', 'list'], fitContent: [true, false], region: TMDB_REGIONS },
+  tmdbTrending: { viewMode: ['posters', 'list'], fitContent: [true, false], mediaType: ['all', 'movie', 'tv'], window: ['day', 'week'] },
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -444,6 +450,60 @@ function arrTester(name, apiVersion) {
   };
 }
 
+// ---- TMDB ----
+// One fetch helper for the tester and every TMDB task. A key starting with "eyJ"
+// is a v4 read access token (a JWT) and travels as a Bearer header; anything
+// else is a v3 key and goes in the query string. The base URL is fixed in the
+// UI, so it is only trimmed here, never run through normalizeUrl(), which would
+// throw on an empty string.
+const TMDB_DEFAULT_URL = 'https://api.themoviedb.org/3';
+
+function tmdbTarget(url, apiKey, path, params = {}) {
+  const base = (url || TMDB_DEFAULT_URL).trim().replace(/\/+$/, '');
+  const isV4Token = typeof apiKey === 'string' && apiKey.startsWith('eyJ');
+  const query = new URLSearchParams(params);
+  if (!isV4Token) query.set('api_key', apiKey);
+  const qs = query.toString();
+  return {
+    url: `${base}${path}${qs ? '?' + qs : ''}`,
+    headers: isV4Token ? { Authorization: `Bearer ${apiKey}` } : {},
+  };
+}
+
+async function tmdbFetch(cfg, path, params) {
+  const i = cfg.integrations.tmdb || {};
+  const { url, headers } = tmdbTarget(i.url, i.apiKey, path, params);
+  const { res, json } = await request(url, { headers });
+  if (res.status === 401) fail('The TMDB API key was rejected');
+  if (!res.ok) fail(`TMDB answered HTTP ${res.status}`);
+  return json || {};
+}
+
+// A TMDB result row, movie or series, down to what the cards draw. The poster
+// stays a bare path; the client picks the CDN size it wants, like Seerr items.
+function mapTmdbItem(r, mediaType) {
+  const type = r.media_type || mediaType || 'movie';
+  return {
+    id: `${type}-${r.id}`,
+    mediaType: type === 'tv' ? 'tv' : 'movie',
+    title: r.title || r.name || 'Untitled',
+    posterPath: typeof r.poster_path === 'string' ? r.poster_path : null,
+    releaseDate: Date.parse(r.release_date || r.first_air_date || '') || 0,
+    rating: Math.round((Number(r.vote_average) || 0) * 10) / 10,
+    votes: Number(r.vote_count) || 0,
+  };
+}
+
+function tmdbReady(cfg) {
+  const i = cfg.integrations.tmdb;
+  return !!(i && i.apiKey);
+}
+
+function tmdbCardSetting(cfg, cardId, key, fallback) {
+  const c = cfg.cards[cardId];
+  return (c && c[key]) || fallback;
+}
+
 const TESTERS = {
   radarr: arrTester('Radarr', 'v3'),
   sonarr: arrTester('Sonarr', 'v3'),
@@ -503,14 +563,9 @@ const TESTERS = {
 
   tmdb: async ({ url, apiKey }) => {
     if (!apiKey) fail('Enter an API key or v4 read access token');
-    const base = url || 'https://api.themoviedb.org/3';
     const isV4Token = apiKey.startsWith('eyJ');
-    const target = isV4Token
-      ? `${base}/configuration`
-      : `${base}/configuration?api_key=${encodeURIComponent(apiKey)}`;
-    const { res, json } = await request(target, {
-      headers: isV4Token ? { Authorization: `Bearer ${apiKey}` } : {},
-    });
+    const target = tmdbTarget(url, apiKey, '/configuration');
+    const { res, json } = await request(target.url, { headers: target.headers });
     if (res.status === 401) fail('The API key was rejected');
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
     if (!json || !json.images) fail('Reached the host, but it does not answer like the TMDB API');
@@ -1128,6 +1183,59 @@ const TASKS = {
         isDay: !!json.current.is_day,
         place: geo.label,
       };
+    },
+  },
+
+  // ---- TMDB cards: library-agnostic, straight from TMDB ----
+  // Both release lists are filtered to match their names: TMDB pads now_playing
+  // with films still weeks out and upcoming with films already showing. The
+  // window opens at midnight so a release today counts on both sides.
+  tmdbReleased: {
+    label: 'Recently released',
+    defaultInterval: 21600,
+    ready: tmdbReady,
+    async run(cfg) {
+      const region = tmdbCardSetting(cfg, 'tmdbReleased', 'region', 'US');
+      const json = await tmdbFetch(cfg, '/movie/now_playing', { language: 'en-US', page: '1', region });
+      const endOfToday = new Date().setHours(23, 59, 59, 999);
+      const items = (Array.isArray(json.results) ? json.results : [])
+        .map((r) => mapTmdbItem(r, 'movie'))
+        .filter((m) => m.releaseDate && m.releaseDate <= endOfToday)
+        .sort((a, b) => b.releaseDate - a.releaseDate);
+      return { items: items.slice(0, 20) };
+    },
+  },
+
+  tmdbUpcoming: {
+    label: 'Upcoming movies',
+    defaultInterval: 21600,
+    ready: tmdbReady,
+    async run(cfg) {
+      const region = tmdbCardSetting(cfg, 'tmdbUpcoming', 'region', 'US');
+      const json = await tmdbFetch(cfg, '/movie/upcoming', { language: 'en-US', page: '1', region });
+      const startOfToday = new Date().setHours(0, 0, 0, 0);
+      const items = (Array.isArray(json.results) ? json.results : [])
+        .map((r) => mapTmdbItem(r, 'movie'))
+        .filter((m) => m.releaseDate && m.releaseDate >= startOfToday)
+        .sort((a, b) => a.releaseDate - b.releaseDate);
+      return { items: items.slice(0, 20) };
+    },
+  },
+
+  // Trending keeps TMDB's own order: it is a popularity ranking, and the rank is
+  // what the card shows. People can slip in under "all" and are dropped.
+  tmdbTrending: {
+    label: 'Trending',
+    defaultInterval: 21600,
+    ready: tmdbReady,
+    async run(cfg) {
+      const mediaType = tmdbCardSetting(cfg, 'tmdbTrending', 'mediaType', 'all');
+      const window = tmdbCardSetting(cfg, 'tmdbTrending', 'window', 'day');
+      const json = await tmdbFetch(cfg, `/trending/${mediaType}/${window}`, { language: 'en-US' });
+      const items = (Array.isArray(json.results) ? json.results : [])
+        .filter((r) => r.media_type !== 'person')
+        .map((r) => mapTmdbItem(r, mediaType === 'tv' ? 'tv' : 'movie'));
+      return { items: items.slice(0, 20) };
     },
   },
 };
