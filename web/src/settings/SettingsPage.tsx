@@ -73,13 +73,17 @@ function GeneralTab() {
       <CardContent className="flex flex-col gap-3">
         <SettingRow title="Show scroll bars" dimmed={general.cardScroll === false}
           description={general.cardScroll === false
-            ? 'Cards clip their content right now (Scroll inside cards is off), so bars can only appear on the page itself'
+            ? 'Unavailable while cards clip their content, turn Scroll inside cards on to use this'
             : 'Scroll bars are hidden everywhere by default, scrolling itself always works'}>
-          <Switch checked={general.showScrollbars} onCheckedChange={(v: boolean) => saveGeneral({ showScrollbars: v })} />
+          <Switch checked={general.showScrollbars && general.cardScroll !== false} disabled={general.cardScroll === false}
+            onCheckedChange={(v: boolean) => saveGeneral({ showScrollbars: v })} />
         </SettingRow>
         <Separator />
         <SettingRow title="Scroll inside cards" description="When off, cards clip their content instead of scrolling; resize the card or use fit height to see more">
-          <Switch checked={general.cardScroll !== false} onCheckedChange={(v: boolean) => saveGeneral({ cardScroll: v })} />
+          {/* turning card scrolling off also forces the scroll bars off, the
+              bars only make sense while there is something to scroll */}
+          <Switch checked={general.cardScroll !== false}
+            onCheckedChange={(v: boolean) => saveGeneral(v ? { cardScroll: v } : { cardScroll: v, showScrollbars: false })} />
         </SettingRow>
         <Separator />
         <SettingRow title="Grid compaction" description="Vertical packs cards upward while you arrange them; None leaves them exactly where you drop them">

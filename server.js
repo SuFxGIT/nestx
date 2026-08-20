@@ -157,7 +157,9 @@ function migrateLayoutColumns(cfg) {
 
 function sanitizeGeneral(g) {
   if (!g || typeof g !== 'object') g = {};
-  return { showScrollbars: !!g.showScrollbars, cardScroll: g.cardScroll !== false };
+  const cardScroll = g.cardScroll !== false;
+  // scroll bars require something to scroll; clipped cards force them off
+  return { showScrollbars: !!g.showScrollbars && cardScroll, cardScroll };
 }
 
 const GRID_COLUMN_CHOICES = [10, 12, 14, 16, 20, 24];
