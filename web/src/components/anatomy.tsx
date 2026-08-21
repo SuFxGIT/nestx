@@ -98,8 +98,8 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
     // Rubber band at the ends. The strip scrolls natively, so it cannot move
     // past its edges; the overshoot is drawn as a transform on top instead.
     // Capped low and resisted hard on purpose: a nudge, not a trampoline.
-    const MAX_STRETCH = 40
-    const RESIST = 0.45
+    const MAX_STRETCH = 64
+    const RESIST = 0.6
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
     const maxScroll = () => strip.scrollWidth - strip.clientWidth
     const canBounce = () => !reduceMotion && maxScroll() > 1
@@ -111,7 +111,7 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
     // spring back: one eased transition, then the inline style is cleared
     const springBack = () => {
       if (!stretch) return
-      strip.style.transition = 'transform 0.36s cubic-bezier(0.2, 0.8, 0.3, 1)'
+      strip.style.transition = 'transform 0.42s cubic-bezier(0.2, 0.8, 0.3, 1)'
       setStretch(0)
       const done = () => { strip.style.transition = ''; strip.removeEventListener('transitionend', done) }
       strip.addEventListener('transitionend', done)
@@ -169,7 +169,7 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
         const limit = maxScroll()
         const atEnd = (velocity > 0 && strip.scrollLeft <= 0) || (velocity < 0 && strip.scrollLeft >= limit)
         if (atEnd && canBounce() && Math.abs(velocity) > 120) {
-          const kick = Math.sign(velocity) * Math.min(MAX_STRETCH, Math.abs(velocity) * 0.02)
+          const kick = Math.sign(velocity) * Math.min(MAX_STRETCH, Math.abs(velocity) * 0.032)
           strip.style.transition = 'transform 0.12s ease-out'
           setStretch(kick)
           setTimeout(springBack, 120)
