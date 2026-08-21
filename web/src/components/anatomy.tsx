@@ -95,12 +95,35 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
     const samples: { x: number; t: number }[] = []
     const stopGlide = () => { if (raf) cancelAnimationFrame(raf); raf = 0 }
 
+    // Rubber band at the ends. The strip scrolls natively, so it cannot move
+    // past its edges; the overshoot is drawn as a transform on top instead.
+    // Capped low and resisted hard on purpose: a nudge, not a trampoline.
+    const MAX_STRETCH = 22
+    const RESIST = 0.3
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const maxScroll = () => strip.scrollWidth - strip.clientWidth
+    const canBounce = () => !reduceMotion && maxScroll() > 1
+    let stretch = 0
+    const setStretch = (px: number) => {
+      stretch = px
+      strip.style.transform = px ? `translateX(${px}px)` : ''
+    }
+    // spring back: one eased transition, then the inline style is cleared
+    const springBack = () => {
+      if (!stretch) return
+      strip.style.transition = 'transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1)'
+      setStretch(0)
+      const done = () => { strip.style.transition = ''; strip.removeEventListener('transitionend', done) }
+      strip.addEventListener('transitionend', done)
+    }
+
     const onDown = (e: PointerEvent) => {
       down = true; dragging = false
       startX = e.clientX; startScroll = strip.scrollLeft
       samples.length = 0
       samples.push({ x: e.clientX, t: performance.now() })
       stopGlide()
+      strip.style.transition = ''
     }
     const onMove = (e: PointerEvent) => {
       if (!down) return
@@ -111,7 +134,15 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
         strip.classList.add('dragging')
         strip.setPointerCapture(e.pointerId)
       }
-      strip.scrollLeft = startScroll - dx
+      const wanted = startScroll - dx
+      const limit = maxScroll()
+      strip.scrollLeft = wanted
+      if (canBounce()) {
+        const over = wanted < 0 ? wanted : wanted > limit ? wanted - limit : 0
+        const give = Math.sign(over) * Math.min(MAX_STRETCH, Math.abs(over) * RESIST)
+        // pulling past the start drags content right, so the sign flips
+        setStretch(-give)
+      }
       const now = performance.now()
       samples.push({ x: e.clientX, t: now })
       while (samples.length > 2 && now - samples[0].t > 80) samples.shift()
@@ -121,6 +152,7 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
       down = false
       if (!dragging) return
       strip.classList.remove('dragging')
+      if (stretch) { springBack(); return }
       const first = samples[0]
       const last = samples[samples.length - 1]
       const dt = last.t - first.t
@@ -132,6 +164,18 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
         prev = now
         strip.scrollLeft -= velocity * elapsed
         scrollMemo.current[scrollKey] = strip.scrollLeft
+        // hitting an end mid-glide: a small kick in the direction of travel,
+        // scaled by how fast it arrived, then the spring takes it home
+        const limit = maxScroll()
+        const atEnd = (velocity > 0 && strip.scrollLeft <= 0) || (velocity < 0 && strip.scrollLeft >= limit)
+        if (atEnd && canBounce() && Math.abs(velocity) > 120) {
+          const kick = Math.sign(velocity) * Math.min(MAX_STRETCH, Math.abs(velocity) * 0.012)
+          strip.style.transition = 'transform 0.12s ease-out'
+          setStretch(kick)
+          setTimeout(springBack, 120)
+          raf = 0
+          return
+        }
         velocity *= Math.exp(-elapsed / 0.45)
         if (Math.abs(velocity) > 15) raf = requestAnimationFrame(glide)
         else raf = 0
@@ -148,6 +192,8 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
     strip.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       stopGlide()
+      strip.style.transform = ''
+      strip.style.transition = ''
       strip.removeEventListener('pointerdown', onDown)
       strip.removeEventListener('pointermove', onMove)
       strip.removeEventListener('pointerup', release)

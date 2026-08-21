@@ -1101,7 +1101,9 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 /* recently added: poster strip (drag sideways, it glides).
    Posters are a fixed size; only the fit-to-content toggle makes the card hug them. */
 
-.widget-body.ra-mode { padding: 8px 9px; }
+/* the strip's end-of-row bounce is a transform that can poke past the
+   padding; clip the x axis so the body never grows horizontal scroll room */
+.widget-body.ra-mode { padding: 8px 9px; overflow-x: clip; }
 
 .ra-strip {
   flex: none;
