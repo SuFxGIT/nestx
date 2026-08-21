@@ -43,6 +43,24 @@ function snapCard(grid: any, itemEl: any) {
   if (Object.keys(patch).length) grid.update(itemEl, patch)
 }
 
+// One grid item: gridstack reads its geometry from the gs-* attributes, and the
+// inner .widget div is what a card's React portal renders into.
+function buildItemEl(item: any): { itemEl: HTMLElement; content: HTMLElement } {
+  const itemEl = document.createElement('div')
+  itemEl.className = 'grid-stack-item'
+  itemEl.setAttribute('gs-id', item.id)
+  itemEl.setAttribute('gs-x', String(item.x))
+  itemEl.setAttribute('gs-y', String(item.y))
+  itemEl.setAttribute('gs-w', String(item.w))
+  itemEl.setAttribute('gs-h', String(item.h))
+  itemEl.setAttribute('gs-min-w', item.id.startsWith('bm-') ? '1' : '2')
+  itemEl.setAttribute('gs-min-h', '95')
+  const content = document.createElement('div')
+  content.className = 'grid-stack-item-content widget'
+  itemEl.appendChild(content)
+  return { itemEl, content }
+}
+
 export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<any>(null)
@@ -50,8 +68,9 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
   const [settingsCard, setSettingsCard] = useState<string | null>(null)
   const prefs = currentGridPrefs()
 
-  // sorted: the saved layout comes back in engine order (y,x), and a mere
-  // reorder must never wipe and rebuild the live grid mid-interaction
+  // The grid is only torn down and rebuilt when its own preferences change.
+  // Membership changes (a card added or removed) are synced in place below, so
+  // the cards that stay put are never remounted and never flicker.
   const columns = currentColumns()
   const membership = layout.map((n) => n.id).sort().join('|')
   const prefsKey = `${prefs.compaction}:${prefs.resize}:${columns}`
@@ -64,18 +83,7 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     // render in visual order so vertical compaction packs deterministically
     const sorted = [...layout].sort((a, b) => (a.y - b.y) || (a.x - b.x))
     for (const item of sorted) {
-      const itemEl = document.createElement('div')
-      itemEl.className = 'grid-stack-item'
-      itemEl.setAttribute('gs-id', item.id)
-      itemEl.setAttribute('gs-x', String(item.x))
-      itemEl.setAttribute('gs-y', String(item.y))
-      itemEl.setAttribute('gs-w', String(item.w))
-      itemEl.setAttribute('gs-h', String(item.h))
-      itemEl.setAttribute('gs-min-w', item.id.startsWith('bm-') ? '1' : '2')
-      itemEl.setAttribute('gs-min-h', '95')
-      const content = document.createElement('div')
-      content.className = 'grid-stack-item-content widget'
-      itemEl.appendChild(content)
+      const { itemEl, content } = buildItemEl(item)
       host.appendChild(itemEl)
       items.push({ gsId: item.id, el: content })
     }
@@ -161,7 +169,38 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       setMounts([])
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [membership, prefsKey])
+  }, [prefsKey])
+
+  // Incremental sync: remove widgets whose ids left the layout, add widgets for
+  // ids that arrived, leave everything else exactly where it is. A card removed
+  // through the header button is already gone from the DOM by the time its
+  // layout save lands here, so that path only drops its portal.
+  useEffect(() => {
+    const grid = gridRef.current
+    const host = hostRef.current
+    if (!grid || !host) return
+    const wanted = new Map(layout.map((n) => [n.id, n]))
+    const present = new Set<string>()
+    for (const el of Array.from(host.querySelectorAll('.grid-stack-item'))) {
+      const id = el.getAttribute('gs-id') || ''
+      if (wanted.has(id)) present.add(id)
+      else grid.removeWidget(el as any, true)
+    }
+    const added: { gsId: string; el: HTMLElement }[] = []
+    for (const item of layout) {
+      if (present.has(item.id)) continue
+      const { itemEl, content } = buildItemEl(item)
+      host.appendChild(itemEl)
+      grid.makeWidget(itemEl)
+      added.push({ gsId: item.id, el: content })
+    }
+    setMounts((ms) => {
+      const kept = ms.filter((m) => wanted.has(m.gsId))
+      if (kept.length === ms.length && !added.length) return ms
+      return [...kept, ...added]
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [membership])
 
   useEffect(() => {
     if (gridRef.current) gridRef.current.setStatic(!editMode)
