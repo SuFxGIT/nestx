@@ -75,18 +75,20 @@ export const THEMES = [
 // Background and top bar are stored per theme, so their defaults are too: each
 // theme starts from its own ground, and its top bar color steps toward that
 // scheme's extreme. Mirrors THEME_APPEARANCE_DEFAULTS in server.js.
-export const THEME_APPEARANCE_DEFAULTS: Record<string, { background: any; topbar: any }> = {
+export const THEME_APPEARANCE_DEFAULTS: Record<string, { background: any; topbar: any; card: any }> = {
   slate: {
     background: { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' },
     topbar: { style: 'theme', color: '#101014', blur: true },
+    card: { opacity: 100 },
   },
   dawn: {
     background: { type: 'theme', color: '#f4f1e8', from: '#f4f1e8', to: '#e7dfc9', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' },
     topbar: { style: 'theme', color: '#fbf9f3', blur: true },
+    card: { opacity: 100 },
   },
 }
 
-export function themeAppearanceDefaults(theme?: string): { background: any; topbar: any } {
+export function themeAppearanceDefaults(theme?: string): { background: any; topbar: any; card: any } {
   return THEME_APPEARANCE_DEFAULTS[theme || currentTheme()] || THEME_APPEARANCE_DEFAULTS.slate
 }
 
@@ -126,7 +128,7 @@ type State = {
   // page can follow a slider drag or an open color picker before commit. Stamped
   // with the theme it belongs to, so a half-adjusted color cannot bleed into
   // another theme when the picker is switched mid-drag.
-  appearancePreview: { theme: string; background?: any; topbar?: any } | null
+  appearancePreview: { theme: string; background?: any; topbar?: any; card?: any } | null
 }
 
 const state: State = {
@@ -222,7 +224,7 @@ export function currentTheme(): string {
 // Background and top bar live per theme under appearance.byTheme. A client that
 // loaded a config from before that change still holds the old flat keys, so they
 // are honored, but only for the theme that was active when they were written.
-export function themeAppearance(theme?: string): { background: any; topbar: any } {
+export function themeAppearance(theme?: string): { background: any; topbar: any; card: any } {
   const id = theme || currentTheme()
   const appearance = state.config.appearance || {}
   const defaults = themeAppearanceDefaults(id)
@@ -234,10 +236,11 @@ export function themeAppearance(theme?: string): { background: any; topbar: any 
   return {
     background: { ...defaults.background, ...(stored.background || {}) },
     topbar: { ...defaults.topbar, ...(stored.topbar || {}) },
+    card: { ...defaults.card, ...(stored.card || {}) },
   }
 }
 
-function livePreview(): { background?: any; topbar?: any } {
+function livePreview(): { background?: any; topbar?: any; card?: any } {
   const preview = state.appearancePreview
   return preview && preview.theme === currentTheme() ? preview : {}
 }
@@ -250,10 +253,14 @@ export function currentTopbar(): any {
   return { ...themeAppearance().topbar, ...(livePreview().topbar || {}) }
 }
 
+export function currentCardLook(): any {
+  return { ...themeAppearance().card, ...(livePreview().card || {}) }
+}
+
 // Live preview while adjusting in Settings, Appearance: the patch wins over the
 // saved config everywhere (page background, topbar) until it is cleared by a
 // commit or by leaving the page. Pass null to drop the preview.
-export function previewAppearance(patch: { background?: any; topbar?: any } | null) {
+export function previewAppearance(patch: { background?: any; topbar?: any; card?: any } | null) {
   if (patch === null) {
     if (!state.appearancePreview) return
     setState({ appearancePreview: null })
@@ -261,6 +268,7 @@ export function previewAppearance(patch: { background?: any; topbar?: any } | nu
     setState({ appearancePreview: { ...livePreview(), ...patch, theme: currentTheme() } })
   }
   applyBackground()
+  applyCardLook()
 }
 
 export function currentGridPrefs(): any {
@@ -329,9 +337,17 @@ export function applyGeneral() {
   document.documentElement.classList.toggle('no-card-scroll', general.cardScroll === false)
 }
 
+// The card and row surfaces read their alpha from one root variable, so one
+// assignment restyles every card without a render.
+export function applyCardLook() {
+  const look = currentCardLook()
+  document.documentElement.style.setProperty('--nx-card-alpha', String((Number(look.opacity) || 100) / 100))
+}
+
 export function applyAppearanceSideEffects() {
   applyTheme(currentTheme())
   applyBackground()
+  applyCardLook()
   applyGeneral()
 }
 

@@ -11,7 +11,7 @@ import { uploadBackgroundImage } from '@/lib/api'
 import { RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
-  useStore, setTheme, saveThemeAppearance, currentTheme, currentBackground, currentTopbar,
+  useStore, setTheme, saveThemeAppearance, currentTheme, currentBackground, currentTopbar, currentCardLook,
   resolveBackground, previewAppearance, themeAppearance, themeBgDefaults, THEMES,
 } from '@/lib/store'
 
@@ -91,7 +91,7 @@ function ColorSwatchInput({ id, label, hideLabel, value, onCommit, onPreview }: 
 
 // Both cards say which theme they belong to, and offer to take the other theme's
 // settings over, which is the usual answer to wanting one look on both.
-function ThemeScope({ title, section }: { title: string; section: 'background' | 'topbar' }) {
+function ThemeScope({ title, section }: { title: string; section: 'background' | 'topbar' | 'card' }) {
   const theme = useStore((s) => { s.config.appearance; return currentTheme() })
   const name = THEMES.find((t) => t.id === theme)?.name || theme
   const other = THEMES.find((t) => t.id !== theme)
@@ -297,6 +297,25 @@ function TopbarSection() {
   )
 }
 
+function CardsSection() {
+  const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentCardLook() })
+  const transparency = 100 - num(cur.opacity, 100)
+  return (
+    <Card size="sm">
+      <ThemeScope title="Cards" section="card" />
+      <CardContent className="flex flex-col gap-3">
+        <Field>
+          <FieldLabel>Transparency <span className="text-muted-foreground font-mono text-xs">{transparency}%</span></FieldLabel>
+          <Slider min={0} max={90} step={1} value={transparency}
+            onValueChange={(v: any) => previewAppearance({ card: { ...cur, opacity: 100 - scalar(v) } })}
+            onValueCommitted={(v: any) => saveThemeAppearance({ card: { ...cur, opacity: 100 - scalar(v) } })} />
+          <FieldDescription>How much of the page shows through the cards, their headers, and the rows inside them. Text and badges stay solid.</FieldDescription>
+        </Field>
+      </CardContent>
+    </Card>
+  )
+}
+
 export function AppearanceTab() {
   // leaving the tab drops any half-adjusted preview back to the saved look
   useEffect(() => () => previewAppearance(null), [])
@@ -305,7 +324,10 @@ export function AppearanceTab() {
       <ThemeSection />
       <div className="grid items-start gap-4 xl:grid-cols-2">
         <BackgroundSection />
-        <TopbarSection />
+        <div className="flex flex-col gap-4">
+          <TopbarSection />
+          <CardsSection />
+        </div>
       </div>
     </>
   )

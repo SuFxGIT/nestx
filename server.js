@@ -319,11 +319,23 @@ function sanitizeBackground(b, themeId) {
 // Every theme id always gets an entry, and one missing from the input keeps what
 // was already stored: that fallback is what lets a client post just the theme it
 // is editing without wiping the other one.
+// How the cards themselves look, per theme: opacity of the card and row
+// surfaces, 100 is solid, 10 is the floor so a card never vanishes entirely.
+function sanitizeCardLook(c) {
+  if (!c || typeof c !== 'object') c = {};
+  const opacity = Math.round(Number(c.opacity));
+  return { opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(10, opacity)) : 100 };
+}
+
 function sanitizeThemeAppearance(input, prev) {
   const out = {};
   for (const id of THEME_IDS) {
-    const src = (input && input[id] !== undefined ? input[id] : (prev && prev[id])) || {};
-    out[id] = { background: sanitizeBackground(src.background, id), topbar: sanitizeTopbar(src.topbar, id) };
+    // merge per section too: a theme entry posted without, say, its card look
+    // keeps the stored one instead of snapping back to the default
+    const stored = (prev && prev[id]) || {};
+    const posted = (input && input[id] !== undefined && input[id]) || {};
+    const src = { ...stored, ...posted };
+    out[id] = { background: sanitizeBackground(src.background, id), topbar: sanitizeTopbar(src.topbar, id), card: sanitizeCardLook(src.card) };
   }
   return out;
 }

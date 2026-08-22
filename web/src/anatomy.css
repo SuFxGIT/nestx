@@ -28,6 +28,8 @@
   --nx-mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   --nx-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --nx-radius: 0px; /* cards are sharp-cornered; controls keep their own rounding */
+  /* card and row surface opacity, set from Settings, Appearance per theme */
+  --nx-card-alpha: 1;
 
   /* layout: one gutter formula shared by the top bar and the page content,
      so their left/right margins always line up */
@@ -517,7 +519,7 @@ a { color: inherit; text-decoration: none; }
 .grid-stack { margin: -5px; }
 
 .grid-stack-item-content.widget {
-  background: var(--nx-surface);
+  background: color-mix(in srgb, var(--nx-surface) calc(var(--nx-card-alpha) * 100%), transparent);
   border: 1px solid var(--nx-line-soft);
   border-radius: var(--nx-radius);
   display: flex;
@@ -652,7 +654,7 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 .stream,
 .wh-row,
 .widget-body > .c-row {
-  background: var(--nx-surface-2);
+  background: color-mix(in srgb, var(--nx-surface-2) calc(var(--nx-card-alpha) * 100%), transparent);
   border: 1px solid var(--nx-line-soft);
   padding: 5px 8px;
 }
@@ -1452,7 +1454,7 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 .sy-tile {
   flex: 1 1 150px;
   min-width: 150px;
-  background: var(--nx-surface-2);
+  background: color-mix(in srgb, var(--nx-surface-2) calc(var(--nx-card-alpha) * 100%), transparent);
   border: 1px solid var(--nx-line-soft);
   padding: 7px 9px 8px;
   display: flex;
