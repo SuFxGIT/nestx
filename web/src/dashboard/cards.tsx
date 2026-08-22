@@ -1055,11 +1055,22 @@ function RecentlyAddedSettings() {
 }
 
 function WatchHistorySettings() {
+  const excludeMusic = useStore((s) => cardSetting('watchHistory', 'excludeMusic', false) === true)
   return (
     <FieldGroup>
       <ViewModeField cardId="watchHistory" fallback="list"
         modes={[{ value: 'list', label: 'List' }, { value: 'posters', label: 'Posters' }]}
         hint="List shows poster, title, play decision, and progress. Posters is the same drag strip as Recently added." />
+      <Field orientation="horizontal">
+        <FieldLabel htmlFor="wh-music">Exclude music</FieldLabel>
+        {/* the task filters server-side and fetches deeper, so a change refetches */}
+        <Switch id="wh-music" checked={excludeMusic} onCheckedChange={async (v: boolean) => {
+          if (await saveCardSettings('watchHistory', { excludeMusic: v })) {
+            try { await runTask('watchHistory') } catch {}
+            refreshData()
+          }
+        }} />
+      </Field>
       <FitField cardId="watchHistory" />
     </FieldGroup>
   )
@@ -1248,6 +1259,9 @@ function RequestsSettings() {
 function CalendarSettings() {
   const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
   const lookBehind = useStore((s) => cardSetting('calendar', 'lookBehind', 0))
+  const showCinema = useStore((s) => cardSetting('calendar', 'showCinema', true) !== false)
+  const showDigital = useStore((s) => cardSetting('calendar', 'showDigital', true) !== false)
+  const showPhysical = useStore((s) => cardSetting('calendar', 'showPhysical', true) !== false)
   const saveAndRefetch = async (patch: any) => {
     if (await saveCardSettings('calendar', patch)) {
       try { await runTask('calendar') } catch {}
@@ -1275,6 +1289,18 @@ function CalendarSettings() {
           <ToggleGroupItem value="7">1 week</ToggleGroupItem>
         </ToggleGroup>
         <FieldDescription>Recent releases stay on the card; today's are highlighted.</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel>Movie releases to show</FieldLabel>
+        <div className="flex flex-col gap-2">
+          {([['showCinema', 'In cinemas', showCinema], ['showDigital', 'Digital release', showDigital], ['showPhysical', 'Physical release', showPhysical]] as [string, string, boolean][]).map(([key, label, on]) => (
+            <div key={key} className="flex items-center justify-between gap-4">
+              <span className="text-[13px]">{label}</span>
+              <Switch checked={on} aria-label={label} onCheckedChange={(v: boolean) => saveAndRefetch({ [key]: v })} />
+            </div>
+          ))}
+        </div>
+        <FieldDescription>Series episodes always show; several episodes of one series on the same day fold into one entry.</FieldDescription>
       </Field>
       <FitField cardId="calendar" />
     </FieldGroup>

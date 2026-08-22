@@ -347,11 +347,11 @@ const TMDB_REGIONS = ['US', 'GB', 'CA', 'AU', 'IE', 'DE', 'FR', 'ES', 'IT', 'NL'
 const CARD_SETTINGS = {
   activeStreams: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   recentlyAdded: { viewMode: ['posters', 'list', 'compact'], fitContent: [true, false] },
-  watchHistory: { viewMode: ['list', 'posters'], fitContent: [true, false] },
+  watchHistory: { viewMode: ['list', 'posters'], fitContent: [true, false], excludeMusic: [true, false] },
   jellyRequests: { viewMode: ['list', 'posters'], fitContent: [true, false] },
   downloads: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
-  calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30], lookBehind: [0, 3, 5, 7] },
+  calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30], lookBehind: [0, 3, 5, 7], showCinema: [true, false], showDigital: [true, false], showPhysical: [true, false] },
   indexers: { fitContent: [true, false] },
   userStats: { sortBy: ['plays', 'duration', 'name'], timeRange: ['all', '7', '30', '90'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   libraryStats: { typeFilter: ['all', 'movie', 'show', 'artist'], sortBy: ['name', 'count'], viewMode: ['list', 'compact'], fitContent: [true, false] },
@@ -811,13 +811,18 @@ const TASKS = {
     async run(cfg) {
       const integration = cfg.integrations.tautulli;
       const url = normalizeUrl(integration.url);
+      // when music is excluded, fetch deeper so dropping tracks still leaves a full list
+      const excludeMusic = !!(cfg.cards.watchHistory && cfg.cards.watchHistory.excludeMusic);
       const { res, json } = await request(
-        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_history&length=30`
+        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_history&length=${excludeMusic ? 90 : 30}`
       );
       if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
       const r = json && json.response;
       if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
-      const items = ((r.data && r.data.data) || []).map(mapHistoryItem);
+      const items = ((r.data && r.data.data) || [])
+        .map(mapHistoryItem)
+        .filter((i) => !excludeMusic || i.mediaType !== 'track')
+        .slice(0, 30);
       return { items };
     },
   },
@@ -1046,6 +1051,13 @@ const TASKS = {
       const range = `start=${start.toISOString()}&end=${end.toISOString()}`;
       const items = [];
       const errors = [];
+      // which movie release types to list; each defaults to on
+      const calCfg = cfg.cards.calendar || {};
+      const releaseFields = [
+        calCfg.showCinema !== false && ['inCinemas', 'In cinemas'],
+        calCfg.showDigital !== false && ['digitalRelease', 'Digital release'],
+        calCfg.showPhysical !== false && ['physicalRelease', 'Physical release'],
+      ].filter(Boolean);
 
       for (const [id, is4k] of [['radarr', false], ['radarr4k', true]]) {
         const radarr = cfg.integrations[id];
@@ -1057,7 +1069,7 @@ const TASKS = {
           );
           if (!res.ok || !Array.isArray(json)) throw Object.assign(new Error(`Radarr answered HTTP ${res.status}`), { friendly: true });
           for (const m of json) {
-            for (const [field, label] of [['inCinemas', 'In cinemas'], ['digitalRelease', 'Digital release'], ['physicalRelease', 'Physical release']]) {
+            for (const [field, label] of releaseFields) {
               const ts = Date.parse(m[field]);
               if (ts && ts >= start.getTime() - 86400000 && ts <= end.getTime()) {
                 items.push({ id: `${id}-m${m.id}-${field}`, mediaType: 'movie', is4k, title: m.title, info: label, when: ts, poster: this.pickPoster(m.images) });
@@ -1076,15 +1088,34 @@ const TASKS = {
             { headers: { 'X-Api-Key': sonarr.apiKey } }
           );
           if (!res.ok || !Array.isArray(json)) throw Object.assign(new Error(`Sonarr answered HTTP ${res.status}`), { friendly: true });
+          // Several episodes of one series landing the same day (a season drop,
+          // a double bill) fold into one entry, S01E01-E03, rather than one row each.
+          const groups = new Map();
           for (const e of json) {
+            const when = Date.parse(e.airDateUtc) || 0;
+            const seriesId = (e.series && e.series.id) || e.seriesId || e.id;
+            const key = `${seriesId}-${e.seasonNumber}-${new Date(when).toDateString()}`;
+            const g = groups.get(key) || { eps: [], when };
+            g.eps.push(e);
+            if (when && when < g.when) g.when = when;
+            groups.set(key, g);
+          }
+          for (const g of groups.values()) {
+            const eps = g.eps.sort((a, b) => (a.episodeNumber || 0) - (b.episodeNumber || 0));
+            const first = eps[0];
+            const last = eps[eps.length - 1];
+            const season = pad2(first.seasonNumber || 0);
+            const code = eps.length > 1
+              ? `S${season}E${pad2(first.episodeNumber || 0)}-E${pad2(last.episodeNumber || 0)}`
+              : `S${season}E${pad2(first.episodeNumber || 0)}`;
             items.push({
-              id: `${id}-s${e.id}`,
+              id: `${id}-s${first.id}`,
               mediaType: 'series',
               is4k,
-              title: (e.series && e.series.title) || e.title,
-              info: `S${pad2(e.seasonNumber || 0)}E${pad2(e.episodeNumber || 0)} · ${e.title}`,
-              when: Date.parse(e.airDateUtc) || 0,
-              poster: this.pickPoster(e.series && e.series.images),
+              title: (first.series && first.series.title) || first.title,
+              info: eps.length > 1 ? `${code} · ${eps.length} episodes` : `${code} · ${first.title}`,
+              when: g.when,
+              poster: this.pickPoster(first.series && first.series.images),
             });
           }
         } catch (e) { errors.push(friendlyError(e)); }
