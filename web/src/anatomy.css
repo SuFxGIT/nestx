@@ -261,7 +261,9 @@ a { color: inherit; text-decoration: none; }
 
 .topwidgets-info { transition: opacity 0.22s ease; }
 
+/* .peek is the touch stand-in for :hover, set by a tap on the slot */
 .topbar:hover .topwidgets-info,
+.topbar.peek .topwidgets-info,
 .topbar-right:focus-within .topwidgets-info {
   opacity: 0;
   pointer-events: none;
@@ -347,26 +349,20 @@ a { color: inherit; text-decoration: none; }
 }
 
 .topbar:hover .topnav,
+.topbar.peek .topnav,
 .topnav:focus-within {
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;
 }
 
-@media (hover: none) {
-  .topnav { opacity: 1; transform: none; pointer-events: auto; }
-  .topbar-right { display: flex; gap: 12px; }
-  .topwidgets-info { opacity: 1 !important; pointer-events: auto !important; }
-}
-
-/* Narrow viewports: the nav and the info widgets share one grid cell on the
-   desktop, which stacked them on top of each other once the bar got tight.
-   Below this width they sit side by side instead. The hover reveal of the
-   buttons is untouched; touch devices get them always via (hover: none). */
+/* Narrow viewports only tighten spacing. The nav and the info widgets keep
+   sharing one slot at every width: the widgets sit there until a hover, or
+   a tap on touch screens, swaps the buttons in. */
 @media (max-width: 760px) {
   .tw-chip .tw-date { display: none; }
   .topbar { gap: 10px; }
-  .topbar-right { display: flex; gap: 10px; }
+  .topbar-right { gap: 10px; }
   .topwidgets-info { gap: 10px; }
   .tw-greeting { max-width: 30vw; }
 }

@@ -161,8 +161,22 @@ export function TopBar() {
 
   const [addOpen, setAddOpen] = useState(false)
 
+  // Touch screens have no hover, so a tap on the right-hand slot peeks the
+  // buttons in place of the widgets; a tap anywhere else, or a few idle
+  // seconds, puts the widgets back.
+  const [peek, setPeek] = useState(false)
+  const rightRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!peek) return
+    const away = (e: PointerEvent) => { if (!rightRef.current?.contains(e.target as Node)) setPeek(false) }
+    document.addEventListener('pointerdown', away, true)
+    const t = setTimeout(() => setPeek(false), 6000)
+    return () => { document.removeEventListener('pointerdown', away, true); clearTimeout(t) }
+  }, [peek])
+  useEffect(() => { setPeek(false) }, [route])
+
   return (
-    <header className="topbar" style={style}>
+    <header className={'topbar' + (peek ? ' peek' : '')} style={style}>
       <div className="topbar-left">
         <a className="wordmark" href="#/" aria-label="NestX dashboard"><span className="wordmark-nest"><NestSvg /></span>Nest<span className="wordmark-x">X</span></a>
         <Greeting />
@@ -183,7 +197,8 @@ export function TopBar() {
           </form>
         )}
       </div>
-      <div className="topbar-right">
+      <div className="topbar-right" ref={rightRef}
+        onPointerDown={(e) => { if (e.pointerType === 'touch' && !peek) { e.preventDefault(); setPeek(true) } }}>
         <div className="topwidgets-info" id="tw-info">
           {widgets.weather.enabled ? <WeatherChip /> : null}
           {widgets.datetime.enabled ? <Clock /> : null}
