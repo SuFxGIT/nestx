@@ -645,10 +645,45 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 
 /* streams */
 
+/* Settings, Appearance, Cards: the sample card behind the transparency slider.
+   Same surface mixes as the real card and its rows, drawn over a copy of the
+   page background so the slider has something to show on a page with no cards */
+.ap-preview {
+  position: relative;
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid var(--nx-line-soft);
+  border-radius: var(--nx-radius);
+  background: var(--nx-bg);
+}
+.ap-preview-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.ap-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-width: 300px;
+  background: color-mix(in srgb, var(--nx-surface) calc(var(--nx-card-alpha) * 100%), transparent);
+  border: 1px solid var(--nx-line-soft);
+  border-radius: var(--nx-radius);
+}
+.ap-card-head { display: flex; align-items: center; gap: 10px; padding: 5px 11px; border-bottom: 1px solid var(--nx-line-soft); }
+.ap-card-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 9px; }
+.ap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  padding: 5px 8px;
+  border-radius: calc(var(--nx-radius) - 4px);
+}
+
 /* every list item across every card sits on its own surface, so rows read
    as distinct entries — shared by streams, list rows, and compact rows */
 .stream,
 .wh-row,
+.ap-row,
 .widget-body > .c-row {
   background: color-mix(in srgb, var(--nx-surface-2) calc(var(--nx-card-alpha) * 100%), transparent);
   border: 1px solid var(--nx-line-soft);

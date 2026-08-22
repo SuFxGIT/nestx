@@ -297,6 +297,34 @@ function TopbarSection() {
   )
 }
 
+// A sample card on the current background: the settings page has no real
+// cards, so without this the slider changes nothing the eye can see. The card
+// surfaces use the same --nx-card-alpha mix as the dashboard, and the background
+// follows any in-flight background preview too.
+function CardPreview() {
+  const bg = useStore((s) => { s.config.appearance; s.appearancePreview; return currentBackground() })
+  const isImage = bg.type === 'image' && !!bg.url
+  return (
+    <div className="ap-preview" aria-hidden style={{ background: isImage ? (bg.imageBg || 'var(--nx-bg)') : undefined }}>
+      <div className="ap-preview-bg" style={{
+        background: resolveBackground(bg) || 'var(--nx-bg)',
+        opacity: isImage ? num(bg.opacity, 100) / 100 : undefined,
+        filter: isImage && bg.blur ? `blur(${Math.min(8, bg.blur / 3)}px)` : undefined,
+      }} />
+      <div className="ap-card">
+        <div className="ap-card-head">
+          <span className="widget-title">Active streams</span>
+          <span className="widget-count">2 · 18 Mbps</span>
+        </div>
+        <div className="ap-card-body">
+          <div className="ap-row"><span className="truncate">Severance · S02E03</span><span className="chip">Direct Play</span></div>
+          <div className="ap-row"><span className="truncate">Dune: Part Two</span><span className="chip">Transcode</span></div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function CardsSection() {
   const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentCardLook() })
   const transparency = 100 - num(cur.opacity, 100)
@@ -311,6 +339,7 @@ function CardsSection() {
             onValueCommitted={(v: any) => saveThemeAppearance({ card: { ...cur, opacity: 100 - scalar(v) } })} />
           <FieldDescription>How much of the page shows through the cards, their headers, and the rows inside them. Text and badges stay solid.</FieldDescription>
         </Field>
+        <CardPreview />
       </CardContent>
     </Card>
   )
