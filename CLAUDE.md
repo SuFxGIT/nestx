@@ -77,7 +77,13 @@ Two subsystems span both files; understand them before touching cards or setting
    `{ ok, version, detail | error }`. Errors are pre-humanized on the server
    (`friendlyError()` maps ECONNREFUSED etc.); the client renders them verbatim.
    Service metadata for the UI (default ports, key labels, brand colors) is the
-   `SERVICES` array in app.js — ids must match `TESTERS` keys exactly.
+   `SERVICES` array in store.ts — ids must match `TESTERS` keys exactly. Integrations
+   persist `{ url, apiKey }`; a service flagged `basicAuth` (Glances) also persists
+   `username`, with the password riding in `apiKey`, gated server-side by
+   `BASIC_AUTH_SERVICES` so every other entry keeps its shape. Glances must be v4 in web
+   mode; the task reads `*_rate_per_sec` fields (absent on Glances' first sample, shown as
+   measuring), fetches the full process list only when the card asks for processes, and
+   keeps its own 60-sample history ring on the server.
 
 2. **Task scheduler + data cache** (`TASKS` in server.js). Each dashboard card or data
    widget is fed by a named task polled on a per-task interval
@@ -121,9 +127,11 @@ the dashboard exits edit mode.
   a `SERVICES` entry. Per-card options (gear button in the widget head) are whitelisted in
   `CARD_SETTINGS` on the server and read via `cardSetting()` on the client; they save
   instantly, bypassing the save bar.
-- Card views compose four shared components, never bespoke markup: `listRow()` (two-line),
-  `compactRow()` (one-line), `posterStrip()` (drag strip), and the showcase slide — with
-  `chip()` for every badge and `progressBar()` for every bar. The structure (slots, which
+- Card views compose the shared components, never bespoke markup: `ListRow` (two-line),
+  `CompactRow` (one-line), `PosterStrip` (drag strip), the showcase slide, and for the
+  System card the graph tile with its `Sparkline` and the ticker marquee — with `Chip` for
+  every badge and `ProgressBar` (`invert` for usage) for every bar. A new view mode needs a
+  branch in `CardShell`'s body-class chain; the grid re-fits on any card setting change. The structure (slots, which
   cards use which mode, per-card options) is documented in the Card Anatomy artifact:
   https://claude.ai/code/artifact/52ef323b-a363-4e9a-9745-4f397ed7c36a — update it (pass
   that URL as `url` to the Artifact tool) when modes change.

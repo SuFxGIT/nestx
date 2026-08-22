@@ -339,6 +339,25 @@ function sanitizeCardUrl(v) {
   return /^https?:\/\//i.test(url) ? url : undefined;
 }
 
+// Free-text settings for the System card. Each returns undefined to drop.
+function sanitizePercent(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  return Math.min(100, Math.max(0, Math.round(v)));
+}
+
+function sanitizeMountList(v) {
+  if (v === '') return '';
+  if (typeof v !== 'string') return undefined;
+  const parts = v.split(',').map((x) => x.trim()).filter(Boolean);
+  if (!parts.length || parts.length > 20 || parts.some((x) => !/^\/[^\s,]{0,119}$/.test(x))) return undefined;
+  return parts.join(', ');
+}
+
+function sanitizeIfaceName(v) {
+  if (v === '') return '';
+  return typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,32}$/.test(v) ? v : undefined;
+}
+
 // Regions the release cards can ask TMDB about; shared with the client picker.
 const TMDB_REGIONS = ['US', 'GB', 'CA', 'AU', 'IE', 'DE', 'FR', 'ES', 'IT', 'NL', 'SE', 'BR', 'MX', 'IN', 'JP', 'KR', 'AE', 'SA', 'KW'];
 
@@ -361,6 +380,13 @@ const CARD_SETTINGS = {
   tmdbReleased: { viewMode: ['posters', 'list'], fitContent: [true, false], region: TMDB_REGIONS },
   tmdbUpcoming: { viewMode: ['posters', 'list'], fitContent: [true, false], region: TMDB_REGIONS },
   tmdbTrending: { viewMode: ['posters', 'list'], fitContent: [true, false], mediaType: ['all', 'movie', 'tv'], window: ['day', 'week'] },
+  system: {
+    viewMode: ['graphs', 'ticker', 'list', 'compact'], fitContent: [true, false],
+    tickerSpeed: ['slow', 'normal', 'fast'], processCount: [3, 5, 8],
+    graphOpacity: sanitizePercent, fsMounts: sanitizeMountList, netInterface: sanitizeIfaceName,
+    showCpu: [true, false], showTemp: [true, false], showMem: [true, false], showStorage: [true, false],
+    showDiskio: [true, false], showNetwork: [true, false], showProcesses: [true, false], showUptime: [true, false],
+  },
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -504,6 +530,137 @@ function tmdbCardSetting(cfg, cardId, key, fallback) {
   return (c && c[key]) || fallback;
 }
 
+// ---- Glances ----
+// Services that sign in with a username and password instead of an API key.
+// The password travels in apiKey so the rest of the pipeline is unchanged, and
+// username is only persisted for these ids so other integrations keep their shape.
+const BASIC_AUTH_SERVICES = new Set(['glances']);
+
+function glancesBase(url) {
+  // a pasted /api/4 suffix is forgiven
+  return normalizeUrl(url).replace(/\/api\/\d+\/?$/i, '').replace(/\/+$/, '');
+}
+
+function glancesHeaders(i) {
+  const user = (i && i.username) || '';
+  const pass = (i && i.apiKey) || '';
+  if (!user && !pass) return {};
+  return { Authorization: 'Basic ' + Buffer.from(`${user || 'glances'}:${pass}`).toString('base64') };
+}
+
+// One GET against a Glances 4 plugin. A 400 means the plugin is disabled in
+// Glances, which is a null here rather than a failure; 404 is Glances 3.
+async function glancesGet(i, plugin) {
+  const { res, json } = await request(`${glancesBase(i.url)}/api/4/${plugin}`, { headers: glancesHeaders(i) });
+  if (res.status === 401) {
+    fail(i.username || i.apiKey
+      ? 'The username or password was rejected'
+      : 'Glances asks for a login, enter the username (default glances) and password');
+  }
+  if (res.status === 404) fail('Glances 3 detected, NestX needs Glances 4, update the container');
+  if (res.status === 400) return null;
+  if (!res.ok) fail(`Glances answered HTTP ${res.status}`);
+  if (json === null) fail('Reached the host, but it does not answer like Glances (check the port)');
+  return json;
+}
+
+// Glances reports uptime as text, "3 days, 4:05:01" or "1:27:01".
+function parseUptime(v) {
+  if (v && typeof v === 'object' && Number.isFinite(Number(v.seconds))) return Number(v.seconds);
+  const m = String(v || '').match(/(?:(\d+) days?, )?(\d+):(\d+):(\d+)/);
+  if (!m) return null;
+  return (Number(m[1]) || 0) * 86400 + Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4]);
+}
+
+// The CPU temperature is the package sensor when there is one, else the hottest core.
+function pickCpuTemp(sensors) {
+  const temps = (Array.isArray(sensors) ? sensors : [])
+    .filter((x) => x && x.type === 'temperature_core' && Number.isFinite(Number(x.value)))
+    .map((x) => ({ label: String(x.label || ''), value: Number(x.value), unit: x.unit || 'C', warning: x.warning ?? null, critical: x.critical ?? null }));
+  if (!temps.length) return null;
+  const pkg = temps.find((t) => /package|tctl|tdie|tccd|cpu/i.test(t.label));
+  const pick = pkg || temps.reduce((a, b) => (b.value > a.value ? b : a));
+  return { value: pick.value, unit: pick.unit, label: pick.label, sensors: temps };
+}
+
+// Mounts: a container sees host paths under /rootfs; Unraid's array and cache
+// are the default set, a custom list wins outright, and a host with neither
+// shows every real mount.
+const FS_PSEUDO = /^(overlay|tmpfs|squashfs|devtmpfs|proc|sysfs|cgroup2?|nsfs|fuse\.portal)$/i;
+function selectMounts(fsList, fsMounts) {
+  const all = (Array.isArray(fsList) ? fsList : [])
+    .filter((f) => f && typeof f.mnt_point === 'string' && !FS_PSEUDO.test(String(f.fs_type || '')) && !/^overlay/.test(String(f.device_name || '')))
+    .map((f) => ({
+      mount: f.mnt_point.replace(/^\/(rootfs|host)(?=\/)/, ''),
+      device: String(f.device_name || ''),
+      type: String(f.fs_type || ''),
+      size: Number(f.size) || 0,
+      used: Number(f.used) || 0,
+      free: Number(f.free) || 0,
+      percent: Math.min(100, Math.max(0, Number(f.percent) || 0)),
+    }));
+  const wanted = String(fsMounts || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (wanted.length) return wanted.map((w) => all.find((f) => f.mount === w)).filter(Boolean);
+  const unraid = all.filter((f) => /^\/mnt\/(user|cache|disk\d+)$/.test(f.mount));
+  return unraid.length ? unraid : all;
+}
+
+// Rates only exist from Glances' second sample on; until then the whole
+// section is null and the card says it is measuring.
+const NET_VIRTUAL = /^(lo|veth|br-|docker|virbr|tunl|sit|shim-|vnet|wg)/i;
+function pickInterfaces(network, override) {
+  const list = (Array.isArray(network) ? network : [])
+    .filter((n) => n && typeof n.interface_name === 'string' && !NET_VIRTUAL.test(n.interface_name) && n.is_up !== false)
+    .map((n) => ({
+      name: n.interface_name,
+      rx: Number.isFinite(Number(n.bytes_recv_rate_per_sec)) ? Number(n.bytes_recv_rate_per_sec) : null,
+      tx: Number.isFinite(Number(n.bytes_sent_rate_per_sec)) ? Number(n.bytes_sent_rate_per_sec) : null,
+      speed: Number(n.speed) || 0,
+    }));
+  const measured = list.filter((n) => n.rx !== null && n.tx !== null);
+  if (!measured.length) return null;
+  const head = (override && measured.find((n) => n.name === override))
+    || measured.reduce((a, b) => ((b.rx + b.tx) > (a.rx + a.tx) ? b : a));
+  return { rx: head.rx, tx: head.tx, iface: head.name, ifaces: measured };
+}
+
+function pickDisks(diskio) {
+  const list = (Array.isArray(diskio) ? diskio : [])
+    .filter((d) => d && typeof d.disk_name === 'string' && !/^(loop|ram|zram)/.test(d.disk_name))
+    .map((d) => ({
+      name: d.disk_name,
+      read: Number.isFinite(Number(d.read_bytes_rate_per_sec)) ? Number(d.read_bytes_rate_per_sec) : null,
+      write: Number.isFinite(Number(d.write_bytes_rate_per_sec)) ? Number(d.write_bytes_rate_per_sec) : null,
+    }));
+  const measured = list.filter((d) => d.read !== null && d.write !== null);
+  if (!measured.length) return null;
+  // md and dm devices sit on top of real disks; summing both would double count
+  const physical = measured.filter((d) => !/^(md|dm-)/.test(d.name));
+  const sum = (arr, k) => arr.reduce((t, d) => t + d[k], 0);
+  return { read: sum(physical, 'read'), write: sum(physical, 'write'), disks: measured };
+}
+
+function topProcesses(list, n) {
+  const procs = (Array.isArray(list) ? list : [])
+    .filter((x) => x && typeof x === 'object')
+    .map((x) => ({
+      pid: Number(x.pid) || 0,
+      name: String(x.name || '').slice(0, 60),
+      cpu: Math.round((Number(x.cpu_percent) || 0) * 10) / 10,
+      mem: Math.round((Number(x.memory_percent) || 0) * 10) / 10,
+      rss: Number(x.memory_info && x.memory_info.rss) || 0,
+    }));
+  return {
+    byCpu: [...procs].sort((a, b) => b.cpu - a.cpu).slice(0, n),
+    byMem: [...procs].sort((a, b) => b.rss - a.rss || b.mem - a.mem).slice(0, n),
+  };
+}
+
+// Sparkline history lives here, not in Glances: in web mode Glances only
+// samples when something asks, so its own history has no steady timebase.
+const SYSTEM_HISTORY_SIZE = 60;
+const systemHistory = { url: '', samples: [] };
+
 const TESTERS = {
   radarr: arrTester('Radarr', 'v3'),
   sonarr: arrTester('Sonarr', 'v3'),
@@ -570,6 +727,16 @@ const TESTERS = {
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
     if (!json || !json.images) fail('Reached the host, but it does not answer like the TMDB API');
     return { version: null, detail: isV4Token ? 'API v3, v4 token accepted' : 'API v3, key accepted' };
+  },
+
+  glances: async ({ url, apiKey, username }) => {
+    const { res, json } = await request(`${glancesBase(url)}/api/4/status`);
+    if (res.status === 404) fail('Glances 3 detected, NestX needs Glances 4, update the container');
+    if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
+    if (!json || !json.version) fail('Reached the host, but it does not answer like Glances (check the port)');
+    // /status stays open even with a password set, so credentials are proven on a plugin
+    await glancesGet({ url, apiKey, username }, 'cpu');
+    return { version: json.version, detail: username || apiKey ? 'password accepted' : null };
   },
 };
 
@@ -1269,6 +1436,72 @@ const TASKS = {
       return { items: items.slice(0, 20) };
     },
   },
+
+  // ---- System: Glances ----
+  system: {
+    label: 'System',
+    defaultInterval: 15,
+    ready(cfg) {
+      const i = cfg.integrations.glances;
+      return !!(i && i.url);
+    },
+    async run(cfg) {
+      const i = cfg.integrations.glances;
+      const c = cfg.cards.system || {};
+      const get = (plugin) => glancesGet(i, plugin);
+      // any plugin can be switched off in Glances; only cpu, mem, and load are required
+      const opt = (plugin) => get(plugin).catch(() => null);
+      const wantProcs = c.showProcesses !== false;
+      const procCount = [3, 5, 8].includes(Number(c.processCount)) ? Number(c.processCount) : 5;
+      const [cpu, mem, load, memswap, fsRaw, diskio, network, sensors, uptime, sys, quick, procList] = await Promise.all([
+        get('cpu'), get('mem'), get('load'),
+        opt('memswap'), opt('fs'), opt('diskio'), opt('network'), opt('sensors'), opt('uptime'), opt('system'), opt('quicklook'),
+        wantProcs ? opt('processlist') : Promise.resolve(null),
+      ]);
+      if (!cpu || typeof cpu !== 'object' || !mem || typeof mem !== 'object' || !load || typeof load !== 'object') {
+        fail('Reached the host, but it does not answer like Glances (check the port)');
+      }
+      const cores = Number(load.cpucore) || Number(cpu.cpucore) || Number(quick && quick.cpu_log_core) || 1;
+      const min1 = Number(load.min1) || 0;
+      const temp = pickCpuTemp(sensors);
+      const net = pickInterfaces(network, c.netInterface);
+      const disks = pickDisks(diskio);
+      const swap = memswap && typeof memswap === 'object' && Number(memswap.total) > 0
+        ? { percent: Number(memswap.percent) || 0, used: Number(memswap.used) || 0, total: Number(memswap.total) || 0 }
+        : null;
+      const data = {
+        host: {
+          hostname: String((sys && sys.hostname) || ''),
+          os: String((sys && (sys.hr_name || sys.linux_distro || sys.os_name)) || ''),
+          cpuName: String((quick && quick.cpu_name) || ''),
+          cores: Number(quick && quick.cpu_phys_core) || cores,
+          threads: Number(quick && quick.cpu_log_core) || cores,
+        },
+        uptimeSec: parseUptime(uptime),
+        cpu: { total: Number(cpu.total) || 0, user: Number(cpu.user) || 0, system: Number(cpu.system) || 0, iowait: Number(cpu.iowait) || 0 },
+        load: { min1, min5: Number(load.min5) || 0, min15: Number(load.min15) || 0, cores, pct: Math.round((min1 / cores) * 1000) / 10 },
+        temp,
+        mem: { percent: Number(mem.percent) || 0, used: Number(mem.used) || 0, total: Number(mem.total) || 0, available: Number(mem.available) || 0 },
+        swap,
+        fs: selectMounts(fsRaw, c.fsMounts),
+        diskio: disks,
+        net,
+        procs: wantProcs && Array.isArray(procList) ? topProcesses(procList, procCount) : null,
+      };
+      // a fresh Glances host starts a fresh history
+      if (systemHistory.url !== i.url) { systemHistory.url = i.url; systemHistory.samples = []; }
+      systemHistory.samples.push({
+        t: Date.now(),
+        cpu: data.cpu.total, mem: data.mem.percent, swap: swap ? swap.percent : null, load: data.load.pct,
+        temp: temp ? temp.value : null,
+        rx: net ? net.rx : null, tx: net ? net.tx : null,
+        rd: disks ? disks.read : null, wr: disks ? disks.write : null,
+      });
+      if (systemHistory.samples.length > SYSTEM_HISTORY_SIZE) systemHistory.samples.splice(0, systemHistory.samples.length - SYSTEM_HISTORY_SIZE);
+      data.history = systemHistory.samples.slice();
+      return data;
+    },
+  },
 };
 
 const dataCache = {};
@@ -1435,6 +1668,7 @@ app.post('/api/config', (req, res) => {
       integrations[id] = {
         url: String(value.url || '').trim(),
         apiKey: String(value.apiKey || '').trim(),
+        ...(BASIC_AUTH_SERVICES.has(id) ? { username: String(value.username || '').trim() } : {}),
       };
     }
     reschedule = reschedule || JSON.stringify(integrations) !== JSON.stringify(cfg.integrations);
@@ -1680,7 +1914,7 @@ app.get('/api/art', async (req, res) => {
 });
 
 app.post('/api/test', async (req, res) => {
-  const { service, url, apiKey } = req.body || {};
+  const { service, url, apiKey, username } = req.body || {};
   const tester = TESTERS[service];
   if (!tester) return res.status(400).json({ ok: false, error: 'Unknown service' });
   try {
@@ -1689,6 +1923,7 @@ app.post('/api/test', async (req, res) => {
         ? 'https://api.themoviedb.org/3'
         : normalizeUrl(url),
       apiKey: String(apiKey || '').trim(),
+      username: String(username || '').trim(),
     };
     const result = await tester(input);
     res.json({ ok: true, version: result.version || null, detail: result.detail || null });

@@ -29,7 +29,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
   const [results, setResults] = useState<Record<string, TestResult>>({})
   const [reveal, setReveal] = useState<Record<string, boolean>>({})
 
-  const update = (id: string, field: 'url' | 'apiKey', value: string) => {
+  const update = (id: string, field: 'url' | 'apiKey' | 'username', value: string) => {
     setDraft({ ...draft, integrations: { ...draft.integrations, [id]: { ...draft.integrations[id], [field]: value } } })
     markDirty()
   }
@@ -55,11 +55,11 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
   }
 
   const test = async (service: any) => {
-    const { url, apiKey } = draft.integrations[service.id]
+    const { url, apiKey, username } = draft.integrations[service.id]
     setResults((r) => ({ ...r, [service.id]: { kind: 'testing', message: 'Testing…' } }))
     let result: any
     try {
-      result = await testConnection(service.id, url, apiKey)
+      result = await testConnection(service.id, url, apiKey, username)
     } catch {
       result = { ok: false, error: 'The NestX server is unreachable' }
     }
@@ -98,6 +98,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                 </CardAction>
               </CardHeader>
               <CardContent>
+                {service.hint ? <p className="text-muted-foreground mb-3 text-xs leading-snug">{service.hint}</p> : null}
                 <FieldGroup className="gap-3">
                   <Field>
                     <FieldLabel htmlFor={`url-${service.id}`}>URL</FieldLabel>
@@ -127,6 +128,23 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                       )}
                     </InputGroup>
                   </Field>
+                  {service.basicAuth ? (
+                    <Field>
+                      <FieldLabel htmlFor={`user-${service.id}`}>Username (optional)</FieldLabel>
+                      <InputGroup>
+                        <InputGroupInput
+                          id={`user-${service.id}`}
+                          type="text"
+                          value={d.username || ''}
+                          spellCheck={false}
+                          autoComplete="off"
+                          className="font-mono text-[13px]"
+                          placeholder="glances"
+                          onChange={(e) => update(service.id, 'username', e.target.value.trim())}
+                        />
+                      </InputGroup>
+                    </Field>
+                  ) : null}
                   <Field>
                     <FieldLabel htmlFor={`key-${service.id}`}>{service.keyLabel}</FieldLabel>
                     <InputGroup>

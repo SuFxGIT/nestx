@@ -17,16 +17,18 @@ export function Chip({ tone = '', icon, title, children, className }: { tone?: s
   )
 }
 
-export function ProgressBar({ progress, slim = false, glow = false, pct = false, extraClass = '', title }: {
-  progress: number; slim?: boolean; glow?: boolean; pct?: boolean; extraClass?: string; title?: string
+// invert flips the color scale for usage bars, where a full bar is the bad end.
+export function ProgressBar({ progress, slim = false, glow = false, pct = false, invert = false, extraClass = '', title }: {
+  progress: number; slim?: boolean; glow?: boolean; pct?: boolean; invert?: boolean; extraClass?: string; title?: string
 }) {
   const p = Math.min(100, Math.max(0, progress))
+  const hueAt = invert ? 100 - p : p
   return (
     <div
       className={'progressbar' + (slim ? ' slim' : '') + (extraClass ? ` ${extraClass}` : '')}
       role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} title={title}
     >
-      <div className="fill" style={{ width: `${p}%`, background: progressColor(p), boxShadow: glow ? progressGlow(p) : undefined }} />
+      <div className="fill" style={{ width: `${p}%`, background: progressColor(hueAt), boxShadow: glow ? progressGlow(hueAt) : undefined }} />
       {pct ? <span className="pct">{Math.round(p)}%</span> : null}
     </div>
   )

@@ -27,6 +27,8 @@ export const SERVICES = [
   { id: 'sonarr4k', name: 'Sonarr 4K', sub: 'Series in 4K (optional second instance)', port: 8989, color: '#35c5f0', keyLabel: 'API key' },
   { id: 'speedtest', name: 'Speedtest Tracker', sub: 'Speed history', port: 2216, color: '#38bdf8', keyLabel: 'API token (optional)' },
   { id: 'tautulli', name: 'Tautulli', sub: 'Plex activity', port: 8181, color: '#e5a00d', keyLabel: 'API key' },
+  { id: 'glances', name: 'Glances', sub: 'System stats', port: 61208, color: '#8fbf4f', keyLabel: 'Password (optional)', basicAuth: true,
+    hint: 'Needs Glances 4 in web mode (-w). Run its container with network_mode: host and pid: host, mount /:/rootfs:ro, and add [fs] allow=shfs to glances.conf so /mnt/user shows up.' },
   { id: 'tmdb', name: 'TMDB', sub: 'The Movie Database', color: '#01b4e4', keyLabel: 'API key or v4 token', fixedUrl: 'https://api.themoviedb.org/3' },
 ] as any[]
 
@@ -46,6 +48,7 @@ export const TASK_DEFS = [
   { id: 'tmdbReleased', label: 'Recently released', sourceName: 'TMDB', desc: 'Feeds the Recently released card', defaultInterval: 21600 },
   { id: 'tmdbUpcoming', label: 'Upcoming movies', sourceName: 'TMDB', desc: 'Feeds the Upcoming movies card', defaultInterval: 21600 },
   { id: 'tmdbTrending', label: 'Trending', sourceName: 'TMDB', desc: 'Feeds the Trending card', defaultInterval: 21600 },
+  { id: 'system', label: 'System', sourceName: 'Glances', desc: 'Feeds the System card', defaultInterval: 15 },
 ]
 
 // Regions the TMDB release cards can ask about; must match server.js.
@@ -456,6 +459,40 @@ export function formatWatchTime(seconds: number): string {
 
 export function formatMbps(mbps: number): string {
   return mbps >= 100 ? String(Math.round(mbps)) : mbps.toFixed(1)
+}
+
+// Glances reports bytes; the array alone is past what formatSizeMb can say.
+export function formatBytes(n: number): string {
+  const v = Math.max(0, Number(n) || 0)
+  if (v < 1024) return `${Math.round(v)} B`
+  const units = ['KB', 'MB', 'GB', 'TB', 'PB']
+  let x = v / 1024
+  let i = 0
+  while (x >= 1024 && i < units.length - 1) { x /= 1024; i++ }
+  return `${i === 0 ? Math.round(x) : x.toFixed(1)} ${units[i]}`
+}
+
+export function formatRate(bps: number): string {
+  return `${formatBytes(bps)}/s`
+}
+
+export function formatUptime(seconds: number | null): string {
+  if (seconds == null) return ''
+  const d = Math.floor(seconds / 86400)
+  const h = Math.floor((seconds % 86400) / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  if (d >= 1) return `${d}d ${h}h`
+  if (h >= 1) return `${h}h ${m}m`
+  return `${m}m`
+}
+
+// Load is the opposite of progress: high is the bad end.
+export function usageColor(p: number): string {
+  return progressColor(100 - Math.min(100, Math.max(0, p)))
+}
+
+export function usageTone(p: number): string {
+  return p < 60 ? 'good' : p < 85 ? 'warn' : 'bad'
 }
 
 export function formatResolution(res: any): string {

@@ -29,11 +29,11 @@ export function resetTaskStats(): Promise<any> {
   return fetch('/api/tasks/stats/reset', { method: 'POST' }).then((r) => r.json())
 }
 
-export function testConnection(service: string, url: string, apiKey: string): Promise<any> {
+export function testConnection(service: string, url: string, apiKey: string, username?: string): Promise<any> {
   return fetch('/api/test', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ service, url, apiKey }),
+    body: JSON.stringify({ service, url, apiKey, username }),
   }).then((r) => r.json())
 }
 

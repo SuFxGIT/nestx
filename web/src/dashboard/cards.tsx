@@ -9,13 +9,15 @@ import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
+import { Slider } from '@/components/ui/slider'
 import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
-import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3 } from 'lucide-react'
+import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered } from 'lucide-react'
 import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
   formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS, TMDB_REGIONS,
+  formatBytes, formatRate, formatUptime, usageColor, usageTone,
 } from '@/lib/store'
 
 // ---------- shared bits ----------
@@ -1364,6 +1366,384 @@ function ShowcaseSettings() {
   )
 }
 
+// ---------- system (Glances) ----------
+// One card, four views. The task ships a lean snapshot plus a 60-sample
+// history; every view is built from the same row list, so a metric toggled
+// off disappears from all of them at once.
+
+type SysRow = {
+  key: string
+  label: string
+  Icon: any
+  value: string
+  detail: string
+  pct: number | null              // 0..100 when the metric is a usage
+  series?: { key: string; color: string }[]   // history fields to chart
+  max?: number                    // fixed ceiling for the chart, else the window max
+  rate?: boolean                  // series are bytes per second
+}
+
+const SYS_TOGGLES: [string, string][] = [
+  ['showCpu', 'CPU'], ['showTemp', 'Temperature'], ['showMem', 'Memory'], ['showStorage', 'Storage'],
+  ['showDiskio', 'Disk I/O'], ['showNetwork', 'Network'], ['showProcesses', 'Top processes'], ['showUptime', 'Uptime'],
+]
+
+function sysOn(key: string): boolean {
+  return cardSetting('system', key, true) !== false
+}
+
+function systemRows(d: any): SysRow[] {
+  const rows: SysRow[] = []
+  if (sysOn('showCpu') && d.cpu) {
+    rows.push({
+      key: 'cpu', label: 'CPU', Icon: Cpu, value: `${Math.round(d.cpu.total)}%`,
+      detail: `load ${d.load.min1.toFixed(2)} · ${d.load.cores} cores${d.host?.cpuName ? ' · ' + d.host.cpuName : ''}`,
+      pct: d.cpu.total, series: [{ key: 'cpu', color: usageColor(d.cpu.total) }], max: 100,
+    })
+  }
+  if (sysOn('showTemp') && d.temp) {
+    rows.push({
+      key: 'temp', label: 'CPU temp', Icon: Thermometer, value: `${Math.round(d.temp.value)}°${d.temp.unit || 'C'}`,
+      detail: d.temp.label, pct: d.temp.value, series: [{ key: 'temp', color: usageColor(d.temp.value) }], max: 100,
+    })
+  }
+  if (sysOn('showMem') && d.mem) {
+    rows.push({
+      key: 'mem', label: 'Memory', Icon: MemoryStick, value: `${Math.round(d.mem.percent)}%`,
+      detail: `${formatBytes(d.mem.used)} of ${formatBytes(d.mem.total)}`,
+      pct: d.mem.percent, series: [{ key: 'mem', color: usageColor(d.mem.percent) }], max: 100,
+    })
+    if (d.swap) {
+      rows.push({
+        key: 'swap', label: 'Swap', Icon: MemoryStick, value: `${Math.round(d.swap.percent)}%`,
+        detail: `${formatBytes(d.swap.used)} of ${formatBytes(d.swap.total)}`,
+        pct: d.swap.percent, series: [{ key: 'swap', color: usageColor(d.swap.percent) }], max: 100,
+      })
+    }
+  }
+  if (sysOn('showNetwork')) {
+    rows.push(d.net ? {
+      key: 'net', label: 'Network', Icon: Network, value: `↓ ${formatRate(d.net.rx)}`,
+      detail: `↑ ${formatRate(d.net.tx)} · ${d.net.iface}`, pct: null, rate: true,
+      series: [{ key: 'rx', color: 'var(--nx-info)' }, { key: 'tx', color: 'var(--nx-accent)' }],
+    } : { key: 'net', label: 'Network', Icon: Network, value: 'measuring', detail: 'rates arrive on the next sample', pct: null })
+  }
+  if (sysOn('showDiskio')) {
+    rows.push(d.diskio ? {
+      key: 'diskio', label: 'Disk I/O', Icon: Activity, value: `R ${formatRate(d.diskio.read)}`,
+      detail: `W ${formatRate(d.diskio.write)} · ${d.diskio.disks.length} disks`, pct: null, rate: true,
+      series: [{ key: 'rd', color: 'var(--nx-info)' }, { key: 'wr', color: 'var(--nx-accent)' }],
+    } : { key: 'diskio', label: 'Disk I/O', Icon: Activity, value: 'measuring', detail: 'rates arrive on the next sample', pct: null })
+  }
+  if (sysOn('showUptime')) {
+    rows.push({
+      key: 'uptime', label: 'Uptime', Icon: Clock, value: formatUptime(d.uptimeSec) || 'unknown',
+      detail: [d.host?.hostname, d.host?.os].filter(Boolean).join(' · '), pct: null,
+    })
+  }
+  return rows
+}
+
+// An area sparkline. One tile, one or two series, no legend (the tile names
+// it), a faint baseline, the newest sample on the right. Percent metrics use a
+// fixed 0..100 ceiling so two tiles read on the same scale; rates use the
+// window's own max with a floor so a quiet line does not look like a storm.
+function Sparkline({ history, series, max, rate, opacity }: { history: any[]; series: { key: string; color: string }[]; max?: number; rate?: boolean; opacity: number }) {
+  const pts = history.filter((h) => series.some((sr) => h[sr.key] != null))
+  if (pts.length < 2) {
+    return <svg className="sy-spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><line className="base" x1="0" y1="31" x2="100" y2="31" /></svg>
+  }
+  const t0 = pts[0].t
+  const span = Math.max(1, pts[pts.length - 1].t - t0)
+  let ceiling = max
+  if (!ceiling) {
+    let m = 0
+    for (const h of pts) for (const sr of series) if (h[sr.key] != null && h[sr.key] > m) m = h[sr.key]
+    ceiling = Math.max(m, rate ? 1048576 : 1)
+  }
+  const x = (h: any) => ((h.t - t0) / span) * 100
+  const y = (v: number) => 31 - (Math.min(ceiling!, Math.max(0, v)) / ceiling!) * 29
+  const latest = pts[pts.length - 1]
+  const title = series.map((sr) => `${sr.key}: ${latest[sr.key] == null ? '–' : rate ? formatRate(latest[sr.key]) : Math.round(latest[sr.key])}`).join(' · ')
+  return (
+    <svg className="sy-spark" viewBox="0 0 100 32" preserveAspectRatio="none" role="img" aria-label={title}>
+      <title>{title}</title>
+      <line className="base" x1="0" y1="31" x2="100" y2="31" />
+      {series.map((sr) => {
+        // break the line where a sample is missing rather than bridging the gap
+        const segs: string[] = []
+        let cur: string[] = []
+        for (const h of pts) {
+          if (h[sr.key] == null) { if (cur.length) { segs.push(cur.join(' ')); cur = [] }; continue }
+          cur.push(`${x(h).toFixed(2)},${y(h[sr.key]).toFixed(2)}`)
+        }
+        if (cur.length) segs.push(cur.join(' '))
+        return segs.map((seg, i) => {
+          const first = seg.split(' ')[0].split(',')[0]
+          const last = seg.split(' ').slice(-1)[0].split(',')[0]
+          return (
+            <g key={`${sr.key}-${i}`}>
+              <path d={`M${first},31 L${seg.replace(/ /g, ' L')} L${last},31 Z`} fill={sr.color} fillOpacity={opacity / 100} stroke="none" />
+              <polyline points={seg} fill="none" stroke={sr.color} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+            </g>
+          )
+        })
+      })}
+    </svg>
+  )
+}
+
+function SysProcs({ procs }: { procs: any }) {
+  const col = (title: string, list: any[], pick: (p: any) => string) => (
+    <div>
+      <h5>{title}</h5>
+      {list.map((pr) => <div key={pr.pid} className="sy-proc"><span title={`pid ${pr.pid}`}>{pr.name}</span><b>{pick(pr)}</b></div>)}
+    </div>
+  )
+  return (
+    <div className="sy-procs">
+      {col('By CPU', procs.byCpu, (pr) => `${pr.cpu}%`)}
+      {col('By memory', procs.byMem, (pr) => formatBytes(pr.rss))}
+    </div>
+  )
+}
+
+// The marquee: the chip set twice on one track, looping to minus one copy.
+// Each copy is at least as wide as the mask (measured into --sy-mask) so the
+// loop is seamless even with three chips; speed is pixels per second, so a
+// short set and a long one drift at the same pace.
+const TICKER_PX_PER_SEC: Record<string, number> = { slow: 30, normal: 55, fast: 95 }
+
+function SysTicker({ chips, speed }: { chips: any[]; speed: string }) {
+  const maskRef = useRef<HTMLDivElement>(null)
+  const setRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const mask = maskRef.current
+    const set = setRef.current
+    if (!mask || !set) return
+    const track = set.parentElement as HTMLElement
+    let lastWidth = 0
+    const measure = () => {
+      const maskW = mask.clientWidth
+      track.style.setProperty('--sy-mask', `${maskW}px`)
+      const w = set.getBoundingClientRect().width
+      // only retime when the copy really changed size, a retime jumps the loop
+      if (!lastWidth || Math.abs(w - lastWidth) / lastWidth > 0.1) {
+        lastWidth = w
+        track.style.setProperty('--sy-dur', `${Math.max(8, Math.round(w / (TICKER_PX_PER_SEC[speed] || 55)))}s`)
+      }
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(mask)
+    ro.observe(set)
+    return () => ro.disconnect()
+  }, [speed, chips.length])
+  const set = (ref?: any) => (
+    <div className="sy-set" ref={ref} aria-hidden={ref ? undefined : true}>
+      {chips.map((c, i) => <Chip key={`${c.key}-${i}`} tone={c.tone} icon={<c.Icon />} title={c.title}>{c.label}<b>{c.value}</b></Chip>)}
+    </div>
+  )
+  return (
+    <div className="sy-ticker" ref={maskRef}>
+      <div className="sy-track">
+        {set(setRef)}
+        {set()}
+      </div>
+    </div>
+  )
+}
+
+function SystemCount() {
+  const entry = useEntry('system')
+  if (!entry || !entry.ok) return null
+  const d = entry.data
+  return (
+    <>
+      <Chip tone={usageTone(d.cpu.total)}>CPU {Math.round(d.cpu.total)}%</Chip>
+      <Chip tone={usageTone(d.mem.percent)}>RAM {Math.round(d.mem.percent)}%</Chip>
+    </>
+  )
+}
+
+function SystemBody() {
+  const entry = useEntry('system')
+  const mode = useStore((s) => cardSetting('system', 'viewMode', 'graphs'))
+  const opacity = useStore((s) => cardSetting('system', 'graphOpacity', 35))
+  const speed = useStore((s) => cardSetting('system', 'tickerSpeed', 'normal'))
+  useStore((s) => s.config.cards.system)
+  const gate = CardStates({ entry, connectText: 'Connect Glances to see system stats.' })
+  if (gate) return gate
+  const d = entry.data
+  const rows = systemRows(d)
+  const fs = sysOn('showStorage') ? (d.fs as any[]) : []
+  const procs = sysOn('showProcesses') ? d.procs : null
+  if (!rows.length && !fs.length && !procs) return <EmptyNest text="Every metric is switched off in this card's settings" />
+
+  if (mode === 'ticker') {
+    const chips = [
+      ...rows.map((r) => ({ key: r.key, Icon: r.Icon, label: r.label, value: r.value, tone: r.pct != null ? usageTone(r.pct) : '', title: r.detail })),
+      ...fs.map((f) => ({ key: `fs-${f.mount}`, Icon: HardDrive, label: f.mount, value: `${Math.round(f.percent)}%`, tone: usageTone(f.percent), title: `${formatBytes(f.used)} of ${formatBytes(f.size)}` })),
+    ]
+    return <SysTicker chips={chips} speed={speed} />
+  }
+
+  if (mode === 'list') {
+    return (
+      <AnimatedList>
+        {rows.map((r) => (
+          <ListRow key={r.key}
+            lead={<div className="sy-lead"><r.Icon /></div>}
+            title={r.label}
+            titleRight={<Chip tone={r.pct != null ? usageTone(r.pct) : ''} className="sy-val">{r.value}</Chip>}
+            subLeft={r.detail}
+            subCenter={r.pct != null ? <ProgressBar progress={r.pct} slim invert title={r.value} /> : undefined} />
+        ))}
+        {fs.map((f) => (
+          <ListRow key={`fs-${f.mount}`}
+            lead={<div className="sy-lead"><HardDrive /></div>}
+            title={f.mount}
+            titleRight={<Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip>}
+            subLeft={`${formatBytes(f.used)} of ${formatBytes(f.size)} · ${f.type}`}
+            subCenter={<ProgressBar progress={f.percent} slim invert title={`${Math.round(f.percent)}% used`} />} />
+        ))}
+        {procs ? procs.byCpu.map((pr: any) => (
+          <ListRow key={`p-${pr.pid}`}
+            lead={<div className="sy-lead"><ListOrdered /></div>}
+            title={pr.name}
+            titleRight={<><Chip tone={usageTone(pr.cpu)}>{pr.cpu}% CPU</Chip><Chip>{formatBytes(pr.rss)}</Chip></>}
+            subLeft={`pid ${pr.pid}`} />
+        )) : null}
+      </AnimatedList>
+    )
+  }
+
+  if (mode === 'compact') {
+    return (
+      <AnimatedList>
+        {rows.map((r) => (
+          <CompactRow key={r.key} lead={<div className="sy-lead sm"><r.Icon /></div>} primary={r.label} primaryTitle={r.detail}
+            center={<span className="wh-flex" />}
+            badges={<Chip tone={r.pct != null ? usageTone(r.pct) : ''} className="sy-val">{r.value}</Chip>} />
+        ))}
+        {fs.map((f) => (
+          <CompactRow key={`fs-${f.mount}`} lead={<div className="sy-lead sm"><HardDrive /></div>} primary={f.mount} primaryTitle={`${formatBytes(f.used)} of ${formatBytes(f.size)}`}
+            center={<span className="wh-flex" />}
+            badges={<><Chip className="sy-val">{formatBytes(f.free)} free</Chip><Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip></>} />
+        ))}
+        {procs ? procs.byCpu.map((pr: any) => (
+          <CompactRow key={`p-${pr.pid}`} lead={<div className="sy-lead sm"><ListOrdered /></div>} primary={pr.name} primaryTitle={`pid ${pr.pid}`}
+            center={<span className="wh-flex" />}
+            badges={<><Chip tone={usageTone(pr.cpu)} className="sy-val">{pr.cpu}% CPU</Chip><Chip className="sy-val">{formatBytes(pr.rss)}</Chip></>} />
+        )) : null}
+      </AnimatedList>
+    )
+  }
+
+  // graphs
+  return (
+    <div className="sy-graphs">
+      {rows.map((r) => (
+        <div key={r.key} className="sy-tile">
+          <div className="sy-tile-head"><r.Icon />{r.label}</div>
+          <div className="sy-tile-value" style={r.pct != null ? { color: usageColor(r.pct) } : undefined}>{r.value}</div>
+          {r.series ? <Sparkline history={d.history || []} series={r.series} max={r.max} rate={r.rate} opacity={opacity} /> : null}
+          <div className="sy-tile-detail" title={r.detail}>{r.detail}</div>
+        </div>
+      ))}
+      {fs.length ? (
+        <div className="sy-tile wide">
+          <div className="sy-tile-head"><HardDrive />Storage</div>
+          {fs.map((f) => (
+            <div key={f.mount} className="sy-fsrow">
+              <span className="name" title={`${f.device} · ${f.type}`}>{f.mount}</span>
+              <ProgressBar progress={f.percent} slim invert title={`${formatBytes(f.used)} of ${formatBytes(f.size)}`} />
+              <span className="pct">{Math.round(f.percent)}%</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {procs ? (
+        <div className="sy-tile wide">
+          <div className="sy-tile-head"><ListOrdered />Top processes</div>
+          <SysProcs procs={procs} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function SystemSettings() {
+  const opacity = useStore((s) => cardSetting('system', 'graphOpacity', 35))
+  const speed = useStore((s) => cardSetting('system', 'tickerSpeed', 'normal'))
+  const count = useStore((s) => cardSetting('system', 'processCount', 5))
+  const fsMounts = useStore((s) => cardSetting('system', 'fsMounts', ''))
+  const iface = useStore((s) => cardSetting('system', 'netInterface', ''))
+  useStore((s) => s.config.cards.system)
+  // the slider previews locally while dragging and saves on release; a save
+  // per tick would post the whole config for every frame of the drag
+  const [liveOpacity, setLiveOpacity] = useState<number | null>(null)
+  const refetch = async (patch: any) => {
+    if (await saveCardSettings('system', patch)) {
+      try { await runTask('system') } catch {}
+      refreshData()
+    }
+  }
+  return (
+    <FieldGroup>
+      <ViewModeField cardId="system" fallback="graphs"
+        modes={[{ value: 'graphs', label: 'Graphs' }, { value: 'ticker', label: 'Ticker' }, { value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
+        hint="Graphs are tiles with a history sparkline. Ticker scrolls the numbers like a stock crawl. List and Compact are the usual rows." />
+      <Field>
+        <FieldLabel>Graph fill <span className="text-muted-foreground font-mono text-xs">{liveOpacity ?? opacity}%</span></FieldLabel>
+        <Slider min={0} max={100} step={1} value={liveOpacity ?? opacity}
+          onValueChange={(v: any) => setLiveOpacity(Array.isArray(v) ? v[0] : v)}
+          onValueCommitted={(v: any) => { const n = Array.isArray(v) ? v[0] : v; setLiveOpacity(null); saveCardSettings('system', { graphOpacity: Number(n) }) }} />
+        <FieldDescription>How solid the area under each sparkline is.</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel>Ticker speed</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[speed]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('system', { tickerSpeed: v[0] }) }}>
+          <ToggleGroupItem value="slow">Slow</ToggleGroupItem>
+          <ToggleGroupItem value="normal">Normal</ToggleGroupItem>
+          <ToggleGroupItem value="fast">Fast</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      <Field>
+        <FieldLabel>Metrics</FieldLabel>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-2">
+          {SYS_TOGGLES.map(([key, label]) => (
+            <div key={key} className="flex items-center justify-between gap-3">
+              <span className="text-[13px]">{label}</span>
+              <Switch checked={sysOn(key)} aria-label={label}
+                onCheckedChange={(v: boolean) => (key === 'showProcesses' ? refetch({ [key]: v }) : saveCardSettings('system', { [key]: v }))} />
+            </div>
+          ))}
+        </div>
+      </Field>
+      <Field>
+        <FieldLabel>Top processes to list</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[String(count)]} onValueChange={(v: any[]) => { if (v[0]) refetch({ processCount: Number(v[0]) }) }}>
+          {[3, 5, 8].map((n) => <ToggleGroupItem key={n} value={String(n)}>{n}</ToggleGroupItem>)}
+        </ToggleGroup>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="sy-mounts">Storage mounts</FieldLabel>
+        <Input id="sy-mounts" key={fsMounts} defaultValue={fsMounts} placeholder="/mnt/user, /mnt/cache" spellCheck={false}
+          onBlur={(e) => { const v = e.target.value.trim(); if (v !== fsMounts) refetch({ fsMounts: v }) }} />
+        <FieldDescription>Comma separated. Empty shows the Unraid array, cache, and disks, or every mount on other hosts.</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="sy-iface">Network interface</FieldLabel>
+        <Input id="sy-iface" key={iface} defaultValue={iface} placeholder="busiest real interface" spellCheck={false}
+          onBlur={(e) => { const v = e.target.value.trim(); if (v !== iface) refetch({ netInterface: v }) }} />
+        <FieldDescription>Leave empty to follow whichever interface moves the most traffic.</FieldDescription>
+      </Field>
+      <FitField cardId="system" />
+    </FieldGroup>
+  )
+}
+
 // ---------- registry ----------
 
 export const CARDS: Record<string, {
@@ -1392,4 +1772,5 @@ export const CARDS: Record<string, {
   tmdbReleased: { desc: 'Films in cinemas now, from TMDB, whatever is in your library.', title: 'Recently released', Body: () => <TmdbBody cardId="tmdbReleased" emptyText="Nothing out right now" />, Count: null, Settings: () => <TmdbRegionSettings cardId="tmdbReleased" /> },
   tmdbUpcoming: { desc: 'Films due out soon, from TMDB, whatever is in your library.', title: 'Upcoming movies', Body: () => <TmdbBody cardId="tmdbUpcoming" emptyText="Nothing on the horizon" />, Count: null, Settings: () => <TmdbRegionSettings cardId="tmdbUpcoming" /> },
   tmdbTrending: { desc: 'What the world is watching today or this week, from TMDB.', title: 'Trending', Body: () => <TmdbBody cardId="tmdbTrending" emptyText="Nothing trending yet" />, Count: null, Settings: TmdbTrendingSettings },
+  system: { desc: 'CPU, memory, storage, network, disk I/O, top processes, and uptime from Glances.', title: 'System', Body: SystemBody, Count: SystemCount, Settings: SystemSettings },
 }

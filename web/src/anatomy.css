@@ -1438,6 +1438,153 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   .tw-greeting { display: none; }
 }
 
+/* ---------- system card (Glances) ---------- */
+
+/* graphs: a grid of tiles. Tiles are flex: none so a fitted card measures
+   their real height instead of collapsing them to nothing. */
+.sy-graphs {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+.sy-tile {
+  background: var(--nx-surface-2);
+  border: 1px solid var(--nx-line-soft);
+  padding: 7px 9px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sy-tile.wide { grid-column: 1 / -1; }
+
+.sy-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--nx-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sy-tile-head svg { width: 13px; height: 13px; flex: none; }
+
+.sy-tile-value {
+  font-family: var(--nx-mono);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sy-tile-value small { font-size: 11px; font-weight: 500; color: var(--nx-muted); margin-left: 4px; }
+
+.sy-tile-detail {
+  font-size: 11px;
+  color: var(--nx-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.sy-spark { display: block; width: 100%; height: 44px; flex: none; margin-top: 2px; }
+
+.sy-spark .base { stroke: var(--nx-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+.sy-fsrow { display: flex; align-items: center; gap: 8px; font-size: 11.5px; min-width: 0; }
+.sy-fsrow .name { flex: none; width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sy-fsrow .progressbar { flex: 1; }
+.sy-fsrow .pct { flex: none; font-family: var(--nx-mono); font-size: 11px; color: var(--nx-muted); min-width: 3.5ch; text-align: right; }
+
+.sy-procs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; font-size: 11.5px; }
+.sy-procs h5 { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--nx-faint); font-weight: 600; margin: 2px 0 1px; }
+.sy-proc { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.sy-proc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sy-proc b { flex: none; font-family: var(--nx-mono); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--nx-muted); }
+
+/* list and compact leads, same footprint as the other icon tiles */
+.sy-lead {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--nx-line-soft);
+  background: var(--nx-surface-2);
+  color: var(--nx-muted);
+}
+
+.sy-lead svg { width: 16px; height: 16px; }
+
+.sy-lead.sm { width: 22px; height: 22px; border-radius: 6px; }
+
+.sy-lead.sm svg { width: 13px; height: 13px; }
+
+.chip.sy-val {
+  display: inline-flex;
+  justify-content: center;
+  min-width: 78px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ticker: a mask, a track holding the chip set twice, and a linear loop to
+   minus one copy. Each copy is at least as wide as the mask (measured into
+   --sy-mask), so the loop is seamless even with three chips. */
+.widget-body.ticker { overflow: hidden; padding: 0; justify-content: center; }
+
+.sy-ticker { overflow: hidden; width: 100%; padding: 9px 0; }
+
+.sy-track {
+  display: flex;
+  width: max-content;
+  animation: sy-marquee var(--sy-dur, 40s) linear infinite;
+  will-change: transform;
+}
+
+.sy-ticker:hover .sy-track { animation-play-state: paused; }
+
+.sy-set {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  min-width: var(--sy-mask, 100%);
+  padding-right: 10px;
+  padding-left: 10px;
+  box-sizing: border-box;
+}
+
+.sy-set .chip { white-space: nowrap; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 5px; }
+
+.sy-set .chip svg { width: 11px; height: 11px; }
+
+.sy-set .chip b { font-weight: 600; display: inline-block; min-width: 3.5ch; text-align: right; }
+
+@keyframes sy-marquee {
+  to { transform: translateX(-50%); }
+}
+
+/* reduced motion: the global rule only shortens animations, it cannot stop an
+   infinite one from parking at its end frame, so the ticker becomes a static
+   wrapped row with the duplicate hidden */
+@media (prefers-reduced-motion: reduce) {
+  .sy-track { animation: none; width: auto; }
+  .sy-set { flex-wrap: wrap; min-width: 0; }
+  .sy-set + .sy-set { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

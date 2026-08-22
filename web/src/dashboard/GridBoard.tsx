@@ -271,7 +271,7 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
         ),
       )}
       <Dialog open={!!settingsCard} onOpenChange={(open: boolean) => { if (!open) setSettingsCard(null) }}>
-        <DialogContent>
+        <DialogContent className="max-h-[85vh] overflow-y-auto">
           <DialogHeader><DialogTitle>{settingsDef?.title}</DialogTitle></DialogHeader>
           {settingsDef?.Settings ? (
             <CardIdContext.Provider value={settingsCard || ''}><settingsDef.Settings /></CardIdContext.Provider>
@@ -288,6 +288,10 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
   const entry = useEntry(card.refreshTask || cardId)
   const mode = useStore((s) => cardSetting(cardId, 'viewMode', ''))
   const fit = useStore((s) => cardSetting(cardId, 'fitContent', false) === true)
+  // any other setting can change the body's height too (a metric toggled off,
+  // a different look-ahead); a string signature keeps the store's version
+  // counter pattern honest
+  const settingsSig = useStore((s) => JSON.stringify(s.config.cards[cardId] || null))
   const [refreshing, setRefreshing] = useState(false)
 
   const bodyClass = ['widget-body']
@@ -295,13 +299,14 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
   else if (isIframeId(cardId)) bodyClass.push('if-body')
   else if (mode === 'compact') bodyClass.push('compact')
   else if (mode === 'posters') bodyClass.push('ra-mode')
+  else if (mode === 'ticker') bodyClass.push('ticker')
   if (fit) bodyClass.push('fit')
 
-  // fit-to-content re-measures whenever data, mode, or the toggle changes
+  // fit-to-content re-measures whenever data, mode, settings, or the toggle change
   useLayoutEffect(() => {
     if (fit) queueMicrotask(() => board.fitCard(cardId))
     else queueMicrotask(() => board.unfitCard(cardId))
-  }, [entry, mode, fit])
+  }, [entry, mode, fit, settingsSig])
 
   const stop = { onPointerDown: (e: any) => e.stopPropagation(), onMouseDown: (e: any) => e.stopPropagation(), onTouchStart: (e: any) => e.stopPropagation() }
 

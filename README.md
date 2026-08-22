@@ -53,6 +53,11 @@ Current cards:
   container (`mkv → mp4` when converting), resolution, subtitle language, LAN/WAN, and
   bandwidth. The header shows total stream count and bandwidth, when the data was last
   fetched, and a refresh-now button.
+- **System** (Glances), CPU, load, CPU temperature, memory and swap, storage per mount,
+  disk I/O and network rates, top processes by CPU and by memory, and uptime. Four views:
+  Graphs (tiles with a history sparkline and an adjustable fill), Ticker (a stock-crawl
+  of the numbers), List, and Compact. Every metric has its own toggle, storage defaults
+  to the Unraid array and cache, and the header carries CPU and RAM chips.
 
 Data is fetched by server-side tasks on a schedule (Settings → **Tasks**, presets from every
 15 seconds to every 24 hours). The browser only polls NestX's cached copy, so short
@@ -159,11 +164,18 @@ Settings → Integrations connects NestX to:
 | Sonarr | 8989 | `/api/v3/system/status` | version |
 | Speedtest Tracker | 2216 | `/api/healthcheck` + token check | health (its API exposes no version) |
 | Tautulli | 8181 | `/api/v2?cmd=get_tautulli_info` | version |
+| Glances | 61208 | `/api/4/status` + `/api/4/cpu` with the login | version (Glances 4 only) |
 | TMDB | cloud | `/3/configuration` | key validity (v3 key or v4 token) |
 
 Connection tests run from the NestX server, not your browser, so there are no CORS issues ,
 but it also means the URLs must be reachable **from the container**. Use LAN IPs
 (e.g. `http://192.168.1.10:7878`), not `localhost`.
+
+Glances needs a little more than a URL: run it as Glances 4 in web mode (`-w`), give its
+container `network_mode: host` and `pid: host` so it sees the host's interfaces and
+processes, mount `/:/rootfs:ro` so it sees the host's disks, and add `[fs] allow=shfs` to
+`glances.conf`, without which Unraid's `/mnt/user` is hidden. A username and password are
+optional and only needed when Glances runs with `--password`.
 
 Tips in the URL fields:
 

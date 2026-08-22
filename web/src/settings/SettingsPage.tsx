@@ -31,7 +31,12 @@ export function draftFromSaved(): Draft {
   const integrations: any = {}
   for (const s of SERVICES) {
     const saved = cfg.integrations[s.id] || {}
-    integrations[s.id] = { url: saved.url || s.fixedUrl || '', apiKey: saved.apiKey || '' }
+    integrations[s.id] = {
+      url: saved.url || s.fixedUrl || '',
+      apiKey: saved.apiKey || '',
+      // basic-auth services carry a username too; dropping it here would erase it on save
+      ...(s.basicAuth ? { username: saved.username || '' } : {}),
+    }
   }
   const tasks: any = {}
   for (const t of TASK_DEFS) {
