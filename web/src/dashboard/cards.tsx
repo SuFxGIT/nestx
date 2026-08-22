@@ -1385,7 +1385,7 @@ type SysRow = {
 
 const SYS_TOGGLES: [string, string][] = [
   ['showCpu', 'CPU'], ['showTemp', 'Temperature'], ['showMem', 'Memory'], ['showStorage', 'Storage'],
-  ['showDiskio', 'Disk I/O'], ['showNetwork', 'Network'], ['showProcesses', 'Top processes'], ['showUptime', 'Uptime'],
+  ['showDiskio', 'Disk I/O'], ['showNetwork', 'Network'], ['showContainers', 'Top containers'], ['showUptime', 'Uptime'],
 ]
 
 function sysOn(key: string): boolean {
@@ -1493,17 +1493,17 @@ function Sparkline({ history, series, max, rate, opacity }: { history: any[]; se
   )
 }
 
-function SysProcs({ procs }: { procs: any }) {
-  const col = (title: string, list: any[], pick: (p: any) => string) => (
+function SysContainers({ containers }: { containers: any }) {
+  const col = (title: string, list: any[], pick: (c: any) => string) => (
     <div>
       <h5>{title}</h5>
-      {list.map((pr) => <div key={pr.pid} className="sy-proc"><span title={`pid ${pr.pid}`}>{pr.name}</span><b>{pick(pr)}</b></div>)}
+      {list.map((c) => <div key={c.id} className="sy-proc"><span title={[c.image, c.status].filter(Boolean).join(' · ')}>{c.name}</span><b>{pick(c)}</b></div>)}
     </div>
   )
   return (
     <div className="sy-procs">
-      {col('By CPU', procs.byCpu, (pr) => `${pr.cpu}%`)}
-      {col('By memory', procs.byMem, (pr) => formatBytes(pr.rss))}
+      {col('By CPU', containers.byCpu, (c) => `${c.cpu}%`)}
+      {col('By memory', containers.byMem, (c) => formatBytes(c.mem))}
     </div>
   )
 }
@@ -1577,8 +1577,8 @@ function SystemBody() {
   const d = entry.data
   const rows = systemRows(d)
   const fs = sysOn('showStorage') ? (d.fs as any[]) : []
-  const procs = sysOn('showProcesses') ? d.procs : null
-  if (!rows.length && !fs.length && !procs) return <EmptyNest text="Every metric is switched off in this card's settings" />
+  const containers = sysOn('showContainers') ? d.containers : null
+  if (!rows.length && !fs.length && !containers) return <EmptyNest text="Every metric is switched off in this card's settings" />
 
   if (mode === 'ticker') {
     const chips = [
@@ -1607,12 +1607,12 @@ function SystemBody() {
             subLeft={`${formatBytes(f.used)} of ${formatBytes(f.size)} · ${f.type}`}
             subCenter={<ProgressBar progress={f.percent} slim invert title={`${Math.round(f.percent)}% used`} />} />
         ))}
-        {procs ? procs.byCpu.map((pr: any) => (
-          <ListRow key={`p-${pr.pid}`}
+        {containers ? containers.byCpu.map((c: any) => (
+          <ListRow key={`c-${c.id}`}
             lead={<div className="sy-lead"><ListOrdered /></div>}
-            title={pr.name}
-            titleRight={<><Chip tone={usageTone(pr.cpu)}>{pr.cpu}% CPU</Chip><Chip>{formatBytes(pr.rss)}</Chip></>}
-            subLeft={`pid ${pr.pid}`} />
+            title={c.name}
+            titleRight={<><Chip tone={usageTone(c.cpu)}>{c.cpu}% CPU</Chip><Chip>{formatBytes(c.mem)}</Chip></>}
+            subLeft={[c.image, c.status].filter(Boolean).join(' · ')} />
         )) : null}
       </AnimatedList>
     )
@@ -1631,10 +1631,10 @@ function SystemBody() {
             center={<span className="wh-flex" />}
             badges={<><Chip className="sy-val">{formatBytes(f.free)} free</Chip><Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip></>} />
         ))}
-        {procs ? procs.byCpu.map((pr: any) => (
-          <CompactRow key={`p-${pr.pid}`} lead={<div className="sy-lead sm"><ListOrdered /></div>} primary={pr.name} primaryTitle={`pid ${pr.pid}`}
+        {containers ? containers.byCpu.map((c: any) => (
+          <CompactRow key={`c-${c.id}`} lead={<div className="sy-lead sm"><ListOrdered /></div>} primary={c.name} primaryTitle={[c.image, c.status].filter(Boolean).join(' · ')}
             center={<span className="wh-flex" />}
-            badges={<><Chip tone={usageTone(pr.cpu)} className="sy-val">{pr.cpu}% CPU</Chip><Chip className="sy-val">{formatBytes(pr.rss)}</Chip></>} />
+            badges={<><Chip tone={usageTone(c.cpu)} className="sy-val">{c.cpu}% CPU</Chip><Chip className="sy-val">{formatBytes(c.mem)}</Chip></>} />
         )) : null}
       </AnimatedList>
     )
@@ -1681,10 +1681,10 @@ function SystemBody() {
           </div>
         )
       })() : null}
-      {procs ? (
+      {containers ? (
         <div className="sy-tile wide">
-          <div className="sy-tile-head"><ListOrdered />Top processes</div>
-          <SysProcs procs={procs} />
+          <div className="sy-tile-head"><ListOrdered />Top containers</div>
+          <SysContainers containers={containers} />
         </div>
       ) : null}
     </div>
@@ -1694,7 +1694,7 @@ function SystemBody() {
 function SystemSettings() {
   const opacity = useStore((s) => cardSetting('system', 'graphOpacity', 35))
   const speed = useStore((s) => cardSetting('system', 'tickerSpeed', 'normal'))
-  const count = useStore((s) => cardSetting('system', 'processCount', 5))
+  const count = useStore((s) => cardSetting('system', 'containerCount', 5))
   const fsMounts = useStore((s) => cardSetting('system', 'fsMounts', ''))
   const iface = useStore((s) => cardSetting('system', 'netInterface', ''))
   useStore((s) => s.config.cards.system)
@@ -1734,14 +1734,14 @@ function SystemSettings() {
             <div key={key} className="flex items-center justify-between gap-3">
               <span className="text-[13px]">{label}</span>
               <Switch checked={sysOn(key)} aria-label={label}
-                onCheckedChange={(v: boolean) => (key === 'showProcesses' ? refetch({ [key]: v }) : saveCardSettings('system', { [key]: v }))} />
+                onCheckedChange={(v: boolean) => (key === 'showContainers' ? refetch({ [key]: v }) : saveCardSettings('system', { [key]: v }))} />
             </div>
           ))}
         </div>
       </Field>
       <Field>
-        <FieldLabel>Top processes to list</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[String(count)]} onValueChange={(v: any[]) => { if (v[0]) refetch({ processCount: Number(v[0]) }) }}>
+        <FieldLabel>Top containers to list</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[String(count)]} onValueChange={(v: any[]) => { if (v[0]) refetch({ containerCount: Number(v[0]) }) }}>
           {[3, 5, 8].map((n) => <ToggleGroupItem key={n} value={String(n)}>{n}</ToggleGroupItem>)}
         </ToggleGroup>
       </Field>
@@ -1790,5 +1790,5 @@ export const CARDS: Record<string, {
   tmdbReleased: { desc: 'Films in cinemas now, from TMDB, whatever is in your library.', title: 'Recently released', Body: () => <TmdbBody cardId="tmdbReleased" emptyText="Nothing out right now" />, Count: null, Settings: () => <TmdbRegionSettings cardId="tmdbReleased" /> },
   tmdbUpcoming: { desc: 'Films due out soon, from TMDB, whatever is in your library.', title: 'Upcoming movies', Body: () => <TmdbBody cardId="tmdbUpcoming" emptyText="Nothing on the horizon" />, Count: null, Settings: () => <TmdbRegionSettings cardId="tmdbUpcoming" /> },
   tmdbTrending: { desc: 'What the world is watching today or this week, from TMDB.', title: 'Trending', Body: () => <TmdbBody cardId="tmdbTrending" emptyText="Nothing trending yet" />, Count: null, Settings: TmdbTrendingSettings },
-  system: { desc: 'CPU, memory, storage, network, disk I/O, top processes, and uptime from Glances.', title: 'System', Body: SystemBody, Count: SystemCount, Settings: SystemSettings },
+  system: { desc: 'CPU, memory, storage, network, disk I/O, top containers, and uptime from Glances.', title: 'System', Body: SystemBody, Count: SystemCount, Settings: SystemSettings },
 }

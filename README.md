@@ -54,7 +54,7 @@ Current cards:
   bandwidth. The header shows total stream count and bandwidth, when the data was last
   fetched, and a refresh-now button.
 - **System** (Glances), CPU, load, CPU temperature, memory and swap, storage per mount,
-  disk I/O and network rates, top processes by CPU and by memory, and uptime. Four views:
+  disk I/O and network rates, top containers by CPU and by memory, and uptime. Four views:
   Graphs (tiles with a history sparkline and an adjustable fill), Ticker (a stock-crawl
   of the numbers), List, and Compact. Every metric has its own toggle, storage defaults
   to the Unraid array and cache, and the header carries CPU and RAM chips.
@@ -172,8 +172,8 @@ but it also means the URLs must be reachable **from the container**. Use LAN IPs
 (e.g. `http://192.168.1.10:7878`), not `localhost`.
 
 Glances needs a little more than a URL: run it as Glances 4 in web mode (`-w`), give its
-container `network_mode: host` and `pid: host` so it sees the host's interfaces and
-processes, mount `/:/rootfs:ro` so it sees the host's disks, and add `[fs] allow=shfs` to
+container `network_mode: host` so it sees the host's interfaces, mount `/:/rootfs:ro` so it
+sees the host's disks and `/var/run/docker.sock` so it can report on containers, and add `[fs] allow=shfs` to
 `glances.conf`, without which Unraid's `/mnt/user` is hidden. A username and password are
 optional and only needed when Glances runs with `--password`.
 

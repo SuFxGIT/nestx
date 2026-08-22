@@ -82,7 +82,7 @@ Two subsystems span both files; understand them before touching cards or setting
    `username`, with the password riding in `apiKey`, gated server-side by
    `BASIC_AUTH_SERVICES` so every other entry keeps its shape. Glances must be v4 in web
    mode; the task reads `*_rate_per_sec` fields (absent on Glances' first sample, shown as
-   measuring), fetches the full process list only when the card asks for processes, and
+   measuring), reads the containers plugin only when the card asks for containers, and
    keeps its own 60-sample history ring on the server.
 
 2. **Task scheduler + data cache** (`TASKS` in server.js). Each dashboard card or data

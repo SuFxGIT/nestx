@@ -28,7 +28,7 @@ export const SERVICES = [
   { id: 'speedtest', name: 'Speedtest Tracker', sub: 'Speed history', port: 2216, color: '#38bdf8', keyLabel: 'API token (optional)' },
   { id: 'tautulli', name: 'Tautulli', sub: 'Plex activity', port: 8181, color: '#e5a00d', keyLabel: 'API key' },
   { id: 'glances', name: 'Glances', sub: 'System stats', port: 61208, color: '#8fbf4f', keyLabel: 'Password (optional)', basicAuth: true,
-    hint: 'Needs Glances 4 in web mode (-w). Run its container with network_mode: host and pid: host, mount /:/rootfs:ro, and add [fs] allow=shfs to glances.conf so /mnt/user shows up.' },
+    hint: 'Needs Glances 4 in web mode (-w). Run its container with network_mode: host, mount /:/rootfs:ro and /var/run/docker.sock (for the container stats), and add [fs] allow=shfs to glances.conf so /mnt/user shows up.' },
   { id: 'tmdb', name: 'TMDB', sub: 'The Movie Database', color: '#01b4e4', keyLabel: 'API key or v4 token', fixedUrl: 'https://api.themoviedb.org/3' },
 ] as any[]
 

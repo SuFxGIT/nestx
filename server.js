@@ -382,10 +382,10 @@ const CARD_SETTINGS = {
   tmdbTrending: { viewMode: ['posters', 'list'], fitContent: [true, false], mediaType: ['all', 'movie', 'tv'], window: ['day', 'week'] },
   system: {
     viewMode: ['graphs', 'ticker', 'list', 'compact'], fitContent: [true, false],
-    tickerSpeed: ['slow', 'normal', 'fast'], processCount: [3, 5, 8],
+    tickerSpeed: ['slow', 'normal', 'fast'], containerCount: [3, 5, 8],
     graphOpacity: sanitizePercent, fsMounts: sanitizeMountList, netInterface: sanitizeIfaceName,
     showCpu: [true, false], showTemp: [true, false], showMem: [true, false], showStorage: [true, false],
-    showDiskio: [true, false], showNetwork: [true, false], showProcesses: [true, false], showUptime: [true, false],
+    showDiskio: [true, false], showNetwork: [true, false], showContainers: [true, false], showUptime: [true, false],
   },
 };
 
@@ -648,19 +648,23 @@ function pickDisks(diskio) {
   return { read: sum(physical, 'read'), write: sum(physical, 'write'), disks: measured };
 }
 
-function topProcesses(list, n) {
-  const procs = (Array.isArray(list) ? list : [])
-    .filter((x) => x && typeof x === 'object')
+// Glances' containers plugin (needs the Docker socket in the Glances
+// container): one entry per container with cpu_percent and memory_usage in bytes.
+function topContainers(list, n) {
+  const items = (Array.isArray(list) ? list : [])
+    .filter((x) => x && typeof x === 'object' && x.name)
     .map((x) => ({
-      pid: Number(x.pid) || 0,
+      id: String(x.id || x.name).slice(0, 12),
       name: String(x.name || '').slice(0, 60),
+      image: Array.isArray(x.image) ? String(x.image[0] || '') : String(x.image || ''),
+      status: String(x.status || ''),
       cpu: Math.round((Number(x.cpu_percent) || 0) * 10) / 10,
-      mem: Math.round((Number(x.memory_percent) || 0) * 10) / 10,
-      rss: Number(x.memory_info && x.memory_info.rss) || 0,
+      mem: Number(x.memory_usage) || 0,
+      memLimit: Number(x.memory_limit) || 0,
     }));
   return {
-    byCpu: [...procs].sort((a, b) => b.cpu - a.cpu).slice(0, n),
-    byMem: [...procs].sort((a, b) => b.rss - a.rss || b.mem - a.mem).slice(0, n),
+    byCpu: [...items].sort((a, b) => b.cpu - a.cpu).slice(0, n),
+    byMem: [...items].sort((a, b) => b.mem - a.mem).slice(0, n),
   };
 }
 
@@ -841,7 +845,8 @@ function mapHistoryItem(h) {
     user: h.friendly_name || h.user || 'Unknown',
     title: title || 'Unknown',
     mediaType: h.media_type,
-    watchedAt: (Number(h.stopped) || Number(h.date) || Number(h.started) || 0) * 1000,
+    // when the play started, not when it stopped; that is the "how long ago" people expect
+    watchedAt: (Number(h.started) || Number(h.date) || Number(h.stopped) || 0) * 1000,
     percent: Math.min(100, Number(h.percent_complete) || 0),
     transcodeDecision: h.transcode_decision || null,
     thumb: h.thumb || null,
@@ -989,7 +994,7 @@ const TASKS = {
       // when music is excluded, fetch deeper so dropping tracks still leaves a full list
       const excludeMusic = !!(cfg.cards.watchHistory && cfg.cards.watchHistory.excludeMusic);
       const { res, json } = await request(
-        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_history&length=${excludeMusic ? 90 : 30}`
+        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_history&order_column=started&order_dir=desc&length=${excludeMusic ? 90 : 30}`
       );
       if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
       const r = json && json.response;
@@ -997,6 +1002,7 @@ const TASKS = {
       const items = ((r.data && r.data.data) || [])
         .map(mapHistoryItem)
         .filter((i) => !excludeMusic || i.mediaType !== 'track')
+        .sort((a, b) => b.watchedAt - a.watchedAt)
         .slice(0, 30);
       return { items };
     },
@@ -1459,12 +1465,12 @@ const TASKS = {
       const get = (plugin) => glancesGet(i, plugin);
       // any plugin can be switched off in Glances; only cpu, mem, and load are required
       const opt = (plugin) => get(plugin).catch(() => null);
-      const wantProcs = c.showProcesses !== false;
-      const procCount = [3, 5, 8].includes(Number(c.processCount)) ? Number(c.processCount) : 5;
-      const [cpu, mem, load, memswap, fsRaw, diskio, network, sensors, uptime, sys, quick, procList] = await Promise.all([
+      const wantContainers = c.showContainers !== false;
+      const containerCount = [3, 5, 8].includes(Number(c.containerCount)) ? Number(c.containerCount) : 5;
+      const [cpu, mem, load, memswap, fsRaw, diskio, network, sensors, uptime, sys, quick, containerList] = await Promise.all([
         get('cpu'), get('mem'), get('load'),
         opt('memswap'), opt('fs'), opt('diskio'), opt('network'), opt('sensors'), opt('uptime'), opt('system'), opt('quicklook'),
-        wantProcs ? opt('processlist') : Promise.resolve(null),
+        wantContainers ? opt('containers') : Promise.resolve(null),
       ]);
       if (!cpu || typeof cpu !== 'object' || !mem || typeof mem !== 'object' || !load || typeof load !== 'object') {
         fail('Reached the host, but it does not answer like Glances (check the port)');
@@ -1495,7 +1501,7 @@ const TASKS = {
         fs: selectMounts(fsRaw, c.fsMounts),
         diskio: disks,
         net,
-        procs: wantProcs && Array.isArray(procList) ? topProcesses(procList, procCount) : null,
+        containers: wantContainers && Array.isArray(containerList) ? topContainers(containerList, containerCount) : null,
       };
       // a fresh Glances host starts a fresh history
       if (systemHistory.url !== i.url) { systemHistory.url = i.url; systemHistory.samples = []; }
