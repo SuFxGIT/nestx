@@ -564,6 +564,14 @@ async function glancesGet(i, plugin) {
   return json;
 }
 
+// "Unraid OS 7.3.2" rather than "Unraid OS 7.3.2 64bit / Linux 6.18.38-Unraid".
+function glancesOsName(sys) {
+  if (!sys || typeof sys !== 'object') return '';
+  const distro = String(sys.linux_distro || '').trim();
+  if (distro) return distro;
+  return String(sys.hr_name || sys.os_name || '').split('/')[0].replace(/\s*\d+bit\s*$/i, '').trim();
+}
+
 // Glances reports uptime as text, "3 days, 4:05:01" or "1:27:01".
 function parseUptime(v) {
   if (v && typeof v === 'object' && Number.isFinite(Number(v.seconds))) return Number(v.seconds);
@@ -1472,7 +1480,8 @@ const TASKS = {
       const data = {
         host: {
           hostname: String((sys && sys.hostname) || ''),
-          os: String((sys && (sys.hr_name || sys.linux_distro || sys.os_name)) || ''),
+          // the distro name alone: hr_name is the long form with the bitness and kernel bolted on
+          os: glancesOsName(sys),
           cpuName: String((quick && quick.cpu_name) || ''),
           cores: Number(quick && quick.cpu_phys_core) || cores,
           threads: Number(quick && quick.cpu_log_core) || cores,

@@ -1438,7 +1438,7 @@ function systemRows(d: any): SysRow[] {
   if (sysOn('showUptime')) {
     rows.push({
       key: 'uptime', label: 'Uptime', Icon: Clock, value: formatUptime(d.uptimeSec) || 'unknown',
-      detail: [d.host?.hostname, d.host?.os].filter(Boolean).join(' · '), pct: null,
+      detail: d.host?.os || '', pct: null,
     })
   }
   return rows
@@ -1651,18 +1651,36 @@ function SystemBody() {
           <div className="sy-tile-detail" title={r.detail}>{r.detail}</div>
         </div>
       ))}
-      {fs.length ? (
-        <div className="sy-tile wide">
-          <div className="sy-tile-head"><HardDrive />Storage</div>
-          {fs.map((f) => (
-            <div key={f.mount} className="sy-fsrow">
-              <span className="name" title={`${f.device} · ${f.type}`}>{f.mount}</span>
-              <ProgressBar progress={f.percent} slim invert title={`${formatBytes(f.used)} of ${formatBytes(f.size)}`} />
-              <span className="pct">{Math.round(f.percent)}%</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      {fs.length ? (() => {
+        // /mnt/user is the array, the disks compose it; counting both would double the total
+        const hasArray = fs.some((f) => f.mount === '/mnt/user')
+        const counted = fs.filter((f) => !(hasArray && /^\/mnt\/disk\d+$/.test(f.mount)))
+        const total = counted.reduce((t, f) => ({ size: t.size + f.size, used: t.used + f.used, free: t.free + f.free }), { size: 0, used: 0, free: 0 })
+        const totalPct = total.size ? (total.used / total.size) * 100 : 0
+        return (
+          <div className="sy-tile wide">
+            <div className="sy-tile-head"><HardDrive />Storage</div>
+            {fs.map((f) => (
+              <div key={f.mount} className="sy-fsrow">
+                <span className="name" title={`${f.device} · ${f.type}`}>{f.mount}</span>
+                <ProgressBar progress={f.percent} slim invert title={`${formatBytes(f.used)} of ${formatBytes(f.size)}`} />
+                <span className="num">{formatBytes(f.used)} used</span>
+                <span className="num">{formatBytes(f.free)} free</span>
+                <span className="num pct">{Math.round(f.percent)}%</span>
+              </div>
+            ))}
+            {fs.length > 1 ? (
+              <div className="sy-fsrow total">
+                <span className="name">Total {formatBytes(total.size)}</span>
+                <ProgressBar progress={totalPct} slim invert title={`${formatBytes(total.used)} of ${formatBytes(total.size)}`} />
+                <span className="num">{formatBytes(total.used)} used</span>
+                <span className="num">{formatBytes(total.free)} free</span>
+                <span className="num pct">{Math.round(totalPct)}%</span>
+              </div>
+            ) : null}
+          </div>
+        )
+      })() : null}
       {procs ? (
         <div className="sy-tile wide">
           <div className="sy-tile-head"><ListOrdered />Top processes</div>
