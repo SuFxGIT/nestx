@@ -1054,9 +1054,9 @@ const TASKS = {
       // which movie release types to list; each defaults to on
       const calCfg = cfg.cards.calendar || {};
       const releaseFields = [
-        calCfg.showCinema !== false && ['inCinemas', 'In cinemas'],
-        calCfg.showDigital !== false && ['digitalRelease', 'Digital release'],
-        calCfg.showPhysical !== false && ['physicalRelease', 'Physical release'],
+        calCfg.showCinema !== false && ['inCinemas', 'In cinemas', 'cinema'],
+        calCfg.showDigital !== false && ['digitalRelease', 'Digital release', 'digital'],
+        calCfg.showPhysical !== false && ['physicalRelease', 'Physical release', 'physical'],
       ].filter(Boolean);
 
       for (const [id, is4k] of [['radarr', false], ['radarr4k', true]]) {
@@ -1069,10 +1069,10 @@ const TASKS = {
           );
           if (!res.ok || !Array.isArray(json)) throw Object.assign(new Error(`Radarr answered HTTP ${res.status}`), { friendly: true });
           for (const m of json) {
-            for (const [field, label] of releaseFields) {
+            for (const [field, label, release] of releaseFields) {
               const ts = Date.parse(m[field]);
               if (ts && ts >= start.getTime() - 86400000 && ts <= end.getTime()) {
-                items.push({ id: `${id}-m${m.id}-${field}`, mediaType: 'movie', is4k, title: m.title, info: label, when: ts, poster: this.pickPoster(m.images) });
+                items.push({ id: `${id}-m${m.id}-${field}`, mediaType: 'movie', is4k, release, title: m.title, info: label, when: ts, poster: this.pickPoster(m.images) });
               }
             }
           }

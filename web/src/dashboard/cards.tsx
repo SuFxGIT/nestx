@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Spinner } from '@/components/ui/spinner'
 import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
-import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star } from 'lucide-react'
+import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3 } from 'lucide-react'
 import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
@@ -458,6 +458,20 @@ function SpeedtestsBody() {
 // ---------- calendar ----------
 
 const CAL_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+
+// How a movie is arriving: an icon-only chip keeps the row quiet, the label
+// lives in the tooltip. Series rows have no release type and get no chip.
+const RELEASE_BADGES: Record<string, { Icon: any; label: string }> = {
+  cinema: { Icon: Clapperboard, label: 'In cinemas' },
+  digital: { Icon: MonitorPlay, label: 'Digital release' },
+  physical: { Icon: Disc3, label: 'Physical release' },
+}
+
+function releaseChip(item: any) {
+  const r = item.release ? RELEASE_BADGES[item.release] : null
+  if (!r) return null
+  return <Chip icon={<r.Icon />} title={r.label}>{''}</Chip>
+}
 const CAL_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 
 // Intl.RelativeTimeFormat with numeric:'auto' produces the words themselves:
@@ -499,6 +513,7 @@ function CalendarBody() {
             <CompactRow key={i.id} primary={i.title} primaryTitle={i.info || ''}
               lead={<Chip tone={i.mediaType === 'movie' ? 'film' : 'tv'} icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
               badges={<>
+                {releaseChip(i)}
                 {i.is4k ? <Chip tone="gold">4K</Chip> : null}
                 {Math.abs(diff) <= 1
                   ? <Chip tone={diff === 0 ? 'warn' : ''}>{relDayLabel(diff)}</Chip>
@@ -527,6 +542,7 @@ function CalendarBody() {
             }
             title={i.title}
             titleRight={<>
+              {releaseChip(i)}
               {i.is4k ? <Chip tone="gold">4K</Chip> : null}
               <Chip tone={i.mediaType === 'movie' ? 'film' : 'tv'} icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>
             </>}
