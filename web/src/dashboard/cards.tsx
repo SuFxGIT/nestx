@@ -1376,6 +1376,7 @@ type SysRow = {
   label: string
   Icon: any
   value: string
+  value2?: string                 // secondary figure, the compact view's first chip column
   detail: string
   pct: number | null              // 0..100 when the metric is a usage
   series?: { key: string; color: string }[]   // history fields to chart
@@ -1396,7 +1397,7 @@ function systemRows(d: any): SysRow[] {
   const rows: SysRow[] = []
   if (sysOn('showCpu') && d.cpu) {
     rows.push({
-      key: 'cpu', label: 'CPU', Icon: Cpu, value: `${Math.round(d.cpu.total)}%`,
+      key: 'cpu', label: 'CPU', Icon: Cpu, value: `${Math.round(d.cpu.total)}%`, value2: `load ${d.load.min1.toFixed(2)}`,
       detail: `load ${d.load.min1.toFixed(2)} · ${d.load.cores} cores${d.host?.cpuName ? ' · ' + d.host.cpuName : ''}`,
       pct: d.cpu.total, series: [{ key: 'cpu', color: usageColor(d.cpu.total) }], max: 100,
     })
@@ -1409,13 +1410,13 @@ function systemRows(d: any): SysRow[] {
   }
   if (sysOn('showMem') && d.mem) {
     rows.push({
-      key: 'mem', label: 'Memory', Icon: MemoryStick, value: `${Math.round(d.mem.percent)}%`,
+      key: 'mem', label: 'Memory', Icon: MemoryStick, value: `${Math.round(d.mem.percent)}%`, value2: `of ${formatBytes(d.mem.total)}`,
       detail: `${formatBytes(d.mem.used)} of ${formatBytes(d.mem.total)}`,
       pct: d.mem.percent, series: [{ key: 'mem', color: usageColor(d.mem.percent) }], max: 100,
     })
     if (d.swap) {
       rows.push({
-        key: 'swap', label: 'Swap', Icon: MemoryStick, value: `${Math.round(d.swap.percent)}%`,
+        key: 'swap', label: 'Swap', Icon: MemoryStick, value: `${Math.round(d.swap.percent)}%`, value2: `of ${formatBytes(d.swap.total)}`,
         detail: `${formatBytes(d.swap.used)} of ${formatBytes(d.swap.total)}`,
         pct: d.swap.percent, series: [{ key: 'swap', color: usageColor(d.swap.percent) }], max: 100,
       })
@@ -1423,14 +1424,14 @@ function systemRows(d: any): SysRow[] {
   }
   if (sysOn('showNetwork')) {
     rows.push(d.net ? {
-      key: 'net', label: 'Network', Icon: Network, value: `↓ ${formatRate(d.net.rx)}`,
+      key: 'net', label: 'Network', Icon: Network, value: `↓ ${formatRate(d.net.rx)}`, value2: `↑ ${formatRate(d.net.tx)}`,
       detail: `↑ ${formatRate(d.net.tx)} · ${d.net.iface}`, pct: null, rate: true,
       series: [{ key: 'rx', color: 'var(--nx-info)' }, { key: 'tx', color: 'var(--nx-accent)' }],
     } : { key: 'net', label: 'Network', Icon: Network, value: 'measuring', detail: 'rates arrive on the next sample', pct: null })
   }
   if (sysOn('showDiskio')) {
     rows.push(d.diskio ? {
-      key: 'diskio', label: 'Disk I/O', Icon: Activity, value: `R ${formatRate(d.diskio.read)}`,
+      key: 'diskio', label: 'Disk I/O', Icon: Activity, value: `R ${formatRate(d.diskio.read)}`, value2: `W ${formatRate(d.diskio.write)}`,
       detail: `W ${formatRate(d.diskio.write)} · ${d.diskio.disks.length} disks`, pct: null, rate: true,
       series: [{ key: 'rd', color: 'var(--nx-info)' }, { key: 'wr', color: 'var(--nx-accent)' }],
     } : { key: 'diskio', label: 'Disk I/O', Icon: Activity, value: 'measuring', detail: 'rates arrive on the next sample', pct: null })
@@ -1592,7 +1593,7 @@ function SystemBody() {
     return (
       <AnimatedList>
         {rows.map((r) => (
-          <ListRow key={r.key}
+          <ListRow key={r.key} className="sy-row"
             lead={<div className="sy-lead"><r.Icon /></div>}
             title={r.label}
             titleRight={<Chip tone={r.pct != null ? usageTone(r.pct) : ''} className="sy-val">{r.value}</Chip>}
@@ -1600,7 +1601,7 @@ function SystemBody() {
             subCenter={r.pct != null ? <ProgressBar progress={r.pct} slim invert title={r.value} /> : undefined} />
         ))}
         {fs.map((f) => (
-          <ListRow key={`fs-${f.mount}`}
+          <ListRow key={`fs-${f.mount}`} className="sy-row"
             lead={<div className="sy-lead"><HardDrive /></div>}
             title={f.mount}
             titleRight={<Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip>}
@@ -1608,33 +1609,37 @@ function SystemBody() {
             subCenter={<ProgressBar progress={f.percent} slim invert title={`${Math.round(f.percent)}% used`} />} />
         ))}
         {containers ? containers.byCpu.map((c: any) => (
-          <ListRow key={`c-${c.id}`}
+          <ListRow key={`c-${c.id}`} className="sy-row"
             lead={<div className="sy-lead"><ListOrdered /></div>}
             title={c.name}
-            titleRight={<><Chip tone={usageTone(c.cpu)}>{c.cpu}% CPU</Chip><Chip>{formatBytes(c.mem)}</Chip></>}
-            subLeft={[c.image, c.status].filter(Boolean).join(' · ')} />
+            titleRight={<Chip tone={usageTone(c.cpu)} className="sy-val">{c.cpu}% CPU</Chip>}
+            subLeft={[`${formatBytes(c.mem)} RAM`, c.image, c.status].filter(Boolean).join(' · ')}
+            subCenter={<ProgressBar progress={Math.min(100, c.cpu)} slim invert title={`${c.cpu}% CPU`} />} />
         )) : null}
       </AnimatedList>
     )
   }
 
   if (mode === 'compact') {
+    // two chip columns on every row, a blank placeholder where a row has no
+    // secondary figure, so the values line up down the card
+    const sub = (text?: string) => text ? <Chip className="sy-val">{text}</Chip> : <span className="sy-gap" aria-hidden />
     return (
       <AnimatedList>
         {rows.map((r) => (
           <CompactRow key={r.key} lead={<div className="sy-lead sm"><r.Icon /></div>} primary={r.label} primaryTitle={r.detail}
             center={<span className="wh-flex" />}
-            badges={<Chip tone={r.pct != null ? usageTone(r.pct) : ''} className="sy-val">{r.value}</Chip>} />
+            badges={<>{sub(r.value2)}<Chip tone={r.pct != null ? usageTone(r.pct) : ''} className="sy-val">{r.value}</Chip></>} />
         ))}
         {fs.map((f) => (
           <CompactRow key={`fs-${f.mount}`} lead={<div className="sy-lead sm"><HardDrive /></div>} primary={f.mount} primaryTitle={`${formatBytes(f.used)} of ${formatBytes(f.size)}`}
             center={<span className="wh-flex" />}
-            badges={<><Chip className="sy-val">{formatBytes(f.free)} free</Chip><Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip></>} />
+            badges={<>{sub(`${formatBytes(f.free)} free`)}<Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip></>} />
         ))}
         {containers ? containers.byCpu.map((c: any) => (
           <CompactRow key={`c-${c.id}`} lead={<div className="sy-lead sm"><ListOrdered /></div>} primary={c.name} primaryTitle={[c.image, c.status].filter(Boolean).join(' · ')}
             center={<span className="wh-flex" />}
-            badges={<><Chip tone={usageTone(c.cpu)} className="sy-val">{c.cpu}% CPU</Chip><Chip className="sy-val">{formatBytes(c.mem)}</Chip></>} />
+            badges={<>{sub(formatBytes(c.mem))}<Chip tone={usageTone(c.cpu)} className="sy-val">{c.cpu}% CPU</Chip></>} />
         )) : null}
       </AnimatedList>
     )

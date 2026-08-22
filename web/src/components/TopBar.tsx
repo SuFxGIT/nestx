@@ -175,8 +175,12 @@ export function TopBar() {
   }, [peek])
   useEffect(() => { setPeek(false) }, [route])
 
+  // while the dashboard is being edited the buttons stay put, so Done is
+  // always in reach; the checkmark hands them back to hover
+  const editing = editMode && route === 'dashboard'
+
   return (
-    <header className={'topbar' + (peek ? ' peek' : '')} style={style}>
+    <header className={'topbar' + (peek ? ' peek' : '') + (editing ? ' editing' : '')} style={style}>
       <div className="topbar-left">
         <a className="wordmark" href="#/" aria-label="NestX dashboard"><span className="wordmark-nest"><NestSvg /></span>Nest<span className="wordmark-x">X</span></a>
         <Greeting />

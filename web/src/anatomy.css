@@ -264,6 +264,7 @@ a { color: inherit; text-decoration: none; }
 /* .peek is the touch stand-in for :hover, set by a tap on the slot */
 .topbar:hover .topwidgets-info,
 .topbar.peek .topwidgets-info,
+.topbar.editing .topwidgets-info,
 .topbar-right:focus-within .topwidgets-info {
   opacity: 0;
   pointer-events: none;
@@ -350,6 +351,7 @@ a { color: inherit; text-decoration: none; }
 
 .topbar:hover .topnav,
 .topbar.peek .topnav,
+.topbar.editing .topnav,
 .topnav:focus-within {
   opacity: 1;
   transform: translateY(0);
@@ -1537,11 +1539,12 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 
 .sy-spark .base { stroke: var(--nx-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 
-.sy-fsrow { display: flex; align-items: center; gap: 8px; font-size: 11.5px; min-width: 0; }
-.sy-fsrow .name { flex: none; width: 26%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sy-fsrow .progressbar { flex: 1; min-width: 60px; }
-.sy-fsrow .num { flex: none; font-family: var(--nx-mono); font-size: 11px; color: var(--nx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sy-fsrow .num.pct { min-width: 3.5ch; text-align: right; color: var(--nx-text); }
+/* fixed columns, so the bars and the figures line up from row to row */
+.sy-fsrow { display: grid; grid-template-columns: minmax(0, 26%) minmax(60px, 1fr) 12ch 12ch 4ch; align-items: center; gap: 8px; font-size: 11.5px; min-width: 0; }
+.sy-fsrow .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sy-fsrow .progressbar { min-width: 0; }
+.sy-fsrow .num { font-family: var(--nx-mono); font-size: 11px; color: var(--nx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.sy-fsrow .num.pct { color: var(--nx-text); }
 .sy-fsrow.total { border-top: 1px solid var(--nx-line-soft); padding-top: 5px; margin-top: 2px; }
 .sy-fsrow.total .name { color: var(--nx-muted); }
 
@@ -1570,12 +1573,21 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 
 .sy-lead.sm svg { width: 13px; height: 13px; }
 
+/* value chips share one width so they form columns; .sy-gap holds a column
+   open on rows that have no secondary figure */
 .chip.sy-val {
   display: inline-flex;
   justify-content: center;
-  min-width: 78px;
+  min-width: 90px;
   font-variant-numeric: tabular-nums;
 }
+
+.sy-gap { display: inline-block; flex: none; min-width: 90px; }
+
+/* list view: the sub line is a grid, so every bar sits in the same column
+   whatever the length of the detail text beside it */
+.sy-row .wh-sub { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 42%); align-items: center; }
+.sy-row .wh-sub .progressbar { min-width: 0; }
 
 /* ticker: a mask, a track holding the chip set twice, and a linear loop to
    minus one copy. Each copy is at least as wide as the mask (measured into
