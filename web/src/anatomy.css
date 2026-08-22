@@ -1550,7 +1550,10 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
    half above that box where scrollHeight cannot see it */
 .widget-body.ticker { overflow: hidden; padding: 0; }
 
-.sy-ticker { overflow: hidden; width: 100%; padding: 9px 0; margin: auto 0; }
+/* flex: none is load-bearing: a mask with overflow hidden has a zero minimum
+   size as a flex item, so without it the body's zero-height measurement
+   shrinks the mask to nothing and the card fits to just its header */
+.sy-ticker { flex: none; overflow: hidden; width: 100%; padding: 9px 0; margin: auto 0; }
 
 .sy-track {
   display: flex;
