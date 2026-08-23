@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, CardAction } from '@/components/ui/card'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
@@ -81,113 +80,122 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
     }))
   }
 
+  // services grouped by what they are, each group its own grid
+  const groups = [
+    { id: 'media', label: 'Media', hint: 'Plex activity, requests, the arrs, downloads' },
+    { id: 'system', label: 'Network and system', hint: 'Speed history and host stats' },
+    { id: 'cloud', label: 'Cloud', hint: 'No URL, just a key' },
+  ]
+
   return (
-    <>
-      <p className="text-muted-foreground -mb-1 text-[13px]">
-        Point NestX at your services. Type one host, then use the copy button to fill it into every other URL, default ports are added for you.
+    <div className="flex flex-col gap-5">
+      <p className="text-muted-foreground text-[13px]">
+        Point NestX at your services. Type one host, then the copy button fills it into every other URL with the default ports.
       </p>
-      <div className="grid items-start gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        {SERVICES.map((service) => {
-          const d = draft.integrations[service.id]
-          const res = results[service.id]
-          return (
-            <Card key={service.id} size="sm">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <span
-                    className="grid size-6 shrink-0 place-items-center rounded font-mono text-xs font-bold"
-                    style={{ background: `color-mix(in srgb, ${service.color} 16%, transparent)`, color: service.color }}
-                  >
-                    {service.name[0]}
-                  </span>
-                  {service.name}
-                </CardTitle>
-                <CardDescription>{service.sub}</CardDescription>
-                <CardAction>
-                  <Badge variant="outline" className="font-mono">{service.fixedUrl ? 'cloud' : `:${service.port}`}</Badge>
-                </CardAction>
-              </CardHeader>
-              <CardContent>
-                {service.hint ? <p className="text-muted-foreground mb-3 text-xs leading-snug">{service.hint}</p> : null}
-                <FieldGroup className="gap-3">
-                  <Field>
-                    <FieldLabel htmlFor={`url-${service.id}`}>URL</FieldLabel>
-                    <InputGroup>
-                      <InputGroupInput
-                        id={`url-${service.id}`}
-                        type="url"
-                        value={d.url}
-                        spellCheck={false}
-                        autoComplete="off"
-                        className="font-mono text-[13px]"
-                        placeholder={service.fixedUrl || `http://192.168.1.100:${service.port}`}
-                        onChange={(e) => update(service.id, 'url', e.target.value)}
-                        onBlur={(e) => { if (!service.fixedUrl) update(service.id, 'url', normalizeUrlValue(service, e.target.value)) }}
-                      />
-                      {!service.fixedUrl && (
-                        <InputGroupAddon align="inline-end">
-                          <InputGroupButton
-                            aria-label="Use this host for every service"
-                            title={d.url.trim() ? 'Use this host for every service' : 'Type a host or IP first'}
-                            disabled={!d.url.trim()}
-                            onClick={() => propagateHost(service)}
-                          >
-                            <Copy />
-                          </InputGroupButton>
-                        </InputGroupAddon>
-                      )}
-                    </InputGroup>
-                  </Field>
-                  {service.basicAuth ? (
-                    <Field>
-                      <FieldLabel htmlFor={`user-${service.id}`}>Username (optional)</FieldLabel>
-                      <InputGroup>
-                        <InputGroupInput
-                          id={`user-${service.id}`}
-                          type="text"
-                          value={d.username || ''}
-                          spellCheck={false}
-                          autoComplete="off"
-                          className="font-mono text-[13px]"
-                          placeholder="glances"
-                          onChange={(e) => update(service.id, 'username', e.target.value.trim())}
-                        />
-                      </InputGroup>
-                    </Field>
-                  ) : null}
-                  <Field>
-                    <FieldLabel htmlFor={`key-${service.id}`}>{service.keyLabel}</FieldLabel>
-                    <InputGroup>
-                      <InputGroupInput
-                        id={`key-${service.id}`}
-                        type={reveal[service.id] ? 'text' : 'password'}
-                        value={d.apiKey}
-                        spellCheck={false}
-                        autoComplete="off"
-                        className="font-mono text-[13px]"
-                        placeholder="••••••••••••••••"
-                        onChange={(e) => update(service.id, 'apiKey', e.target.value.trim())}
-                      />
-                      <InputGroupAddon align="inline-end">
-                        <InputGroupButton
-                          aria-label={reveal[service.id] ? 'Hide key' : 'Show key'}
-                          title={reveal[service.id] ? 'Hide key' : 'Show key'}
-                          onClick={() => setReveal((r) => ({ ...r, [service.id]: !r[service.id] }))}
-                        >
-                          {reveal[service.id] ? <EyeOff /> : <Eye />}
-                        </InputGroupButton>
-                      </InputGroupAddon>
-                    </InputGroup>
-                  </Field>
-                  {service.options ? service.options.map((o: any) => {
-                    const value = (d.options && d.options[o.key]) || o.fallback
-                    return (
-                      <Field key={o.key} className={o.select ? 'w-56' : undefined}>
-                        <FieldLabel>{o.label}</FieldLabel>
-                        {o.select ? (
+      {groups.map((g) => {
+        const list = SERVICES.filter((svc) => (svc.group || 'media') === g.id)
+        if (!list.length) return null
+        return (
+          <section key={g.id} className="flex flex-col gap-2">
+            <div className="flex items-baseline gap-2">
+              <h3 className="text-[11px] font-semibold tracking-wider uppercase" style={{ color: 'var(--nx-faint)' }}>{g.label}</h3>
+              <span className="text-muted-foreground text-[11px]">{g.hint}</span>
+            </div>
+            <div className="grid items-start gap-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+              {list.map((service) => {
+                const d = draft.integrations[service.id]
+                const res = results[service.id]
+                const field = (label: string, control: any, key?: string) => (
+                  <div key={key || label} className="grid grid-cols-[40px_1fr] items-center gap-x-2">
+                    <span className="text-muted-foreground truncate text-[11px]" title={label}>{label}</span>
+                    {control}
+                  </div>
+                )
+                return (
+                  <Card key={service.id} size="sm" className="gap-2 py-2.5">
+                    <div className="flex items-center gap-2 px-3">
+                      <span
+                        className="grid size-5 shrink-0 place-items-center rounded font-mono text-[10px] font-bold"
+                        style={{ background: `color-mix(in srgb, ${service.color} 16%, transparent)`, color: service.color }}
+                      >
+                        {service.name[0]}
+                      </span>
+                      <span className="truncate text-[13px] font-medium">{service.name}</span>
+                      <span className="text-muted-foreground min-w-0 flex-1 truncate text-[11px]" title={service.sub}>{service.sub}</span>
+                      <Badge variant="outline" className="shrink-0 font-mono text-[10px]">{service.fixedUrl ? 'cloud' : `:${service.port}`}</Badge>
+                    </div>
+                    <div className="flex flex-col gap-1.5 px-3">
+                      {!service.fixedUrl ? field('URL', (
+                        <InputGroup className="h-8">
+                          <InputGroupInput
+                            id={`url-${service.id}`}
+                            type="url"
+                            value={d.url}
+                            spellCheck={false}
+                            autoComplete="off"
+                            className="font-mono text-[12px]"
+                            placeholder={`http://192.168.1.100:${service.port}`}
+                            aria-label={`${service.name} URL`}
+                            onChange={(e) => update(service.id, 'url', e.target.value)}
+                            onBlur={(e) => update(service.id, 'url', normalizeUrlValue(service, e.target.value))}
+                          />
+                          <InputGroupAddon align="inline-end">
+                            <InputGroupButton
+                              aria-label="Use this host for every service"
+                              title={d.url.trim() ? 'Use this host for every service' : 'Type a host or IP first'}
+                              disabled={!d.url.trim()}
+                              onClick={() => propagateHost(service)}
+                            >
+                              <Copy />
+                            </InputGroupButton>
+                          </InputGroupAddon>
+                        </InputGroup>
+                      )) : null}
+                      {service.basicAuth ? field('User', (
+                        <InputGroup className="h-8">
+                          <InputGroupInput
+                            id={`user-${service.id}`}
+                            type="text"
+                            value={d.username || ''}
+                            spellCheck={false}
+                            autoComplete="off"
+                            className="font-mono text-[12px]"
+                            placeholder="glances (optional)"
+                            aria-label={`${service.name} username`}
+                            onChange={(e) => update(service.id, 'username', e.target.value.trim())}
+                          />
+                        </InputGroup>
+                      )) : null}
+                      {field(service.basicAuth ? 'Pass' : service.keyLabel.includes('token') ? 'Key' : 'Key', (
+                        <InputGroup className="h-8">
+                          <InputGroupInput
+                            id={`key-${service.id}`}
+                            type={reveal[service.id] ? 'text' : 'password'}
+                            value={d.apiKey}
+                            spellCheck={false}
+                            autoComplete="off"
+                            className="font-mono text-[12px]"
+                            placeholder={service.keyLabel}
+                            aria-label={`${service.name} ${service.keyLabel}`}
+                            onChange={(e) => update(service.id, 'apiKey', e.target.value.trim())}
+                          />
+                          <InputGroupAddon align="inline-end">
+                            <InputGroupButton
+                              aria-label={reveal[service.id] ? 'Hide key' : 'Show key'}
+                              title={reveal[service.id] ? 'Hide key' : 'Show key'}
+                              onClick={() => setReveal((r) => ({ ...r, [service.id]: !r[service.id] }))}
+                            >
+                              {reveal[service.id] ? <EyeOff /> : <Eye />}
+                            </InputGroupButton>
+                          </InputGroupAddon>
+                        </InputGroup>
+                      ))}
+                      {service.options ? service.options.map((o: any) => {
+                        const value = (d.options && d.options[o.key]) || o.fallback
+                        return field(o.label, o.select ? (
                           <Select items={Object.fromEntries(o.values.map(([v]: [string, string]) => [v, REGION_NAMES.of(v) || v]))} value={value}
                             onValueChange={(v: any) => { if (v) updateOption(service.id, o.key, v) }}>
-                            <SelectTrigger className="w-full" aria-label={o.label}><SelectValue /></SelectTrigger>
+                            <SelectTrigger size="sm" className="w-full" aria-label={o.label} title={o.hint}><SelectValue /></SelectTrigger>
                             <SelectContent>
                               <SelectGroup>
                                 {o.values.map(([v]: [string, string]) => <SelectItem key={v} value={v}>{REGION_NAMES.of(v) || v}</SelectItem>)}
@@ -195,32 +203,32 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                             </SelectContent>
                           </Select>
                         ) : (
-                          <ToggleGroup variant="outline" size="sm" value={[value]} onValueChange={(v: any[]) => { if (v[0]) updateOption(service.id, o.key, v[0]) }}>
-                            {o.values.map(([v, label]: [string, string]) => <ToggleGroupItem key={v} value={v}>{label}</ToggleGroupItem>)}
+                          <ToggleGroup variant="outline" size="sm" value={[value]} title={o.hint} onValueChange={(v: any[]) => { if (v[0]) updateOption(service.id, o.key, v[0]) }}>
+                            {o.values.map(([v, label]: [string, string]) => <ToggleGroupItem key={v} value={v} className="text-[11px]">{label}</ToggleGroupItem>)}
                           </ToggleGroup>
-                        )}
-                        {o.hint ? <FieldDescription>{o.hint}</FieldDescription> : null}
-                      </Field>
-                    )
-                  }) : null}
-                </FieldGroup>
-              </CardContent>
-              <CardFooter className="justify-between gap-3">
-                <Button type="button" variant="outline" size="sm" disabled={res?.kind === 'testing'} onClick={() => test(service)}>
-                  {res?.kind === 'testing' ? <><Spinner data-icon="inline-start" />Testing…</> : 'Test connection'}
-                </Button>
-                <div className={'status min-w-0' + (res ? ` ${res.kind}` : '')}>
-                  <span className="egg" />
-                  <span className="msg">
-                    {res ? res.message : 'Not tested'}
-                    {res?.version ? <>, <span className="version">v{String(res.version).replace(/^v/i, '')}</span></> : null}
-                  </span>
-                </div>
-              </CardFooter>
-            </Card>
-          )
-        })}
-      </div>
-    </>
+                        ), o.key)
+                      }) : null}
+                      {service.hint ? <p className="text-muted-foreground text-[11px] leading-snug">{service.hint}</p> : null}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3">
+                      <div className={'status min-w-0' + (res ? ` ${res.kind}` : '')}>
+                        <span className="egg" />
+                        <span className="msg truncate">
+                          {res ? res.message : 'Not tested'}
+                          {res?.version ? <>, <span className="version">v{String(res.version).replace(/^v/i, '')}</span></> : null}
+                        </span>
+                      </div>
+                      <Button type="button" variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs" disabled={res?.kind === 'testing'} onClick={() => test(service)}>
+                        {res?.kind === 'testing' ? <><Spinner data-icon="inline-start" />Testing…</> : 'Test'}
+                      </Button>
+                    </div>
+                  </Card>
+                )
+              })}
+            </div>
+          </section>
+        )
+      })}
+    </div>
   )
 }
