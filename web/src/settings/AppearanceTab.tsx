@@ -337,14 +337,14 @@ function CardsSection() {
           <Slider min={0} max={90} step={1} value={transparency}
             onValueChange={(v: any) => previewAppearance({ card: { ...cur, opacity: 100 - scalar(v) } })}
             onValueCommitted={(v: any) => saveThemeAppearance({ card: { ...cur, opacity: 100 - scalar(v) } })} />
-          <FieldDescription>How much of the page shows through the cards, their headers, and the rows inside them. Text and badges stay solid.</FieldDescription>
+          <FieldDescription>How much of the page shows through the cards, their headers, the rows inside them, and the dashboard tab strip. Text and badges stay solid.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel>Blur <span className="text-muted-foreground font-mono text-xs">{num(cur.blur, 0)}px</span></FieldLabel>
           <Slider min={0} max={30} step={1} value={num(cur.blur, 0)}
             onValueChange={(v: any) => previewAppearance({ card: { ...cur, blur: scalar(v) } })}
             onValueCommitted={(v: any) => saveThemeAppearance({ card: { ...cur, blur: scalar(v) } })} />
-          <FieldDescription>Softens whatever shows through a transparent card. Does nothing at 0% transparency.</FieldDescription>
+          <FieldDescription>Softens whatever shows through a transparent card or tab strip. Does nothing at 0% transparency.</FieldDescription>
         </Field>
         <CardPreview />
       </CardContent>

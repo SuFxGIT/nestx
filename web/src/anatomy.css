@@ -1374,8 +1374,14 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   gap: 3px;
   margin-bottom: 10px;
   padding: 3px;
-  background: var(--nx-surface);
+  /* the strip is card chrome: it follows the card transparency and blur */
+  background: color-mix(in srgb, var(--nx-surface) calc(var(--nx-card-alpha) * 100%), transparent);
   border: 1px solid var(--nx-line-soft);
+}
+
+html.card-blur .dash-tabs {
+  -webkit-backdrop-filter: blur(var(--nx-card-blur, 0px));
+  backdrop-filter: blur(var(--nx-card-blur, 0px));
 }
 
 .dash-tab {
@@ -1396,7 +1402,7 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.dash-tab:hover { color: var(--nx-text); background: var(--nx-surface-2); }
+.dash-tab:hover { color: var(--nx-text); background: color-mix(in srgb, var(--nx-surface-2) calc(var(--nx-card-alpha) * 100%), transparent); }
 
 .dash-tab.active { color: var(--nx-accent); background: var(--nx-accent-soft); }
 
