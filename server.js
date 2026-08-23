@@ -1976,8 +1976,16 @@ app.get('/api/bookmark-icon/:id', (req, res) => {
   res.status(404).end();
 });
 
+// what is running: the package version, the commit the image was built from,
+// and when (both stamped into the image by the workflow; "dev" when run from a checkout)
+const ABOUT = {
+  version: pkg.version,
+  build: String(process.env.NESTX_BUILD || 'dev').slice(0, 7),
+  builtAt: Date.parse(process.env.NESTX_BUILD_DATE || '') || null,
+};
+
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', app: 'NestX', version: pkg.version });
+  res.json({ status: 'ok', app: 'NestX', ...ABOUT });
 });
 
 app.get('/api/config', (req, res) => {
@@ -1987,7 +1995,7 @@ app.get('/api/config', (req, res) => {
     const entry = cfg.appearance.byTheme[id];
     if (entry) entry.background.dynamicInfo = state[id] || null;
   }
-  res.json(cfg);
+  res.json({ ...cfg, about: ABOUT });
 });
 
 // Merges only the top-level sections present in the body: integrations, tasks, layout.

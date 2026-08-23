@@ -348,6 +348,19 @@ function tabFromHash(): string {
   return m && NAV.some((n) => n.id === m[1]) ? m[1] : 'general'
 }
 
+// Which NestX this is: package version, the commit the image was built from,
+// and the build date, stamped in by the image workflow.
+function About() {
+  const about = useStore((s) => (s.config as any).about)
+  if (!about) return null
+  const built = about.builtAt ? new Date(about.builtAt).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : null
+  return (
+    <p className="text-muted-foreground mt-2 font-mono text-[11px]">
+      NestX {about.version} · build {about.build}{built ? ` · ${built}` : ''}
+    </p>
+  )
+}
+
 export function SettingsPage() {
   const booted = useStore((s) => s.booted)
   const [tab, setTabState] = useState<string>(tabFromHash)
@@ -401,6 +414,7 @@ export function SettingsPage() {
           {tab === 'widgets' && <WidgetsTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
           {tab === 'tasks' && <TasksTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
           {tab === 'appearance' && <AppearanceTab />}
+          <About />
         </div>
       </div>
       {dirty && (

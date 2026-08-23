@@ -17,6 +17,12 @@ COPY server.js ./
 COPY public ./public
 COPY --from=webbuild /web/dist ./web/dist
 
+# stamped by the workflow so Settings can say which build is running
+ARG GIT_SHA=dev
+ARG BUILD_DATE=
+ENV NESTX_BUILD=$GIT_SHA
+ENV NESTX_BUILD_DATE=$BUILD_DATE
+
 ENV NODE_ENV=production
 ENV PORT=6910
 
