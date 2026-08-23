@@ -485,6 +485,16 @@ export function formatMbps(mbps: number): string {
 }
 
 // Glances reports bytes; the array alone is past what formatSizeMb can say.
+// "12.3/30.5 GB": a used-of-total pair in the total's unit, for narrow chips
+export function formatBytesOf(used: number, total: number): string {
+  const t = formatBytes(total)
+  const unit = t.split(' ')[1]
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+  const div = Math.pow(1024, Math.max(0, units.indexOf(unit)))
+  const u = Math.max(0, Number(used) || 0) / div
+  return `${unit === 'B' || unit === 'KB' ? Math.round(u) : u.toFixed(1)}/${t}`
+}
+
 export function formatBytes(n: number): string {
   const v = Math.max(0, Number(n) || 0)
   if (v < 1024) return `${Math.round(v)} B`

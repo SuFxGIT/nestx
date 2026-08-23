@@ -18,7 +18,7 @@ import { flushLayoutSave } from '@/lib/layout'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
   formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS, TMDB_REGIONS,
-  formatBytes, formatRate, formatUptime, usageColor, usageTone, searchTarget, seerrLink,
+  formatBytes, formatBytesOf, formatRate, formatUptime, usageColor, usageTone, searchTarget, seerrLink,
   currentDashboards, saveDashboards, placeInLayout, uid, DEFAULT_CARD_SIZE,
 } from '@/lib/store'
 
@@ -1599,13 +1599,13 @@ function systemRows(cardId: string, d: any): SysRow[] {
   }
   if (sysOn(cardId, 'showMem') && d.mem) {
     rows.push({
-      key: 'mem', label: 'Memory', Icon: MemoryStick, value: `${Math.round(d.mem.percent)}%`, value2: `of ${formatBytes(d.mem.total)}`,
+      key: 'mem', label: 'Memory', Icon: MemoryStick, value: `${Math.round(d.mem.percent)}%`, value2: formatBytesOf(d.mem.used, d.mem.total),
       detail: `${formatBytes(d.mem.used)} of ${formatBytes(d.mem.total)}`,
       pct: d.mem.percent, series: [{ key: 'mem', color: usageColor(d.mem.percent) }], max: 100,
     })
     if (d.swap) {
       rows.push({
-        key: 'swap', label: 'Swap', Icon: MemoryStick, value: `${Math.round(d.swap.percent)}%`, value2: `of ${formatBytes(d.swap.total)}`,
+        key: 'swap', label: 'Swap', Icon: MemoryStick, value: `${Math.round(d.swap.percent)}%`, value2: formatBytesOf(d.swap.used, d.swap.total),
         detail: `${formatBytes(d.swap.used)} of ${formatBytes(d.swap.total)}`,
         pct: d.swap.percent, series: [{ key: 'swap', color: usageColor(d.swap.percent) }], max: 100,
       })
@@ -1839,7 +1839,7 @@ function SystemBody() {
         {fs.map((f) => (
           <CompactRow key={`fs-${f.mount}`} lead={<div className="sy-lead sm"><HardDrive /></div>} primary={f.mount} primaryTitle={`${formatBytes(f.used)} of ${formatBytes(f.size)}`}
             center={<span className="wh-flex" />}
-            badges={<>{sub(`${formatBytes(f.free)} free`)}<Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip></>} />
+            badges={<>{sub(formatBytesOf(f.used, f.size))}<Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip></>} />
         ))}
         {containers ? containers.byCpu.map((c: any) => (
           <CompactRow key={`c-${c.id}`} lead={<div className="sy-lead sm"><ListOrdered /></div>} primary={c.name} primaryTitle={[c.image, c.status].filter(Boolean).join(' · ')}

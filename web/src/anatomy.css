@@ -1644,11 +1644,11 @@ html.card-blur .dash-tabs {
 .chip.sy-val {
   display: inline-flex;
   justify-content: center;
-  min-width: 90px;
+  min-width: 96px;
   font-variant-numeric: tabular-nums;
 }
 
-.sy-gap { display: inline-block; flex: none; min-width: 90px; }
+.sy-gap { display: inline-block; flex: none; min-width: 96px; }
 
 /* list view: the sub line is a grid, so every bar sits in the same column
    whatever the length of the detail text beside it */
