@@ -987,6 +987,68 @@ function seerrTitle(r) {
   return null;
 }
 
+// The TMDB id behind a Plex item, so a poster can open its exact Seerr page.
+// Tautulli's lists only carry Plex guids; get_metadata has the guids list with
+// tmdb://<id>. For an episode or season the series is what Seerr knows, so the
+// series' key is looked up. One call per new key, remembered afterwards.
+const tmdbIdCache = new Map();
+const TMDB_ID_CACHE_MAX = 3000;
+
+function tmdbFromGuids(guids) {
+  for (const g of Array.isArray(guids) ? guids : []) {
+    const m = /^tmdb:\/\/(\d+)/.exec(String(g));
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+async function tautulliTmdbId(integration, ratingKey) {
+  const key = String(ratingKey || '');
+  if (!key) return null;
+  const cacheKey = `${integration.url}|${key}`;
+  if (tmdbIdCache.has(cacheKey)) return tmdbIdCache.get(cacheKey);
+  let id = null;
+  try {
+    const { res, json } = await request(
+      `${normalizeUrl(integration.url)}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_metadata&rating_key=${encodeURIComponent(key)}`,
+      { timeoutMs: 8000 }
+    );
+    const data = res.ok && json && json.response && json.response.data;
+    if (data) id = tmdbFromGuids(data.guids);
+  } catch {}
+  if (tmdbIdCache.size >= TMDB_ID_CACHE_MAX) tmdbIdCache.delete(tmdbIdCache.keys().next().value);
+  tmdbIdCache.set(cacheKey, id);
+  return id;
+}
+
+// Which Plex key names the thing Seerr knows: the movie itself, or the series
+// behind an episode or season. Music has no Seerr page.
+function seerrKeyOf(raw) {
+  const mt = raw.media_type;
+  if (mt === 'movie') return { key: raw.rating_key, type: 'movie' };
+  if (mt === 'show') return { key: raw.rating_key, type: 'tv' };
+  if (mt === 'season') return { key: raw.parent_rating_key, type: 'tv' };
+  if (mt === 'episode') return { key: raw.grandparent_rating_key, type: 'tv' };
+  return null;
+}
+
+// Adds tmdbId and seerrType to mapped items, a few lookups at a time.
+async function attachTmdbIds(integration, raws, items) {
+  const pending = raws.map((raw, i) => ({ raw, item: items[i], target: seerrKeyOf(raw) })).filter((x) => x.target && x.target.key);
+  for (const x of pending) x.item.seerrType = x.target.type;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < pending.length) {
+      const x = pending[cursor++];
+      // the list itself sometimes carries the guids; spare the call when it does
+      const direct = x.raw.media_type === 'movie' || x.raw.media_type === 'show' ? tmdbFromGuids(x.raw.guids) : null;
+      x.item.tmdbId = direct || await tautulliTmdbId(integration, x.target.key);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
+  return items;
+}
+
 function mapHistoryItem(h) {
   let title = h.full_title || h.title;
   if (h.media_type === 'episode') {
@@ -1132,7 +1194,8 @@ const TASKS = {
       if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
       const r = json && json.response;
       if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
-      const items = ((r.data && r.data.recently_added) || []).map(mapRecentItem);
+      const raws = (r.data && r.data.recently_added) || [];
+      const items = await attachTmdbIds(integration, raws, raws.map(mapRecentItem));
       return { items };
     },
   },
@@ -1155,8 +1218,8 @@ const TASKS = {
       if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
       const r = json && json.response;
       if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
-      const items = ((r.data && r.data.data) || [])
-        .map(mapHistoryItem)
+      const raws = (r.data && r.data.data) || [];
+      const items = (await attachTmdbIds(integration, raws, raws.map(mapHistoryItem)))
         .sort((a, b) => b.watchedAt - a.watchedAt)
         .slice(0, 90);
       return { items };
