@@ -21,7 +21,6 @@ function ThemeSection() {
     <Card size="sm">
       <CardHeader>
         <CardTitle>Theme</CardTitle>
-        <CardDescription>Themes restyle everything, dashboard, cards, and these settings pages. Picking one applies and saves it instantly, and each theme keeps its own background and top bar.</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
@@ -98,9 +97,6 @@ function ThemeScope({ title, section }: { title: string; section: 'background' |
   return (
     <CardHeader>
       <CardTitle>{title} <span className="text-muted-foreground font-normal">· {name}</span></CardTitle>
-      <CardDescription>
-        {name}'s own {title.toLowerCase()}.{other ? ` ${other.name} keeps the one you set there.` : ''}
-      </CardDescription>
       {other ? (
         <CardAction>
           <Button variant="outline" size="sm" title={`Take ${other.name}'s ${title.toLowerCase()} for ${name}`}
@@ -156,7 +152,7 @@ function BackgroundSection() {
           <ToggleGroupItem value="image">Image</ToggleGroupItem>
         </ToggleGroup>
 
-        {cur.type === 'theme' && <FieldDescription>Uses the theme’s own background color.</FieldDescription>}
+        {cur.type === 'theme' && null}
         {cur.type === 'color' && (
           <div className="flex flex-wrap items-end gap-3">
             <ColorSwatchInput id="bg-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })} onPreview={(v) => live({ ...cur, color: v })} />
@@ -201,7 +197,7 @@ function BackgroundSection() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <div className="text-[13px] font-medium">Pick a picture for me</div>
-                <p className="text-muted-foreground text-xs">One picture at a time, replaced on the Background picture task’s schedule</p>
+                <p className="text-muted-foreground text-xs">Replaced by the Background picture task</p>
               </div>
               <Switch checked={dyn.enabled} disabled={fetching} onCheckedChange={(v: boolean) => commitDynamic({ enabled: v })} />
             </div>
@@ -231,14 +227,13 @@ function BackgroundSection() {
                     <RotateCcw data-icon="inline-start" />{fetching ? 'Fetching…' : 'New picture now'}
                   </Button>
                 </div>
-                <FieldDescription>
-                  {fetching ? 'Fetching a picture…'
-                    : info?.error ? <span className="text-destructive">{info.error}</span>
-                    : info?.credit ? <>{info.link ? <a className="underline" href={info.link} target="_blank" rel="noopener">{info.credit}</a> : info.credit}{info.fetchedAt ? `, fetched ${new Date(info.fetchedAt).toLocaleString()}` : ''}. Next one on the <a className="underline" href="#/settings/tasks">task</a>’s schedule, daily by default.</>
-                    : dyn.source === 'bing' ? 'Bing’s picture of the day. Changes once a day, no categories.'
-                    : dyn.source === 'picsum' ? 'A random Unsplash photo each run, no categories.'
-                    : 'A random pick from this month’s top wallpapers in the category, each run.'}
-                </FieldDescription>
+                {fetching || info?.error || info?.credit ? (
+                  <FieldDescription>
+                    {fetching ? 'Fetching…'
+                      : info?.error ? <span className="text-destructive">{info.error}</span>
+                      : <>{info.link ? <a className="underline" href={info.link} target="_blank" rel="noopener">{info.credit}</a> : info.credit}{info.fetchedAt ? `, ${new Date(info.fetchedAt).toLocaleDateString()}` : ''}</>}
+                  </FieldDescription>
+                ) : null}
               </div>
             ) : (
             <div className="grid gap-4 sm:grid-cols-2">
@@ -246,7 +241,6 @@ function BackgroundSection() {
                 <FieldLabel htmlFor="bg-url">Image URL</FieldLabel>
                 <Input id="bg-url" key={cur.url} type="url" defaultValue={cur.url} placeholder="https://example.com/wallpaper.jpg" spellCheck={false}
                   onBlur={(e) => commit({ ...cur, url: e.target.value.trim() })} />
-                <FieldDescription>The image loads in your browser, so any URL your devices can reach works.</FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="bg-file">Or upload an image</FieldLabel>
@@ -266,9 +260,7 @@ function BackgroundSection() {
                     if (result.ok && result.url) commit({ ...cur, url: result.url })
                     else setUploadError(result.error || 'Upload failed')
                   }} />
-                <FieldDescription>
-                  {uploading ? 'Uploading…' : 'Stored in NestX’s data folder, a new upload replaces the old one.'}
-                </FieldDescription>
+                {uploading ? <FieldDescription>Uploading…</FieldDescription> : null}
                 {uploadError ? <p className="text-destructive text-sm">{uploadError}</p> : null}
               </Field>
             </div>
@@ -290,7 +282,6 @@ function BackgroundSection() {
                     onPreview={(v) => live({ ...cur, imageBg: v })} />
                 ) : null}
               </div>
-              <FieldDescription>This color shows through when opacity is lowered, and fills the screen while the image loads.</FieldDescription>
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
@@ -339,8 +330,6 @@ function TopbarSection() {
           <ToggleGroupItem value="color">Color</ToggleGroupItem>
           <ToggleGroupItem value="transparent">Transparent</ToggleGroupItem>
         </ToggleGroup>
-        {cur.style === 'theme' && <FieldDescription>A translucent strip of the theme’s ground color.</FieldDescription>}
-        {cur.style === 'transparent' && <FieldDescription>The top bar disappears into the background; only its contents remain.</FieldDescription>}
         {cur.style === 'color' && (
           <ColorSwatchInput id="tb-color" label="Color" value={cur.color} onCommit={(v) => commit({ ...cur, color: v })}
             onPreview={(v) => previewAppearance({ topbar: { ...cur, color: v } })} />
@@ -348,7 +337,6 @@ function TopbarSection() {
         <div className="flex items-center justify-between gap-4">
           <div>
             <div className="text-[13px] font-medium">Blur</div>
-            <p className="text-muted-foreground text-xs">Blur whatever scrolls behind the top bar</p>
           </div>
           <Switch checked={cur.blur} onCheckedChange={(v: boolean) => commit({ ...cur, blur: v })} />
         </div>
@@ -371,8 +359,6 @@ function CardPreview() {
         opacity: isImage ? num(bg.opacity, 100) / 100 : undefined,
         filter: isImage && bg.blur ? `blur(${Math.min(8, bg.blur / 3)}px)` : undefined,
       }} />
-      {/* shapes under the card: a flat color has nothing for transparency or blur to show */}
-      <div className="ap-preview-art" />
       <div className="ap-card">
         <div className="ap-card-head">
           <span className="widget-title">Active streams</span>
@@ -399,14 +385,13 @@ function CardsSection() {
           <Slider min={0} max={90} step={1} value={transparency}
             onValueChange={(v: any) => previewAppearance({ card: { ...cur, opacity: 100 - scalar(v) } })}
             onValueCommitted={(v: any) => saveThemeAppearance({ card: { ...cur, opacity: 100 - scalar(v) } })} />
-          <FieldDescription>How much of the page shows through the cards, their headers, the rows inside them, and the dashboard tab strip. Text and badges stay solid.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel>Blur <span className="text-muted-foreground font-mono text-xs">{num(cur.blur, 0)}px</span></FieldLabel>
           <Slider min={0} max={30} step={1} value={num(cur.blur, 0)}
             onValueChange={(v: any) => previewAppearance({ card: { ...cur, blur: scalar(v) } })}
             onValueCommitted={(v: any) => saveThemeAppearance({ card: { ...cur, blur: scalar(v) } })} />
-          <FieldDescription>Softens whatever shows through a transparent card or tab strip. Does nothing at 0% transparency.</FieldDescription>
+          <FieldDescription>Needs some transparency</FieldDescription>
         </Field>
         <CardPreview />
       </CardContent>

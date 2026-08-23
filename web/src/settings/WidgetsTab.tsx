@@ -31,10 +31,8 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
 
   return (
     <>
-      <p className="text-muted-foreground -mb-1 text-[13px]">Widgets live in the top bar on every page. Flip one on, tune it, then save.</p>
-
       <div className="flex max-w-3xl flex-col gap-3">
-      <WidgetCard title="Search bar" description="Type, press Enter, and the search opens in a new tab"
+      <WidgetCard title="Search bar" description="Opens results in a new tab"
         enabled={w.search.enabled} onToggle={(v) => patch('search', { enabled: v })}>
         <FieldGroup className="gap-3">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -49,11 +47,11 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
                 onChange={(e) => patch('search', { placeholder: e.target.value })} />
             </Field>
           </div>
-          <FieldDescription>Search terms are appended to the URL, or replace {'{query}'} if it appears.</FieldDescription>
+          <FieldDescription>Terms are appended, or replace {'{query}'}</FieldDescription>
         </FieldGroup>
       </WidgetCard>
 
-      <WidgetCard title="Weather" description="Current conditions from Open-Meteo, no API key needed"
+      <WidgetCard title="Weather" description="From Open-Meteo, no key needed"
         enabled={w.weather.enabled} onToggle={(v) => patch('weather', { enabled: v })}>
         <div className="flex flex-wrap items-end gap-4">
           <Field className="min-w-56 flex-1">
@@ -71,7 +69,7 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
         </div>
       </WidgetCard>
 
-      <WidgetCard title="Date & time" description="A clock in the top bar; Auto follows your device's format"
+      <WidgetCard title="Date & time" description="A clock in the top bar"
         enabled={w.datetime.enabled} onToggle={(v) => patch('datetime', { enabled: v })}>
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-6">
@@ -97,12 +95,12 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
               <ToggleGroupItem value="iso">2026-08-20</ToggleGroupItem>
               <ToggleGroupItem value="none">No date</ToggleGroupItem>
             </ToggleGroup>
-            <FieldDescription>Auto and the numeric form follow your device's language and order.</FieldDescription>
+            null
           </Field>
         </div>
       </WidgetCard>
 
-      <WidgetCard title="Greeting" description="A line of your own next to the wordmark, also editable right in the top bar while editing the dashboard"
+      <WidgetCard title="Greeting" description="Your own line beside the wordmark"
         enabled={w.greeting.enabled} onToggle={(v) => patch('greeting', { enabled: v })}>
         <div className="flex flex-col gap-4">
           <Field>

@@ -63,7 +63,7 @@ function SearchBarDialog({ bar, onClose }: { bar: SearchBar | null; onClose: () 
             <Input id="sb-url" autoFocus type="url" value={url} placeholder="https://www.google.com/search?q=" spellCheck={false}
               onChange={(e) => { setUrl(e.target.value); setError('') }}
               onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
-            <FieldDescription>Search terms are appended to the URL, or replace {'{query}'} if it appears.</FieldDescription>
+            <FieldDescription>Terms are appended, or replace {'{query}'}</FieldDescription>
             {error ? <p className="text-destructive text-sm">{error}</p> : null}
           </Field>
           <Field>
@@ -180,7 +180,7 @@ function WebPageDialog({ page, onClose }: { page: { id: string; url: string } | 
             <Input id="wp-url" autoFocus type="url" value={url} placeholder="https://grafana.local/d/home" spellCheck={false}
               onChange={(e) => { setUrl(e.target.value); setError('') }}
               onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
-            <FieldDescription>The page loads in your browser inside the card. Some sites refuse to be embedded and stay blank.</FieldDescription>
+            <FieldDescription>Some sites refuse to be embedded</FieldDescription>
             {error ? <p className="text-destructive text-sm">{error}</p> : null}
           </Field>
           {!editing ? (
@@ -283,14 +283,14 @@ function BookmarkDialog({ bm, onClose }: { bm: any | null; onClose: () => void }
             <Field className="flex-1">
               <FieldLabel htmlFor="bm-icon">Icon</FieldLabel>
               <Input ref={fileRef} id="bm-icon" type="file" accept="image/*" onChange={(e) => pickFile(e.target.files?.[0])} />
-              <FieldDescription>PNG, JPEG, WebP, GIF, or ICO, stored in NestX’s data folder.</FieldDescription>
+              <FieldDescription>PNG, JPEG, WebP, GIF, or ICO</FieldDescription>
             </Field>
             {(icon || preview) ? <Button variant="ghost" size="sm" onClick={clearIcon}>Remove icon</Button> : null}
           </div>
           <div className="flex items-center justify-between gap-6">
             <div>
               <div className="text-[13px] font-medium">Show name</div>
-              <p className="text-muted-foreground text-xs">Display the bookmark's name under its icon on the dashboard</p>
+              <p className="text-muted-foreground text-xs">Name under the icon</p>
             </div>
             <Switch checked={showName} onCheckedChange={(v: boolean) => setShowName(v)} />
           </div>
@@ -360,7 +360,6 @@ export function DashboardTab() {
       <Card size="sm">
         <CardHeader>
           <CardTitle>Tabs</CardTitle>
-          <CardDescription>Dashboard tabs appear as a strip above the grid.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
           {dashboards.map((d, index) => (
@@ -389,7 +388,7 @@ export function DashboardTab() {
       <Card size="sm">
         <CardHeader>
           <CardTitle>Bookmarks</CardTitle>
-          <CardDescription>An icon-and-link tile you can place on any tab. It opens in a new browser tab.</CardDescription>
+          <CardDescription>An icon and a link, opens in a new tab</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {bookmarks.map((bm) => (
@@ -442,7 +441,7 @@ export function DashboardTab() {
       <Card size="sm">
         <CardHeader>
           <CardTitle>Web pages</CardTitle>
-          <CardDescription>A page embedded live inside a card. Add as many as you like, each with its own URL.</CardDescription>
+          <CardDescription>A page embedded in a card</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {webPages.map((p) => (
@@ -474,7 +473,7 @@ export function DashboardTab() {
       <Card size="sm">
         <CardHeader>
           <CardTitle>Search bars</CardTitle>
-          <CardDescription>A search box in a card, results open in a new tab. Each one can point at a different engine.</CardDescription>
+          <CardDescription>A search box in a card</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {searchBars.map((b) => (

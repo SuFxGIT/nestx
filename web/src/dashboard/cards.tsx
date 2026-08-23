@@ -62,7 +62,6 @@ export function ViewModeField({ cardId, modes, fallback, hint }: { cardId: strin
       <ToggleGroup variant="outline" size="sm" value={[mode]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { viewMode: v[0] }) }}>
         {modes.map((m) => <ToggleGroupItem key={m.value} value={m.value}>{m.label}</ToggleGroupItem>)}
       </ToggleGroup>
-      <FieldDescription>{hint}</FieldDescription>
     </Field>
   )
 }
@@ -1071,13 +1070,12 @@ export function CommonCardSettings() {
         <FieldLabel htmlFor="cc-title">Card title</FieldLabel>
         <Input id="cc-title" key={title} defaultValue={title} maxLength={40} placeholder={def.title} spellCheck={false}
           onBlur={(e) => { const v = e.target.value.trim().slice(0, 40); if (v !== title) saveCardSettings(cardId, { title: v }) }} />
-        <FieldDescription>Shown in the header instead of "{def.title}", handy when a tab holds this card more than once.</FieldDescription>
       </Field>
       <Field orientation="horizontal">
         <FieldLabel htmlFor="cc-head">Hide header</FieldLabel>
         <Switch id="cc-head" checked={hideHeader} onCheckedChange={(v: boolean) => saveCardSettings(cardId, { hideHeader: v })} />
       </Field>
-      <FieldDescription>The header comes back while you edit the dashboard.</FieldDescription>
+      <FieldDescription>Shown again while editing</FieldDescription>
     </>
   )
 }
@@ -1104,7 +1102,7 @@ function SearchSettings() {
         <FieldLabel htmlFor="sh-url">Search URL</FieldLabel>
         <Input id="sh-url" key={url} type="url" defaultValue={url} placeholder="https://www.google.com/search?q=" spellCheck={false}
           onBlur={(e) => saveCardSettings(cardId, { url: e.target.value.trim() })} />
-        <FieldDescription>Search terms are appended to the URL, or replace {'{query}'} if it appears. Results open in a new tab.</FieldDescription>
+        <FieldDescription>Terms are appended, or replace {'{query}'}</FieldDescription>
       </Field>
       <Field>
         <FieldLabel htmlFor="sh-ph">Placeholder text</FieldLabel>
@@ -1134,7 +1132,7 @@ function IframeSettings() {
         <FieldLabel htmlFor="if-url">Web page URL</FieldLabel>
         <Input id="if-url" key={url} type="url" defaultValue={url} placeholder="https://grafana.local/d/home" spellCheck={false}
           onBlur={(e) => saveCardSettings(cardId, { url: e.target.value.trim() })} />
-        <FieldDescription>The page loads in your browser inside the card, so any URL your devices can reach works. Some sites refuse to be embedded and stay blank.</FieldDescription>
+        <FieldDescription>Some sites refuse to be embedded</FieldDescription>
       </Field>
     </FieldGroup>
   )
@@ -1315,7 +1313,7 @@ function IntegrationNote({ service, what }: { service: string; what: string }) {
   const name = SERVICES.find((s) => s.id === service)?.name || service
   return (
     <FieldDescription>
-      {what} is set in <a className="underline" href="#/settings/integrations">Settings → Integrations → {name}</a> and shared by every card fed by it.
+      {what} is set in <a className="underline" href="#/settings/integrations">Settings → Integrations → {name}</a>
     </FieldDescription>
   )
 }
@@ -1396,7 +1394,6 @@ function CalendarSettings() {
           <ToggleGroupItem value="5">5 days</ToggleGroupItem>
           <ToggleGroupItem value="7">1 week</ToggleGroupItem>
         </ToggleGroup>
-        <FieldDescription>Recent releases stay on the card; today's are highlighted.</FieldDescription>
       </Field>
       <Field>
         <FieldLabel>Movie releases to show</FieldLabel>
@@ -1408,7 +1405,6 @@ function CalendarSettings() {
             </div>
           ))}
         </div>
-        <FieldDescription>Series episodes always show; several episodes of one series on the same day fold into one entry.</FieldDescription>
       </Field>
       <FitField cardId={cardId} />
     </FieldGroup>
@@ -1430,7 +1426,6 @@ function ShowcaseSettings() {
           <ToggleGroupItem value="plain">Fit</ToggleGroupItem>
           <ToggleGroupItem value="fill">Fill</ToggleGroupItem>
         </ToggleGroup>
-        <FieldDescription>Fit always shows the whole poster; Fit + blur fills the rest of the card with a soft copy of the art. Fill crops the poster to cover the card.</FieldDescription>
       </Field>
       <Field>
         <FieldLabel>Animate every</FieldLabel>
@@ -1450,9 +1445,6 @@ function ShowcaseSettings() {
         <FieldLabel htmlFor="pin-streams">Pin active streams</FieldLabel>
         <Switch id="pin-streams" checked={pin} onCheckedChange={(v: boolean) => saveCardSettings(cardId, { pinStreams: v })} />
       </Field>
-      <FieldDescription>
-        While something is playing, the showcase features it, with several streams it rotates between them. Otherwise it shows upcoming releases.
-      </FieldDescription>
     </FieldGroup>
   )
 }
@@ -1865,7 +1857,6 @@ function SystemSettings() {
         <Slider min={0} max={100} step={1} value={liveOpacity ?? opacity}
           onValueChange={(v: any) => setLiveOpacity(Array.isArray(v) ? v[0] : v)}
           onValueCommitted={(v: any) => { const n = Array.isArray(v) ? v[0] : v; setLiveOpacity(null); saveCardSettings(cardId, { graphOpacity: Number(n) }) }} />
-        <FieldDescription>How solid the area under each sparkline is.</FieldDescription>
       </Field>
       <Field>
         <FieldLabel>Ticker speed</FieldLabel>
@@ -1897,13 +1888,13 @@ function SystemSettings() {
         <FieldLabel htmlFor="sy-mounts">Storage mounts</FieldLabel>
         <Input id="sy-mounts" key={fsMounts} defaultValue={fsMounts} placeholder="/mnt/user, /mnt/cache" spellCheck={false}
           onBlur={(e) => { const v = e.target.value.trim(); if (v !== fsMounts) refetch({ fsMounts: v }) }} />
-        <FieldDescription>Comma separated. Empty shows the Unraid array, cache, and disks, or every mount on other hosts.</FieldDescription>
+        <FieldDescription>Comma separated; empty means array, cache, and disks</FieldDescription>
       </Field>
       <Field>
         <FieldLabel htmlFor="sy-iface">Network interface</FieldLabel>
         <Input id="sy-iface" key={iface} defaultValue={iface} placeholder="busiest real interface" spellCheck={false}
           onBlur={(e) => { const v = e.target.value.trim(); if (v !== iface) refetch({ netInterface: v }) }} />
-        <FieldDescription>Leave empty to follow whichever interface moves the most traffic.</FieldDescription>
+        <FieldDescription>Empty follows the busiest interface</FieldDescription>
       </Field>
       <FitField cardId={cardId} />
     </FieldGroup>

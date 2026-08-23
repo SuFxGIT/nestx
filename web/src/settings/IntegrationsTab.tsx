@@ -89,9 +89,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-muted-foreground text-[13px]">
-        Point NestX at your services. Type one host, then the copy button fills it into every other URL with the default ports.
-      </p>
+      <p className="text-muted-foreground text-[13px]">Type one host, the copy button fills the rest.</p>
       {groups.map((g) => {
         const list = SERVICES.filter((svc) => (svc.group || 'media') === g.id)
         if (!list.length) return null

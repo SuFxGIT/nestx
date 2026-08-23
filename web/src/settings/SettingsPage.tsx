@@ -76,7 +76,6 @@ function GeneralTab() {
     <Card size="sm" className="max-w-3xl">
       <CardHeader>
         <CardTitle>General</CardTitle>
-        <CardDescription>Behavior that applies across the whole app.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <SettingRow title="Show scroll bars" dimmed={general.cardScroll === false}
@@ -87,14 +86,14 @@ function GeneralTab() {
             onCheckedChange={(v: boolean) => saveGeneral({ showScrollbars: v })} />
         </SettingRow>
         <Separator />
-        <SettingRow title="Scroll inside cards" description="When off, cards clip their content instead of scrolling; resize the card or use fit height to see more">
+        <SettingRow title="Scroll inside cards" description="Off clips the content instead">
           {/* turning card scrolling off also forces the scroll bars off, the
               bars only make sense while there is something to scroll */}
           <Switch checked={general.cardScroll !== false}
             onCheckedChange={(v: boolean) => saveGeneral(v ? { cardScroll: v } : { cardScroll: v, showScrollbars: false })} />
         </SettingRow>
         <Separator />
-        <SettingRow title="Grid compaction" description="Vertical packs cards upward while you arrange them; None leaves them exactly where you drop them">
+        <SettingRow title="Grid compaction" description="Vertical packs cards upward; None leaves them where you drop them">
           <ToggleGroup variant="outline" size="sm" value={[prefs.compaction]} onValueChange={(v: any[]) => {
             if (v[0]) saveAppearance({ grid: { ...prefs, compaction: v[0] } })
           }}>
@@ -103,7 +102,7 @@ function GeneralTab() {
           </ToggleGroup>
         </SettingRow>
         <Separator />
-        <SettingRow title="Grid columns" description="How many columns the dashboard grid has; existing layouts rescale to keep their shape">
+        <SettingRow title="Grid columns" description="Layouts rescale to keep their shape">
           <Select
             items={Object.fromEntries(GRID_COLUMN_CHOICES.map((c) => [String(c), `${c} columns`]))}
             value={String(prefs.columns || 14)}
@@ -118,7 +117,7 @@ function GeneralTab() {
           </Select>
         </SettingRow>
         <Separator />
-        <SettingRow title="Row size" description="The vertical step cards snap to when moved or resized, like columns but for height; fit-height cards ignore it">
+        <SettingRow title="Row size" description="The height step cards snap to">
           <Select
             items={Object.fromEntries(GRID_ROW_CHOICES.map((r) => [String(r), `${r} px`]))}
             value={String(prefs.rowSnap || 20)}
@@ -133,7 +132,7 @@ function GeneralTab() {
           </Select>
         </SettingRow>
         <Separator />
-        <SettingRow title="Card resizing" description="Resize cards in edit mode from one corner or all four">
+        <SettingRow title="Card resizing" description="One corner or all four">
           <ToggleGroup variant="outline" size="sm" value={[prefs.resize]} onValueChange={(v: any[]) => {
             if (v[0]) saveAppearance({ grid: { ...prefs, resize: v[0] } })
           }}>
@@ -156,9 +155,7 @@ function CardsTab() {
     <Card size="sm">
       <CardHeader>
         <CardTitle>Cards</CardTitle>
-        <CardDescription>
-          Choose which tabs each card appears on, a card can live on several at once, and a tab can hold the same card more than once (add another from the + button). Removing a card from every tab hides it.
-        </CardDescription>
+        <CardDescription>Which tabs each card appears on</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
         {/* web pages and search bars are managed in Settings, Dashboard, like bookmarks */}
@@ -236,9 +233,7 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
     <Card size="sm" className="max-w-3xl">
       <CardHeader>
         <CardTitle>Tasks</CardTitle>
-        <CardDescription>
-          How often NestX fetches fresh data from each service. Shorter intervals mean fresher cards and a little more chatter on your network.
-        </CardDescription>
+        <CardDescription>How often each service is fetched</CardDescription>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="secondary">{TASK_DEFS.length} tasks</Badge>
           {runs ? <Badge variant="secondary">{successPct}% success</Badge> : null}

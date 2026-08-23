@@ -657,23 +657,6 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 }
 .ap-preview-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
 
-/* what sits behind a card on the dashboard: a row of poster-like tiles, drawn
-   under the sample card so the transparency and the blur have something to act
-   on even over a flat background color. The card covers the whole preview, so
-   these only ever show through it. */
-.ap-preview-art {
-  position: absolute;
-  inset: 0;
-  background-repeat: no-repeat;
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--nx-accent) 55%, transparent), color-mix(in srgb, var(--nx-accent) 55%, transparent)),
-    linear-gradient(color-mix(in srgb, var(--nx-info) 50%, transparent), color-mix(in srgb, var(--nx-info) 50%, transparent)),
-    linear-gradient(color-mix(in srgb, var(--nx-ok) 45%, transparent), color-mix(in srgb, var(--nx-ok) 45%, transparent)),
-    linear-gradient(color-mix(in srgb, var(--nx-text) 35%, transparent), color-mix(in srgb, var(--nx-text) 35%, transparent)),
-    linear-gradient(color-mix(in srgb, var(--nx-err) 45%, transparent), color-mix(in srgb, var(--nx-err) 45%, transparent));
-  background-size: 46px 68px, 46px 68px, 46px 68px, 46px 68px, 46px 68px;
-  background-position: 6% 40%, 28% 70%, 50% 30%, 72% 65%, 94% 35%;
-}
 .ap-card {
   position: relative;
   display: flex;
