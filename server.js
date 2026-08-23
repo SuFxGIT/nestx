@@ -129,10 +129,11 @@ function sanitizeLayoutEntries(list, bookmarks) {
   const seen = new Set();
   const out = [];
   for (const n of Array.isArray(list) ? list : []) {
+    // the same id twice is still invalid (gridstack and the portals key on it);
+    // two cards of one type are two distinct ids, see baseCardId
     if (!n || typeof n.id !== 'string' || seen.has(n.id)) continue;
-    // some cards (showcase) have no task of their own; iframe cards are
-    // instanced, any iframe-<uid> id is a valid web page card
-    const isCard = !!TASKS[n.id] || !!CARD_SETTINGS[n.id] || IFRAME_ID.test(n.id);
+    // some cards (showcase) have no task of their own
+    const isCard = !!baseCardId(n.id) || !!TASKS[n.id];
     const isBookmark = n.id.startsWith('bm-') && bookmarks.some((b) => `bm-${b.id}` === n.id);
     if (!isCard && !isBookmark) continue;
     seen.add(n.id);
@@ -320,11 +321,16 @@ function sanitizeBackground(b, themeId) {
 // was already stored: that fallback is what lets a client post just the theme it
 // is editing without wiping the other one.
 // How the cards themselves look, per theme: opacity of the card and row
-// surfaces, 100 is solid, 10 is the floor so a card never vanishes entirely.
+// surfaces, 100 is solid, 10 is the floor so a card never vanishes entirely,
+// and a blur in pixels applied to whatever shows through a transparent card.
 function sanitizeCardLook(c) {
   if (!c || typeof c !== 'object') c = {};
   const opacity = Math.round(Number(c.opacity));
-  return { opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(10, opacity)) : 100 };
+  const blur = Math.round(Number(c.blur));
+  return {
+    opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(10, opacity)) : 100,
+    blur: Number.isFinite(blur) ? Math.min(30, Math.max(0, blur)) : 0,
+  };
 }
 
 function sanitizeThemeAppearance(input, prev) {
@@ -340,8 +346,30 @@ function sanitizeThemeAppearance(input, prev) {
   return out;
 }
 
-// Instanced web page cards: iframe-<uid> layout ids share the iframe schema.
-const IFRAME_ID = /^iframe-[a-z0-9-]{1,64}$/i;
+// Any card can sit on a tab more than once. The first copy keeps the bare
+// card id, so older configs are untouched; every further copy is
+// "<cardId>-<uid>" and shares the base card's schema, task, and data. Card
+// ids never contain a dash, so the base is everything before the first one.
+const INSTANCE_ID = /^([A-Za-z][A-Za-z0-9]*)-[A-Za-z0-9-]{1,64}$/;
+function baseCardId(id) {
+  if (typeof id !== 'string') return null;
+  if (CARD_SETTINGS[id]) return id;
+  const m = INSTANCE_ID.exec(id);
+  return m && CARD_SETTINGS[m[1]] ? m[1] : null;
+}
+function isInstanceId(id) {
+  const base = baseCardId(id);
+  return !!base && base !== id;
+}
+
+// Short free text for card settings: control characters stripped, trimmed,
+// capped; '' clears, anything that is not a string is dropped.
+function sanitizeCardText(max) {
+  return (v) => {
+    if (typeof v !== 'string') return undefined;
+    return v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
+  };
+}
 
 // http(s) URL for free-text card settings; '' clears, anything else is dropped.
 function sanitizeCardUrl(v) {
@@ -389,6 +417,7 @@ const CARD_SETTINGS = {
   docker: { fitContent: [true, false] },
   showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false], posterFit: ['blur', 'plain', 'fill'] },
   iframe: { url: sanitizeCardUrl },
+  search: { url: sanitizeCardUrl, placeholder: sanitizeCardText(60), fitContent: [true, false] },
   tmdbReleased: { viewMode: ['posters', 'list'], fitContent: [true, false], region: TMDB_REGIONS },
   tmdbUpcoming: { viewMode: ['posters', 'list'], fitContent: [true, false], region: TMDB_REGIONS },
   tmdbTrending: { viewMode: ['posters', 'list'], fitContent: [true, false], mediaType: ['all', 'movie', 'tv'], window: ['day', 'week'] },
@@ -400,6 +429,11 @@ const CARD_SETTINGS = {
     showDiskio: [true, false], showNetwork: [true, false], showContainers: [true, false], showUptime: [true, false],
   },
 };
+
+// Settings every card accepts: a title of its own (two Calendars on one tab
+// can then be told apart) and a hidden header, shown again while editing.
+const COMMON_CARD_SETTINGS = { title: sanitizeCardText(40), hideHeader: [true, false] };
+for (const id of Object.keys(CARD_SETTINGS)) CARD_SETTINGS[id] = { ...COMMON_CARD_SETTINGS, ...CARD_SETTINGS[id] };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -603,12 +637,11 @@ function pickCpuTemp(sensors) {
   return { value: pick.value, unit: pick.unit, label: pick.label, sensors: temps };
 }
 
-// Mounts: a container sees host paths under /rootfs; Unraid's array and cache
-// are the default set, a custom list wins outright, and a host with neither
-// shows every real mount.
+// Mounts: a container sees host paths under /rootfs. Every real mount ships;
+// the card picks Unraid's array and cache by default or its own list.
 const FS_PSEUDO = /^(overlay|tmpfs|squashfs|devtmpfs|proc|sysfs|cgroup2?|nsfs|fuse\.portal)$/i;
-function selectMounts(fsList, fsMounts) {
-  const all = (Array.isArray(fsList) ? fsList : [])
+function listMounts(fsList) {
+  return (Array.isArray(fsList) ? fsList : [])
     .filter((f) => f && typeof f.mnt_point === 'string' && !FS_PSEUDO.test(String(f.fs_type || '')) && !/^overlay/.test(String(f.device_name || '')))
     .map((f) => ({
       mount: f.mnt_point.replace(/^\/(rootfs|host)(?=\/)/, ''),
@@ -618,17 +651,14 @@ function selectMounts(fsList, fsMounts) {
       used: Number(f.used) || 0,
       free: Number(f.free) || 0,
       percent: Math.min(100, Math.max(0, Number(f.percent) || 0)),
-    }));
-  const wanted = String(fsMounts || '').split(',').map((x) => x.trim()).filter(Boolean);
-  if (wanted.length) return wanted.map((w) => all.find((f) => f.mount === w)).filter(Boolean);
-  const unraid = all.filter((f) => /^\/mnt\/(user|cache|disk\d+)$/.test(f.mount));
-  return unraid.length ? unraid : all;
+    }))
+    .slice(0, 60);
 }
 
 // Rates only exist from Glances' second sample on; until then the whole
 // section is null and the card says it is measuring.
 const NET_VIRTUAL = /^(lo|veth|br-|docker|virbr|tunl|sit|shim-|vnet|wg)/i;
-function pickInterfaces(network, override) {
+function pickInterfaces(network) {
   const list = (Array.isArray(network) ? network : [])
     .filter((n) => n && typeof n.interface_name === 'string' && !NET_VIRTUAL.test(n.interface_name) && n.is_up !== false)
     .map((n) => ({
@@ -639,8 +669,8 @@ function pickInterfaces(network, override) {
     }));
   const measured = list.filter((n) => n.rx !== null && n.tx !== null);
   if (!measured.length) return null;
-  const head = (override && measured.find((n) => n.name === override))
-    || measured.reduce((a, b) => ((b.rx + b.tx) > (a.rx + a.tx) ? b : a));
+  // the busiest interface headlines; a card can pick another from ifaces
+  const head = measured.reduce((a, b) => ((b.rx + b.tx) > (a.rx + a.tx) ? b : a));
   return { rx: head.rx, tx: head.tx, iface: head.name, ifaces: measured };
 }
 
@@ -684,6 +714,10 @@ function topContainers(list, n) {
 // samples when something asks, so its own history has no steady timebase.
 const SYSTEM_HISTORY_SIZE = 60;
 const systemHistory = { url: '', samples: [] };
+
+// the largest look-ahead and look-behind presets in CARD_SETTINGS.calendar
+const CALENDAR_MAX_AHEAD = 30;
+const CALENDAR_MAX_BEHIND = 7;
 
 const TESTERS = {
   radarr: arrTester('Radarr', 'v3'),
@@ -1003,19 +1037,18 @@ const TASKS = {
     async run(cfg) {
       const integration = cfg.integrations.tautulli;
       const url = normalizeUrl(integration.url);
-      // when music is excluded, fetch deeper so dropping tracks still leaves a full list
-      const excludeMusic = !!(cfg.cards.watchHistory && cfg.cards.watchHistory.excludeMusic);
+      // the deep fetch, always: a card that excludes music drops the tracks
+      // itself and still has a full list, and two cards can differ on that
       const { res, json } = await request(
-        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_history&order_column=started&order_dir=desc&length=${excludeMusic ? 90 : 30}`
+        `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_history&order_column=started&order_dir=desc&length=90`
       );
       if (!res.ok) fail(`Tautulli answered HTTP ${res.status}`);
       const r = json && json.response;
       if (!r || r.result !== 'success') fail((r && r.message) || 'Tautulli rejected the request');
       const items = ((r.data && r.data.data) || [])
         .map(mapHistoryItem)
-        .filter((i) => !excludeMusic || i.mediaType !== 'track')
         .sort((a, b) => b.watchedAt - a.watchedAt)
-        .slice(0, 30);
+        .slice(0, 90);
       return { items };
     },
   },
@@ -1235,22 +1268,20 @@ const TASKS = {
       });
     },
     async run(cfg) {
-      const days = (cfg.cards.calendar && Number(cfg.cards.calendar.lookAhead)) || 14;
-      // look behind starts the range in the past; the window always opens at
-      // midnight so releases from earlier today count as "today"
-      const behind = (cfg.cards.calendar && Number(cfg.cards.calendar.lookBehind)) || 0;
-      const start = new Date(new Date().setHours(0, 0, 0, 0) - behind * 86400000);
-      const end = new Date(Date.now() + days * 86400000);
+      // the widest window the card settings offer, fetched once; every Calendar
+      // card narrows the list to its own look-ahead, look-behind, and release
+      // types in the browser, so several cards share this one run. The window
+      // opens at midnight so releases from earlier today count as "today".
+      const start = new Date(new Date().setHours(0, 0, 0, 0) - CALENDAR_MAX_BEHIND * 86400000);
+      const end = new Date(Date.now() + CALENDAR_MAX_AHEAD * 86400000);
       const range = `start=${start.toISOString()}&end=${end.toISOString()}`;
       const items = [];
       const errors = [];
-      // which movie release types to list; each defaults to on
-      const calCfg = cfg.cards.calendar || {};
       const releaseFields = [
-        calCfg.showCinema !== false && ['inCinemas', 'In cinemas', 'cinema'],
-        calCfg.showDigital !== false && ['digitalRelease', 'Digital release', 'digital'],
-        calCfg.showPhysical !== false && ['physicalRelease', 'Physical release', 'physical'],
-      ].filter(Boolean);
+        ['inCinemas', 'In cinemas', 'cinema'],
+        ['digitalRelease', 'Digital release', 'digital'],
+        ['physicalRelease', 'Physical release', 'physical'],
+      ];
 
       for (const [id, is4k] of [['radarr', false], ['radarr4k', true]]) {
         const radarr = cfg.integrations[id];
@@ -1316,7 +1347,8 @@ const TASKS = {
 
       if (!items.length && errors.length) fail(errors.join(' · '));
       items.sort((a, b) => a.when - b.when);
-      return { items: items.slice(0, 25) };
+      // generous: the per-card row budget is applied after the card's own filter
+      return { items: items.slice(0, 150) };
     },
   },
 
@@ -1473,16 +1505,13 @@ const TASKS = {
     },
     async run(cfg) {
       const i = cfg.integrations.glances;
-      const c = cfg.cards.system || {};
       const get = (plugin) => glancesGet(i, plugin);
       // any plugin can be switched off in Glances; only cpu, mem, and load are required
       const opt = (plugin) => get(plugin).catch(() => null);
-      const wantContainers = c.showContainers !== false;
-      const containerCount = [3, 5, 8].includes(Number(c.containerCount)) ? Number(c.containerCount) : 5;
       const [cpu, mem, load, memswap, fsRaw, diskio, network, sensors, uptime, sys, quick, containerList] = await Promise.all([
         get('cpu'), get('mem'), get('load'),
         opt('memswap'), opt('fs'), opt('diskio'), opt('network'), opt('sensors'), opt('uptime'), opt('system'), opt('quicklook'),
-        wantContainers ? opt('containers') : Promise.resolve(null),
+        opt('containers'),
       ]);
       if (!cpu || typeof cpu !== 'object' || !mem || typeof mem !== 'object' || !load || typeof load !== 'object') {
         fail('Reached the host, but it does not answer like Glances (check the port)');
@@ -1490,7 +1519,7 @@ const TASKS = {
       const cores = Number(load.cpucore) || Number(cpu.cpucore) || Number(quick && quick.cpu_log_core) || 1;
       const min1 = Number(load.min1) || 0;
       const temp = pickCpuTemp(sensors);
-      const net = pickInterfaces(network, c.netInterface);
+      const net = pickInterfaces(network);
       const disks = pickDisks(diskio);
       const swap = memswap && typeof memswap === 'object' && Number(memswap.total) > 0
         ? { percent: Number(memswap.percent) || 0, used: Number(memswap.used) || 0, total: Number(memswap.total) || 0 }
@@ -1510,10 +1539,11 @@ const TASKS = {
         temp,
         mem: { percent: Number(mem.percent) || 0, used: Number(mem.used) || 0, total: Number(mem.total) || 0, available: Number(mem.available) || 0 },
         swap,
-        fs: selectMounts(fsRaw, c.fsMounts),
+        fs: listMounts(fsRaw),
         diskio: disks,
         net,
-        containers: wantContainers && Array.isArray(containerList) ? topContainers(containerList, containerCount) : null,
+        // the largest count the card settings offer; each card slices its own
+        containers: Array.isArray(containerList) ? topContainers(containerList, 8) : null,
       };
       // a fresh Glances host starts a fresh history
       if (systemHistory.url !== i.url) { systemHistory.url = i.url; systemHistory.samples = []; }
@@ -1522,6 +1552,8 @@ const TASKS = {
         cpu: data.cpu.total, mem: data.mem.percent, swap: swap ? swap.percent : null, load: data.load.pct,
         temp: temp ? temp.value : null,
         rx: net ? net.rx : null, tx: net ? net.tx : null,
+        // per interface too, so a card pinned to one interface graphs that one
+        ifs: net ? Object.fromEntries(net.ifaces.map((n) => [n.name, [n.rx, n.tx]])) : null,
         rd: disks ? disks.read : null, wr: disks ? disks.write : null,
       });
       if (systemHistory.samples.length > SYSTEM_HISTORY_SIZE) systemHistory.samples.splice(0, systemHistory.samples.length - SYSTEM_HISTORY_SIZE);
@@ -1737,10 +1769,21 @@ app.post('/api/config', (req, res) => {
     }));
   }
 
+  if (Array.isArray(body.dashboards)) {
+    // settings of a card copy that no tab shows any more go with it. Bare ids
+    // stay: they hold the defaults a card comes back with. Safe because every
+    // creation path posts the settings first and the placement second.
+    const placed = new Set(cfg.dashboards.flatMap((d) => d.layout.map((n) => n.id)));
+    for (const id of Object.keys(cfg.cards)) {
+      if (isInstanceId(id) && !placed.has(id)) delete cfg.cards[id];
+    }
+  }
+
   if (body.cards && typeof body.cards === 'object') {
     const cards = {};
     for (const [id, value] of Object.entries(body.cards)) {
-      const allowed = CARD_SETTINGS[id] || (IFRAME_ID.test(id) ? CARD_SETTINGS.iframe : null);
+      const base = baseCardId(id);
+      const allowed = base ? CARD_SETTINGS[base] : null;
       if (!allowed || !value || typeof value !== 'object') continue;
       const entry = {};
       for (const [key, values] of Object.entries(allowed)) {

@@ -516,6 +516,13 @@ a { color: inherit; text-decoration: none; }
    amount so the outer card edges land exactly on the shared page gutter */
 .grid-stack { margin: -5px; }
 
+/* card blur, Settings, Appearance: only ever set while the blur is above zero */
+html.card-blur .grid-stack-item-content.widget,
+html.card-blur .ap-card {
+  -webkit-backdrop-filter: blur(var(--nx-card-blur, 0px));
+  backdrop-filter: blur(var(--nx-card-blur, 0px));
+}
+
 .grid-stack-item-content.widget {
   background: color-mix(in srgb, var(--nx-surface) calc(var(--nx-card-alpha) * 100%), transparent);
   border: 1px solid var(--nx-line-soft);
@@ -534,6 +541,11 @@ a { color: inherit; text-decoration: none; }
   user-select: none;
   flex: none;
 }
+
+/* a card setting hides the header; editing brings it back so the card can be
+   dragged, and fit-to-content re-measures around it either way */
+.widget-head.head-hidden { display: none; }
+.view.editing .widget-head.head-hidden { display: flex; }
 
 .view.editing .drag-handle { cursor: grab; }
 
@@ -969,6 +981,11 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
    the frame stops eating pointer events so dragging over it stays smooth */
 
 .widget-body.if-body { padding: 0; overflow: hidden; }
+
+/* search card: the one input line sits centered; auto margins rather than
+   justify-content so fit-to-content can still measure it */
+.widget-body.sh-body { overflow: hidden; }
+.sh-body > form { flex: none; margin: auto 0; }
 
 .if-frame {
   flex: 1;
@@ -1622,11 +1639,12 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   box-sizing: border-box;
 }
 
-.sy-set .chip { white-space: nowrap; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 5px; }
+/* the same square badge as every list and compact row */
+.sy-set .chip { white-space: nowrap; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 5px; border-radius: 0; padding: 1px 6px; }
 
 .sy-set .chip svg { width: 11px; height: 11px; }
 
-.sy-set .chip b { font-weight: 600; display: inline-block; min-width: 3.5ch; text-align: right; }
+.sy-set .chip b { font-weight: inherit; color: var(--nx-text); display: inline-block; min-width: 3.5ch; text-align: right; }
 
 @keyframes sy-marquee {
   to { transform: translateX(-50%); }

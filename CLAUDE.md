@@ -61,8 +61,9 @@ The backend (`server.js`) is unchanged by the migration:
   appearance }`) read/written atomically via `loadConfig()`/`saveConfig()`.
   `POST /api/config` merges only the top-level sections present in the body — callers send
   just the section they changed. Dashboards are named tabs, each with its own layout array
-  (entry ids are card ids or `bm-<bookmarkId>`); a card may appear on several tabs, once
-  per tab; the legacy flat `config.layout` migrates into `dashboards[0]` once. Bookmark
+  (entry ids are card ids, `bm-<bookmarkId>`, or card copies `<cardId>-<uid>`); a card may
+  appear on several tabs and more than once per tab; the legacy flat `config.layout`
+  migrates into `dashboards[0]` once. Bookmark
   icons are base64 data URIs validated by an anchored regex (json body limit is 2mb for
   this reason). Fresh installs start with an empty dashboard; there is no default card
   seed, cards are added via the top bar + button or Settings → Cards.
@@ -126,7 +127,21 @@ the dashboard exits edit mode.
   task id (client) + a default layout entry. Adding an integration = a `TESTERS` entry +
   a `SERVICES` entry. Per-card options (gear button in the widget head) are whitelisted in
   `CARD_SETTINGS` on the server and read via `cardSetting()` on the client; they save
-  instantly, bypassing the save bar.
+  instantly, bypassing the save bar. `COMMON_CARD_SETTINGS` (`title`, `hideHeader`) is
+  merged into every entry and rendered by the settings dialog itself (`CommonCardSettings`).
+- **Card copies.** Any card can be on a tab more than once: the first copy keeps the bare
+  card id, further copies are `<cardId>-<uid>` (`baseCardId()` on both sides resolves the
+  type; card ids never contain a dash). Every Body/Count/Settings reads its id from
+  `useCardId()` (the `CardIdContext` GridBoard provides around the whole card), never a
+  literal; `useEntry()` and `runTask()` take the base id. The task still runs once: tasks
+  that used to read card settings (calendar range and release types, watch history music,
+  system mounts/interface/containers) now fetch the widest preset and each card filters
+  client-side; settings that change the API query itself (`userStats.timeRange`, TMDB
+  `region`/`window`/`mediaType`, listed in `SHARED_CARD_KEYS`) live on the bare id and are
+  shared by every copy. The server GCs `cfg.cards` entries of copies no tab shows whenever
+  dashboards are posted, so creation always posts settings first, placement second. Web
+  pages (`iframe-<uid>`) and search bars (`search-<uid>`) are copies managed from
+  Settings → Dashboard (`MANAGED_CARDS`), not the + picker.
 - Card views compose the shared components, never bespoke markup: `ListRow` (two-line),
   `CompactRow` (one-line), `PosterStrip` (drag strip), the showcase slide, and for the
   System card the graph tile with its `Sparkline` and the ticker marquee — with `Chip` for

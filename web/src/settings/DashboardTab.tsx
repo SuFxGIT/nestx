@@ -7,13 +7,93 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
-import { Globe, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Globe, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { uploadBookmarkIcon } from '@/lib/api'
 import {
   useStore, getState, currentDashboards, saveDashboards, placeInLayout, uid,
-  cardSetting, saveCardSettings, deleteCardSettings, BOOKMARK_SIZE, DEFAULT_CARD_SIZE,
+  cardSetting, saveCardSettings, deleteCardSettings, BOOKMARK_SIZE, DEFAULT_CARD_SIZE, SEARCH_CARD_SIZE,
 } from '@/lib/store'
-import { isIframeId } from '@/dashboard/cards'
+import { isIframeId, baseCardId } from '@/dashboard/cards'
+
+type SearchBar = { id: string; url: string; placeholder: string }
+
+// Search bars are instanced search cards; managed here like web pages, one
+// dialog for adding (engine URL, placeholder, which tab) and for editing.
+function SearchBarDialog({ bar, onClose }: { bar: SearchBar | null; onClose: () => void }) {
+  const editing = !!bar
+  const [url, setUrl] = useState(bar?.url || 'https://www.google.com/search?q=')
+  const [placeholder, setPlaceholder] = useState(bar?.placeholder || '')
+  const [tabId, setTabId] = useState(currentDashboards()[0].id)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async () => {
+    const trimmed = url.trim()
+    if (!/^https?:\/\//i.test(trimmed)) {
+      setError('Enter a full URL, starting with http:// or https://')
+      return
+    }
+    setBusy(true)
+    try {
+      const patch = { url: trimmed, placeholder: placeholder.trim().slice(0, 60) }
+      if (editing) {
+        if (await saveCardSettings(bar.id, patch)) onClose()
+        return
+      }
+      // settings first, then the placement: the server drops settings of a
+      // copy that no tab shows. A fitted card hugs the one input line.
+      const id = `search-${uid()}`
+      const okSettings = await saveCardSettings(id, { ...patch, fitContent: true })
+      const okPlace = okSettings && await saveDashboards(currentDashboards().map((d) => d.id === tabId
+        ? { ...d, layout: placeInLayout(d.layout, id, SEARCH_CARD_SIZE) }
+        : d))
+      if (okPlace) onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open: boolean) => { if (!open) onClose() }}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>{editing ? 'Edit search bar' : 'Add a search bar'}</DialogTitle></DialogHeader>
+        <div className="flex flex-col gap-4">
+          <Field>
+            <FieldLabel htmlFor="sb-url">Search URL</FieldLabel>
+            <Input id="sb-url" autoFocus type="url" value={url} placeholder="https://www.google.com/search?q=" spellCheck={false}
+              onChange={(e) => { setUrl(e.target.value); setError('') }}
+              onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
+            <FieldDescription>Search terms are appended to the URL, or replace {'{query}'} if it appears.</FieldDescription>
+            {error ? <p className="text-destructive text-sm">{error}</p> : null}
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="sb-ph">Placeholder text</FieldLabel>
+            <Input id="sb-ph" value={placeholder} maxLength={60} placeholder="Search the web…"
+              onChange={(e) => setPlaceholder(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
+          </Field>
+          {!editing ? (
+            <Field className="w-fit">
+              <FieldLabel>Add to tab</FieldLabel>
+              <Select items={Object.fromEntries(currentDashboards().map((d) => [d.id, d.name]))} value={tabId} onValueChange={(v: any) => setTabId(v)}>
+                <SelectTrigger className="w-40" aria-label="Which tab gets the search bar"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {currentDashboards().map((d) => <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>)}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={submit} disabled={busy || !url.trim()}>{editing ? 'Save' : 'Add search bar'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 function BookmarkThumb({ icon, name, size = 'size-8' }: { icon?: string; name?: string; size?: string }) {
   return (
@@ -233,6 +313,7 @@ export function DashboardTab() {
   const [tabDialog, setTabDialog] = useState<{ tab: any | null } | null>(null)
   const [bmDialog, setBmDialog] = useState<{ bm: any | null } | null>(null)
   const [wpDialog, setWpDialog] = useState<{ page: { id: string; url: string } | null } | null>(null)
+  const [sbDialog, setSbDialog] = useState<{ bar: SearchBar | null } | null>(null)
   const [addTarget, setAddTarget] = useState<Record<string, string>>({})
 
   // every iframe instance placed on any tab, with the tabs it lives on
@@ -243,6 +324,17 @@ export function DashboardTab() {
       const existing = webPages.find((p) => p.id === n.id)
       if (existing) existing.tabs.push(d.name)
       else webPages.push({ id: n.id, url: cardSetting(n.id, 'url', ''), tabs: [d.name] })
+    }
+  }
+
+  // every search card placed on any tab, with the tabs it lives on
+  const searchBars: (SearchBar & { tabs: string[] })[] = []
+  for (const d of dashboards) {
+    for (const n of d.layout) {
+      if (baseCardId(n.id) !== 'search') continue
+      const existing = searchBars.find((b) => b.id === n.id)
+      if (existing) existing.tabs.push(d.name)
+      else searchBars.push({ id: n.id, url: cardSetting(n.id, 'url', ''), placeholder: cardSetting(n.id, 'placeholder', ''), tabs: [d.name] })
     }
   }
 
@@ -379,9 +471,42 @@ export function DashboardTab() {
         </CardContent>
       </Card>
 
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>Search bars</CardTitle>
+          <CardDescription>A search box in a card, results open in a new tab. Each one can point at a different engine.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {searchBars.map((b) => (
+            <div key={b.id} className="flex items-center gap-3">
+              <span className="bg-muted text-muted-foreground grid size-8 shrink-0 place-items-center rounded-md border"><Search className="size-4" /></span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{b.placeholder || 'Search…'}</div>
+                <div className="text-muted-foreground truncate text-xs">{b.url || 'No URL set yet'} · On {b.tabs.join(', ')}</div>
+              </div>
+              <Button variant="outline" size="icon" aria-label="Edit search bar" title="Edit the engine and placeholder"
+                onClick={() => setSbDialog({ bar: { id: b.id, url: b.url, placeholder: b.placeholder } })}>
+                <Pencil />
+              </Button>
+              <Button variant="outline" size="icon" aria-label="Delete search bar" title="Remove this search bar from every tab"
+                onClick={async () => {
+                  if (await saveDashboards(currentDashboards().map((d) => ({ ...d, layout: d.layout.filter((n: any) => n.id !== b.id) })))) {
+                    await deleteCardSettings(b.id)
+                  }
+                }}>
+                <Trash2 />
+              </Button>
+            </div>
+          ))}
+          {searchBars.length ? <Separator className="my-1" /> : null}
+          <Button className="self-start" onClick={() => setSbDialog({ bar: null })}><Plus data-icon="inline-start" />Add search bar</Button>
+        </CardContent>
+      </Card>
+
       {tabDialog ? <TabDialog key={tabDialog.tab?.id || 'new'} tab={tabDialog.tab} onClose={() => setTabDialog(null)} /> : null}
       {bmDialog ? <BookmarkDialog key={bmDialog.bm?.id || 'new'} bm={bmDialog.bm} onClose={() => setBmDialog(null)} /> : null}
       {wpDialog ? <WebPageDialog key={wpDialog.page?.id || 'new'} page={wpDialog.page} onClose={() => setWpDialog(null)} /> : null}
+      {sbDialog ? <SearchBarDialog key={sbDialog.bar?.id || 'new'} bar={sbDialog.bar} onClose={() => setSbDialog(null)} /> : null}
     </div>
   )
 }

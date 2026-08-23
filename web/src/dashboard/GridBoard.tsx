@@ -8,7 +8,9 @@ import { GridStack } from 'gridstack'
 import 'gridstack/dist/gridstack.min.css'
 import { RefreshCw, Settings2, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { cardDef, isIframeId, CardIdContext, useEntry } from './cards'
+import { cardDef, baseCardId, CardIdContext, CommonCardSettings, useEntry } from './cards'
+import { FieldGroup } from '@/components/ui/field'
+import { Separator } from '@/components/ui/separator'
 import { captureLayout, flushLayoutSave, queueLayoutSave } from '@/lib/layout'
 import { runTask } from '@/lib/api'
 import {
@@ -257,6 +259,7 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
   }
 
   const settingsDef = settingsCard ? cardDef(settingsCard) : null
+  const settingsTitle = useStore((s) => (settingsCard && cardSetting(settingsCard, 'title', '')) || settingsDef?.title || '')
 
   return (
     <BoardContext.Provider value={api}>
@@ -272,9 +275,12 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       )}
       <Dialog open={!!settingsCard} onOpenChange={(open: boolean) => { if (!open) setSettingsCard(null) }}>
         <DialogContent className="max-h-[85vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>{settingsDef?.title}</DialogTitle></DialogHeader>
-          {settingsDef?.Settings ? (
-            <CardIdContext.Provider value={settingsCard || ''}><settingsDef.Settings /></CardIdContext.Provider>
+          <DialogHeader><DialogTitle>{settingsTitle}</DialogTitle></DialogHeader>
+          {settingsDef ? (
+            <CardIdContext.Provider value={settingsCard || ''}>
+              <FieldGroup><CommonCardSettings /></FieldGroup>
+              {settingsDef.Settings ? <><Separator className="my-4" /><settingsDef.Settings /></> : null}
+            </CardIdContext.Provider>
           ) : null}
         </DialogContent>
       </Dialog>
@@ -284,10 +290,14 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
 
 function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) {
   const board = useContext(BoardContext)!
+  // cardId is this copy's id; base is the card type, which names the task
+  const base = baseCardId(cardId) || cardId
   const card = cardDef(cardId)!
-  const entry = useEntry(card.refreshTask || cardId)
+  const entry = useEntry(card.refreshTask || base)
   const mode = useStore((s) => cardSetting(cardId, 'viewMode', ''))
   const fit = useStore((s) => cardSetting(cardId, 'fitContent', false) === true)
+  const title = useStore((s) => cardSetting(cardId, 'title', '') || card.title)
+  const hideHeader = useStore((s) => cardSetting(cardId, 'hideHeader', false) === true)
   // any other setting can change the body's height too (a metric toggled off,
   // a different look-ahead); a string signature keeps the store's version
   // counter pattern honest
@@ -295,25 +305,27 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
   const [refreshing, setRefreshing] = useState(false)
 
   const bodyClass = ['widget-body']
-  if (cardId === 'showcase') bodyClass.push('sc-body')
-  else if (isIframeId(cardId)) bodyClass.push('if-body')
+  if (base === 'showcase') bodyClass.push('sc-body')
+  else if (base === 'iframe') bodyClass.push('if-body')
+  else if (base === 'search') bodyClass.push('sh-body')
   else if (mode === 'compact') bodyClass.push('compact')
   else if (mode === 'posters') bodyClass.push('ra-mode')
   else if (mode === 'ticker') bodyClass.push('ticker')
   if (fit) bodyClass.push('fit')
 
-  // fit-to-content re-measures whenever data, mode, settings, or the toggle change
+  // fit-to-content re-measures whenever data, mode, settings, or the toggle
+  // change, and on edit mode, which brings a hidden header back
   useLayoutEffect(() => {
     if (fit) queueMicrotask(() => board.fitCard(cardId))
     else queueMicrotask(() => board.unfitCard(cardId))
-  }, [entry, mode, fit, settingsSig])
+  }, [entry, mode, fit, settingsSig, editMode])
 
   const stop = { onPointerDown: (e: any) => e.stopPropagation(), onMouseDown: (e: any) => e.stopPropagation(), onTouchStart: (e: any) => e.stopPropagation() }
 
   return (
-    <>
-      <div className="widget-head drag-handle">
-        <span className="widget-title">{card.title}</span>
+    <CardIdContext.Provider value={cardId}>
+      <div className={'widget-head drag-handle' + (hideHeader ? ' head-hidden' : '')}>
+        <span className="widget-title">{title}</span>
         <span className="widget-count">{card.Count ? <card.Count /> : null}</span>
         <span className="widget-spacer" />
         {card.HeaderAction && !editMode ? <card.HeaderAction /> : null}
@@ -321,7 +333,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
           <button type="button" className="input-btn widget-act act-1" title="Refresh now" aria-label="Refresh now" disabled={refreshing} {...stop}
             onClick={async () => {
               setRefreshing(true)
-              try { await runTask(card.refreshTask || cardId); await refreshData() } finally { setRefreshing(false) }
+              try { await runTask(card.refreshTask || base); await refreshData() } finally { setRefreshing(false) }
             }}>
             <RefreshCw />
           </button>
@@ -330,15 +342,15 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
           onClick={() => board.openSettings(cardId)}>
           <Settings2 />
         </button>
-        <button type="button" className="input-btn widget-act act-3" title="Remove from this tab" aria-label={`Remove ${card.title} from this tab`} {...stop}
-          onClick={() => { board.removeItem(cardId); notify('Card removed, bring it back in Settings → Cards') }}>
+        <button type="button" className="input-btn widget-act act-3" title="Remove from this tab" aria-label={`Remove ${title} from this tab`} {...stop}
+          onClick={() => { board.removeItem(cardId); notify(base === cardId ? 'Card removed, bring it back in Settings → Cards' : 'Card removed') }}>
           <X />
         </button>
       </div>
       <div className={bodyClass.join(' ')} data-widget-body={cardId}>
-        <CardIdContext.Provider value={cardId}><card.Body /></CardIdContext.Provider>
+        <card.Body />
       </div>
-    </>
+    </CardIdContext.Provider>
   )
 }
 

@@ -3,15 +3,18 @@ import { Check, LayoutGrid, Pencil, Plus, Settings } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { flushLayoutSave } from '@/lib/layout'
 import {
-  useStore, setState, getState, currentWidgets, currentTopbar, searchTarget,
+  useStore, setState, getState, currentWidgets, currentTopbar,
   weatherEmoji, WMO_LABELS, notify, saveDraftSections,
-  activeDashboard, currentDashboards, saveDashboards, placeInLayout,
-  TASK_DEFS, DEFAULT_CARD_SIZE,
+  activeDashboard, currentDashboards, saveDashboards, saveCardSettings, placeInLayout,
+  TASK_DEFS, DEFAULT_CARD_SIZE, uid,
 } from '@/lib/store'
-import { CARDS } from '@/dashboard/cards'
+import { CARDS, MANAGED_CARDS, SHARED_CARD_KEYS, baseCardId } from '@/dashboard/cards'
+import { SearchForm } from '@/components/anatomy'
 import { NestSvg } from '@/lib/icons'
 
 // The + button beside Edit dashboard: pick a card, it lands on the current tab.
+// A card already on the tab can be added again: the copy gets its own id and
+// starts with the settings and size of the one already there.
 function AddCardDialog({ onClose }: { onClose: () => void }) {
   useStore((s) => s.config.dashboards)
   const data = useStore((s) => s.data)
@@ -21,9 +24,9 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
       <DialogContent className="max-w-lg">
         <DialogHeader><DialogTitle>Add a card to {dash.name}</DialogTitle></DialogHeader>
         <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
-          {/* web page cards are managed in Settings, Dashboard, like bookmarks */}
-          {Object.entries(CARDS).filter(([id]) => id !== 'iframe').map(([id, card]) => {
-            const placed = dash.layout.some((n: any) => n.id === id)
+          {/* web pages and search bars are managed in Settings, Dashboard, like bookmarks */}
+          {Object.entries(CARDS).filter(([id]) => !MANAGED_CARDS.has(id)).map(([id, card]) => {
+            const placed = dash.layout.some((n: any) => baseCardId(n.id) === id)
             const feed = data?.[card.refreshTask || id]
             const notConnected = feed && !feed.ok && feed.error === 'notConfigured'
             const source = TASK_DEFS.find((td) => td.id === (card.refreshTask || id))?.sourceName
@@ -31,13 +34,26 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
               <button
                 key={id}
                 type="button"
-                disabled={placed || notConnected}
+                disabled={notConnected}
                 className="hover:bg-accent flex items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-45"
                 onClick={async () => {
+                  // a queued grid save must not land between the two posts below:
+                  // the server drops settings of a copy no tab shows yet
+                  await flushLayoutSave()
                   const target = activeDashboard()
-                  if (target.layout.some((n: any) => n.id === id)) return
+                  const existing = target.layout.find((n: any) => baseCardId(n.id) === id)
+                  let newId = id
+                  let size: { w: number; h: number } = DEFAULT_CARD_SIZE
+                  if (existing) {
+                    newId = `${id}-${uid()}`
+                    size = { w: existing.w, h: existing.h }
+                    const copy = { ...(getState().config.cards[existing.id] || {}) }
+                    // a copied title would defeat the point; shared keys live on the bare id
+                    for (const k of ['title', ...(SHARED_CARD_KEYS[id] || [])]) delete copy[k]
+                    if (Object.keys(copy).length && !(await saveCardSettings(newId, copy))) return
+                  }
                   await saveDashboards(currentDashboards().map((d) => d.id === target.id
-                    ? { ...d, layout: placeInLayout(d.layout, id, DEFAULT_CARD_SIZE) }
+                    ? { ...d, layout: placeInLayout(d.layout, newId, size) }
                     : d))
                 }}
               >
@@ -49,7 +65,7 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
                   </div>
                   <div className="text-muted-foreground truncate text-xs">{card.desc}</div>
                 </div>
-                <span className="text-muted-foreground font-mono text-[11px]">{placed ? 'On this tab' : notConnected ? 'Connect first' : <Plus className="size-4" />}</span>
+                <span className="text-muted-foreground font-mono text-[11px]">{notConnected ? 'Connect first' : placed ? 'Add another' : <Plus className="size-4" />}</span>
               </button>
             )
           })}
@@ -139,7 +155,6 @@ export function TopBar() {
   const editMode = useStore((s) => s.editMode)
   const widgets = useStore((s) => { s.config.widgets; return currentWidgets() })
   const tb = useStore((s) => { s.config.appearance; return currentTopbar() })
-  const searchRef = useRef<HTMLInputElement>(null)
 
   const style: any = {}
   if (tb.style === 'color') style.background = tb.color
@@ -186,20 +201,7 @@ export function TopBar() {
         <Greeting />
       </div>
       <div className="topwidgets-center" id="tw-center">
-        {widgets.search.enabled && (
-          <form
-            className="topsearch"
-            onSubmit={(e) => {
-              e.preventDefault()
-              const q = searchRef.current?.value.trim()
-              if (!q) return
-              window.open(searchTarget(widgets.search.url, q), '_blank', 'noopener')
-              if (searchRef.current) searchRef.current.value = ''
-            }}
-          >
-            <input ref={searchRef} type="search" className="topsearch-input" placeholder={widgets.search.placeholder} aria-label="Search" spellCheck={false} />
-          </form>
-        )}
+        {widgets.search.enabled && <SearchForm url={widgets.search.url} placeholder={widgets.search.placeholder} />}
       </div>
       <div className="topbar-right" ref={rightRef}
         onPointerDown={(e) => { if (e.pointerType === 'touch' && !peek) { e.preventDefault(); setPeek(true) } }}>

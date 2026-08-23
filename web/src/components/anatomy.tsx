@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import { NestSvg } from '@/lib/icons'
-import { progressColor, progressGlow, useStore, currentGeneral, getState } from '@/lib/store'
+import { progressColor, progressGlow, useStore, currentGeneral, getState, searchTarget } from '@/lib/store'
 
 export function Chip({ tone = '', icon, title, children, className }: { tone?: string; icon?: ReactNode; title?: string; children?: ReactNode; className?: string }) {
   return (
@@ -57,6 +57,26 @@ export function ListRow({ thumbUrl, fallbackChar, lead, className, title, titleR
         </div>
       </div>
     </div>
+  )
+}
+
+// The search box: type, Enter, and the engine opens in a new tab. Shared by
+// the top bar widget and the Search card.
+export function SearchForm({ url, placeholder }: { url: string; placeholder: string }) {
+  const ref = useRef<HTMLInputElement>(null)
+  return (
+    <form
+      className="topsearch"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const q = ref.current?.value.trim()
+        if (!q) return
+        window.open(searchTarget(url, q), '_blank', 'noopener')
+        if (ref.current) ref.current.value = ''
+      }}
+    >
+      <input ref={ref} type="search" className="topsearch-input" placeholder={placeholder} aria-label="Search" spellCheck={false} />
+    </form>
   )
 }
 

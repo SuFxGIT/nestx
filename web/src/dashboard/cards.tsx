@@ -10,14 +10,14 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Slider } from '@/components/ui/slider'
-import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest } from '@/components/anatomy'
+import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest, SearchForm } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
 import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered } from 'lucide-react'
 import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
   formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS, TMDB_REGIONS,
-  formatBytes, formatRate, formatUptime, usageColor, usageTone,
+  formatBytes, formatRate, formatUptime, usageColor, usageTone, searchTarget,
 } from '@/lib/store'
 
 // ---------- shared bits ----------
@@ -45,6 +45,11 @@ export function FitField({ cardId }: { cardId: string }) {
       <Switch id={`fit-${cardId}`} checked={on} onCheckedChange={(v: boolean) => saveCardSettings(cardId, { fitContent: v })} />
     </Field>
   )
+}
+
+function FitOnlySettings() {
+  const cardId = useCardId()
+  return <FieldGroup><FitField cardId={cardId} /></FieldGroup>
 }
 
 export function ViewModeField({ cardId, modes, fallback, hint }: { cardId: string; modes: { value: string; label: string }[]; fallback: string; hint: string }) {
@@ -110,8 +115,9 @@ function ActiveStreamsCount() {
 }
 
 function ActiveStreamsBody() {
+  const cardId = useCardId()
   const entry = useEntry('activeStreams')
-  const compact = useStore((s) => cardSetting('activeStreams', 'viewMode', 'list') === 'compact')
+  const compact = useStore((s) => cardSetting(cardId, 'viewMode', 'list') === 'compact')
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see who is watching.' })
   if (gate) return gate
   const sessions = entry.data.sessions as any[]
@@ -175,8 +181,9 @@ function PosterTile({ thumb, title, sub, when, className }: { thumb: string | nu
 }
 
 function RecentlyAddedBody() {
+  const cardId = useCardId()
   const entry = useEntry('recentlyAdded')
-  const mode = useStore((s) => cardSetting('recentlyAdded', 'viewMode', 'posters'))
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'posters'))
   const items = (entry?.ok ? entry.data.items : []) as any[]
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see what just landed.' })
   if (gate) return gate
@@ -209,22 +216,27 @@ function RecentlyAddedBody() {
     )
   }
   return (
-    <PosterStrip scrollKey="recentlyAdded">
+    <PosterStrip scrollKey={cardId}>
       <AnimatedList>{items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.sub} when={i.addedAt} />)}</AnimatedList>
     </PosterStrip>
   )
 }
 
 function WatchHistoryBody() {
+  const cardId = useCardId()
   const entry = useEntry('watchHistory')
-  const mode = useStore((s) => cardSetting('watchHistory', 'viewMode', 'list'))
-  const items = (entry?.ok ? entry.data.items : []) as any[]
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'list'))
+  const excludeMusic = useStore((s) => cardSetting(cardId, 'excludeMusic', false) === true)
+  // the task ships the deep list; each card drops music itself and keeps its own 30
+  const items = ((entry?.ok ? entry.data.items : []) as any[])
+    .filter((i) => !excludeMusic || i.mediaType !== 'track')
+    .slice(0, 30)
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see what was watched.' })
   if (gate) return gate
   if (!items.length) return <EmptyNest text="Nothing watched yet" />
   if (mode === 'posters') {
     return (
-      <PosterStrip scrollKey="watchHistory">
+      <PosterStrip scrollKey={cardId}>
         <AnimatedList>{items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.user} when={i.watchedAt} />)}</AnimatedList>
       </PosterStrip>
     )
@@ -311,15 +323,16 @@ function RequestPosterTile({ item, className }: { item: any; className?: string 
 }
 
 function JellyRequestsBody() {
+  const cardId = useCardId()
   const entry = useEntry('jellyRequests')
-  const mode = useStore((s) => cardSetting('jellyRequests', 'viewMode', 'list'))
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'list'))
   const items = (entry?.ok ? entry.data.items : []) as any[]
   const gate = CardStates({ entry, connectText: 'Connect Seerr to see media requests.' })
   if (gate) return gate
   if (!items.length) return <EmptyNest text="No requests" />
   if (mode === 'posters') {
     return (
-      <PosterStrip scrollKey="jellyRequests">
+      <PosterStrip scrollKey={cardId}>
         <AnimatedList>{items.map((i) => <RequestPosterTile key={i.id} item={i} />)}</AnimatedList>
       </PosterStrip>
     )
@@ -364,8 +377,9 @@ function DownloadsCount() {
 }
 
 function DownloadsBody() {
+  const cardId = useCardId()
   const entry = useEntry('downloads')
-  const compact = useStore((s) => cardSetting('downloads', 'viewMode', 'list') === 'compact')
+  const compact = useStore((s) => cardSetting(cardId, 'viewMode', 'list') === 'compact')
   const gate = CardStates({ entry, connectText: 'Connect SABnzbd to watch your downloads.' })
   if (gate) return gate
   const items = entry.data.items as any[]
@@ -431,8 +445,9 @@ function SpeedtestsCount() {
 }
 
 function SpeedtestsBody() {
+  const cardId = useCardId()
   const entry = useEntry('speedtests')
-  const compact = useStore((s) => cardSetting('speedtests', 'viewMode', 'list') === 'compact')
+  const compact = useStore((s) => cardSetting(cardId, 'viewMode', 'list') === 'compact')
   const gate = CardStates({ entry, connectText: 'Connect Speedtest Tracker (with an API token) to see results.' })
   if (gate) return gate
   const items = entry.data.items as any[]
@@ -490,20 +505,45 @@ function relDayLabel(diff: number): string {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+// The task fetches the widest window with every release type, once; each
+// Calendar card narrows that to its own settings here, so several cards on a
+// tab share one run. Movies keep the day of slack the server gives Radarr's
+// date-only stamps; series air at an exact time and get none.
+function useCalendarItems(cardId: string, entry: any): any[] {
+  const lookAhead = useStore((s) => Number(cardSetting(cardId, 'lookAhead', 14)))
+  const lookBehind = useStore((s) => Number(cardSetting(cardId, 'lookBehind', 0)))
+  const showCinema = useStore((s) => cardSetting(cardId, 'showCinema', true) !== false)
+  const showDigital = useStore((s) => cardSetting(cardId, 'showDigital', true) !== false)
+  const showPhysical = useStore((s) => cardSetting(cardId, 'showPhysical', true) !== false)
+  const all = (entry?.ok ? entry.data.items : []) as any[]
+  return useMemo(() => {
+    const DAY = 86400000
+    const start = new Date().setHours(0, 0, 0, 0) - lookBehind * DAY
+    const end = Date.now() + lookAhead * DAY
+    const show: Record<string, boolean> = { cinema: showCinema, digital: showDigital, physical: showPhysical }
+    return all.filter((i) => i.mediaType === 'movie'
+      ? show[i.release] !== false && i.when >= start - DAY && i.when <= end
+      : i.when >= start && i.when <= end).slice(0, 25)
+  }, [all, lookAhead, lookBehind, showCinema, showDigital, showPhysical])
+}
+
 function CalendarCount() {
+  const cardId = useCardId()
   const entry = useEntry('calendar')
-  const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
-  if (!entry || !entry.ok || !entry.data.items.length) return null
+  const lookAhead = useStore((s) => cardSetting(cardId, 'lookAhead', 14))
+  const items = useCalendarItems(cardId, entry)
+  if (!entry || !entry.ok || !items.length) return null
   return <>next {lookAhead} days</>
 }
 
 function CalendarBody() {
+  const cardId = useCardId()
   const entry = useEntry('calendar')
-  const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
-  const mode = useStore((s) => cardSetting('calendar', 'viewMode', 'list'))
+  const lookAhead = useStore((s) => cardSetting(cardId, 'lookAhead', 14))
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'list'))
+  const items = useCalendarItems(cardId, entry)
   const gate = CardStates({ entry, connectText: 'Connect Radarr or Sonarr to see upcoming releases.' })
   if (gate) return gate
-  const items = entry.data.items as any[]
   if (!items.length) return <EmptyNest text={`Nothing scheduled in the next ${lookAhead} days`} />
   if (mode === 'compact') {
     return (
@@ -685,9 +725,10 @@ const USER_SORTS: Record<string, (a: any, b: any) => number> = {
 }
 
 function UserStatsBody() {
+  const cardId = useCardId()
   const entry = useEntry('userStats')
-  const sortBy = useStore((s) => cardSetting('userStats', 'sortBy', 'plays'))
-  const mode = useStore((s) => cardSetting('userStats', 'viewMode', 'list'))
+  const sortBy = useStore((s) => cardSetting(cardId, 'sortBy', 'plays'))
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'list'))
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see who watches the most.' })
   if (gate) return gate
   const items = [...(entry.data.items as any[])].sort(USER_SORTS[sortBy] || USER_SORTS.plays)
@@ -725,13 +766,15 @@ function UserStatsBody() {
 }
 
 function UserStatsSettings() {
-  const sortBy = useStore((s) => cardSetting('userStats', 'sortBy', 'plays'))
-  const timeRange = useStore((s) => cardSetting('userStats', 'timeRange', 'all'))
+  const cardId = useCardId()
+  const sortBy = useStore((s) => cardSetting(cardId, 'sortBy', 'plays'))
+  // the task queries Tautulli with this, so it lives on the bare id and every
+  // User stats card shares it
+  const timeRange = useStore((s) => cardSetting(cardId, 'timeRange', 'all'))
   return (
     <FieldGroup>
       <Field>
         <FieldLabel>Time range</FieldLabel>
-        {/* The task reads this server-side, so a change has to refetch, same as the calendar look-ahead. */}
         <ToggleGroup variant="outline" size="sm" value={[timeRange]} onValueChange={async (v: any[]) => {
           if (!v[0]) return
           if (await saveCardSettings('userStats', { timeRange: v[0] })) {
@@ -744,19 +787,20 @@ function UserStatsSettings() {
           <ToggleGroupItem value="90">90 days</ToggleGroupItem>
           <ToggleGroupItem value="all">All time</ToggleGroupItem>
         </ToggleGroup>
+        <FieldDescription>Shared by every User stats card.</FieldDescription>
       </Field>
       <Field>
         <FieldLabel>Sort by</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[sortBy]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('userStats', { sortBy: v[0] }) }}>
+        <ToggleGroup variant="outline" size="sm" value={[sortBy]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { sortBy: v[0] }) }}>
           <ToggleGroupItem value="plays">Most plays</ToggleGroupItem>
           <ToggleGroupItem value="duration">Watch time</ToggleGroupItem>
           <ToggleGroupItem value="name">Name</ToggleGroupItem>
         </ToggleGroup>
       </Field>
-      <ViewModeField cardId="userStats" fallback="list"
+      <ViewModeField cardId={cardId} fallback="list"
         modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
         hint="List shows avatar, watch time, and last-seen. Compact fits each user on one line." />
-      <FitField cardId="userStats" />
+      <FitField cardId={cardId} />
     </FieldGroup>
   )
 }
@@ -801,10 +845,11 @@ const LIBRARY_SORTS: Record<string, (a: any, b: any) => number> = {
 }
 
 function LibraryStatsBody() {
+  const cardId = useCardId()
   const entry = useEntry('libraryStats')
-  const mode = useStore((s) => cardSetting('libraryStats', 'viewMode', 'list'))
-  const typeFilter = useStore((s) => cardSetting('libraryStats', 'typeFilter', 'all'))
-  const sortBy = useStore((s) => cardSetting('libraryStats', 'sortBy', 'name'))
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'list'))
+  const typeFilter = useStore((s) => cardSetting(cardId, 'typeFilter', 'all'))
+  const sortBy = useStore((s) => cardSetting(cardId, 'sortBy', 'name'))
   const gate = CardStates({ entry, connectText: 'Connect Tautulli to see your libraries.' })
   if (gate) return gate
   const items = (entry.data.items as any[])
@@ -840,13 +885,14 @@ function LibraryStatsBody() {
 }
 
 function LibraryStatsSettings() {
-  const typeFilter = useStore((s) => cardSetting('libraryStats', 'typeFilter', 'all'))
-  const sortBy = useStore((s) => cardSetting('libraryStats', 'sortBy', 'name'))
+  const cardId = useCardId()
+  const typeFilter = useStore((s) => cardSetting(cardId, 'typeFilter', 'all'))
+  const sortBy = useStore((s) => cardSetting(cardId, 'sortBy', 'name'))
   return (
     <FieldGroup>
       <Field>
         <FieldLabel>Show</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[typeFilter]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('libraryStats', { typeFilter: v[0] }) }}>
+        <ToggleGroup variant="outline" size="sm" value={[typeFilter]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { typeFilter: v[0] }) }}>
           <ToggleGroupItem value="all">All</ToggleGroupItem>
           <ToggleGroupItem value="movie">Movies</ToggleGroupItem>
           <ToggleGroupItem value="show">TV</ToggleGroupItem>
@@ -855,15 +901,15 @@ function LibraryStatsSettings() {
       </Field>
       <Field>
         <FieldLabel>Sort by</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[sortBy]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('libraryStats', { sortBy: v[0] }) }}>
+        <ToggleGroup variant="outline" size="sm" value={[sortBy]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { sortBy: v[0] }) }}>
           <ToggleGroupItem value="name">Name</ToggleGroupItem>
           <ToggleGroupItem value="count">Item count</ToggleGroupItem>
         </ToggleGroup>
       </Field>
-      <ViewModeField cardId="libraryStats" fallback="list"
+      <ViewModeField cardId={cardId} fallback="list"
         modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
         hint="List shows library art, type, and per-level counts. Compact fits each library on one line." />
-      <FitField cardId="libraryStats" />
+      <FitField cardId={cardId} />
     </FieldGroup>
   )
 }
@@ -914,11 +960,12 @@ function Slide({ slide, anim, posterFit }: { slide: any; anim?: string; posterFi
 }
 
 function ShowcaseBody() {
+  const cardId = useCardId()
   const data = useStore((s) => s.data)
-  const pin = useStore((s) => cardSetting('showcase', 'pinStreams', true) === true)
-  const rotate = useStore((s) => cardSetting('showcase', 'rotate', 10))
-  const transition = useStore((s) => cardSetting('showcase', 'transition', 'fade'))
-  const posterFit = useStore((s) => cardSetting('showcase', 'posterFit', 'blur'))
+  const pin = useStore((s) => cardSetting(cardId, 'pinStreams', true) === true)
+  const rotate = useStore((s) => cardSetting(cardId, 'rotate', 10))
+  const transition = useStore((s) => cardSetting(cardId, 'transition', 'fade'))
+  const posterFit = useStore((s) => cardSetting(cardId, 'posterFit', 'blur'))
 
   const slides = useMemo(() => buildShowcaseSlides(data, pin), [data, pin])
   const slidesKey = slides ? slides.map((s) => s.key).join('|') : ''
@@ -966,21 +1013,103 @@ function ShowcaseBody() {
   )
 }
 
-// ---------- web page (iframe) ----------
+// ---------- card instances ----------
 
-// The iframe card is instanced: every add creates a fresh "iframe-<uid>" layout
-// entry with its own settings, so one tab can hold any number of web pages.
-// CardIdContext carries the instance id into the shared Body/Settings.
+// Any card can sit on a tab more than once. The first copy keeps the bare
+// card id; every further copy is "<cardId>-<uid>" with settings of its own,
+// and all of them read the base card's task data. Card ids never contain a
+// dash, so the base is everything before the first one. CardIdContext carries
+// the instance id into the shared Body/Count/Settings components.
 export const CardIdContext = createContext<string>('')
+const INSTANCE_ID = /^([A-Za-z][A-Za-z0-9]*)-[A-Za-z0-9-]{1,64}$/
+
+export function baseCardId(id: string): string | null {
+  if (CARDS[id]) return id
+  const m = INSTANCE_ID.exec(id)
+  return m && CARDS[m[1]] ? m[1] : null
+}
+
+export function cardDef(id: string) {
+  const base = baseCardId(id)
+  return base ? CARDS[base] : undefined
+}
 
 export function isIframeId(id: string): boolean {
-  return id === 'iframe' || id.startsWith('iframe-')
+  return baseCardId(id) === 'iframe'
 }
 
-// Registry lookup that resolves iframe instances to the shared definition.
-export function cardDef(id: string) {
-  return CARDS[id] || (id.startsWith('iframe-') ? CARDS.iframe : undefined)
+export function useCardId(): string {
+  return useContext(CardIdContext)
 }
+
+// cards created and listed in Settings, Dashboard rather than the + picker
+export const MANAGED_CARDS = new Set(['iframe', 'search'])
+
+// Settings the server task reads: one value for every card of that type,
+// kept on the bare id no matter which copy's gear changes it.
+export const SHARED_CARD_KEYS: Record<string, string[]> = {
+  userStats: ['timeRange'], tmdbReleased: ['region'], tmdbUpcoming: ['region'], tmdbTrending: ['mediaType', 'window'],
+}
+
+// Settings every card has, rendered by the settings dialog above the card's own.
+export function CommonCardSettings() {
+  const cardId = useCardId()
+  const def = cardDef(cardId)
+  const title = useStore((s) => cardSetting(cardId, 'title', ''))
+  const hideHeader = useStore((s) => cardSetting(cardId, 'hideHeader', false) === true)
+  if (!def) return null
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor="cc-title">Card title</FieldLabel>
+        <Input id="cc-title" key={title} defaultValue={title} maxLength={40} placeholder={def.title} spellCheck={false}
+          onBlur={(e) => { const v = e.target.value.trim().slice(0, 40); if (v !== title) saveCardSettings(cardId, { title: v }) }} />
+        <FieldDescription>Shown in the header instead of "{def.title}", handy when a tab holds this card more than once.</FieldDescription>
+      </Field>
+      <Field orientation="horizontal">
+        <FieldLabel htmlFor="cc-head">Hide header</FieldLabel>
+        <Switch id="cc-head" checked={hideHeader} onCheckedChange={(v: boolean) => saveCardSettings(cardId, { hideHeader: v })} />
+      </Field>
+      <FieldDescription>The header comes back while you edit the dashboard.</FieldDescription>
+    </>
+  )
+}
+
+// ---------- search ----------
+
+// A search box in a card, managed in Settings, Dashboard like web pages; each
+// copy has its own engine URL and placeholder.
+function SearchBody() {
+  const cardId = useCardId()
+  const url = useStore((s) => cardSetting(cardId, 'url', ''))
+  const placeholder = useStore((s) => cardSetting(cardId, 'placeholder', ''))
+  if (!/^https?:\/\//i.test(url)) return <EmptyNest text="Set a search URL in this card's settings" />
+  return <SearchForm url={url} placeholder={placeholder || 'Search…'} />
+}
+
+function SearchSettings() {
+  const cardId = useCardId()
+  const url = useStore((s) => cardSetting(cardId, 'url', ''))
+  const placeholder = useStore((s) => cardSetting(cardId, 'placeholder', ''))
+  return (
+    <FieldGroup>
+      <Field>
+        <FieldLabel htmlFor="sh-url">Search URL</FieldLabel>
+        <Input id="sh-url" key={url} type="url" defaultValue={url} placeholder="https://www.google.com/search?q=" spellCheck={false}
+          onBlur={(e) => saveCardSettings(cardId, { url: e.target.value.trim() })} />
+        <FieldDescription>Search terms are appended to the URL, or replace {'{query}'} if it appears. Results open in a new tab.</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="sh-ph">Placeholder text</FieldLabel>
+        <Input id="sh-ph" key={placeholder} defaultValue={placeholder} maxLength={60} placeholder="Search the web…"
+          onBlur={(e) => saveCardSettings(cardId, { placeholder: e.target.value.trim() })} />
+      </Field>
+      <FitField cardId={cardId} />
+    </FieldGroup>
+  )
+}
+
+// ---------- web page (iframe) ----------
 
 function IframeBody() {
   const cardId = useContext(CardIdContext) || 'iframe'
@@ -1051,45 +1180,42 @@ function IndexersTestButton() {
 // ---------- settings dialog content per card ----------
 
 function ActiveStreamsSettings() {
+  const cardId = useCardId()
   return (
     <FieldGroup>
-      <ViewModeField cardId="activeStreams" fallback="list"
+      <ViewModeField cardId={cardId} fallback="list"
         modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
         hint="List is two lines with the progress bar inline. Compact fits each stream on one slim line." />
-      <FitField cardId="activeStreams" />
+      <FitField cardId={cardId} />
     </FieldGroup>
   )
 }
 
 function RecentlyAddedSettings() {
+  const cardId = useCardId()
   return (
     <FieldGroup>
-      <ViewModeField cardId="recentlyAdded" fallback="posters"
+      <ViewModeField cardId={cardId} fallback="posters"
         modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
         hint="Posters is a strip you can drag sideways with the mouse. List is two lines per item; Compact fits each on one." />
-      <FitField cardId="recentlyAdded" />
+      <FitField cardId={cardId} />
     </FieldGroup>
   )
 }
 
 function WatchHistorySettings() {
-  const excludeMusic = useStore((s) => cardSetting('watchHistory', 'excludeMusic', false) === true)
+  const cardId = useCardId()
+  const excludeMusic = useStore((s) => cardSetting(cardId, 'excludeMusic', false) === true)
   return (
     <FieldGroup>
-      <ViewModeField cardId="watchHistory" fallback="list"
+      <ViewModeField cardId={cardId} fallback="list"
         modes={[{ value: 'list', label: 'List' }, { value: 'posters', label: 'Posters' }]}
         hint="List shows poster, title, play decision, and progress. Posters is the same drag strip as Recently added." />
       <Field orientation="horizontal">
         <FieldLabel htmlFor="wh-music">Exclude music</FieldLabel>
-        {/* the task filters server-side and fetches deeper, so a change refetches */}
-        <Switch id="wh-music" checked={excludeMusic} onCheckedChange={async (v: boolean) => {
-          if (await saveCardSettings('watchHistory', { excludeMusic: v })) {
-            try { await runTask('watchHistory') } catch {}
-            refreshData()
-          }
-        }} />
+        <Switch id="wh-music" checked={excludeMusic} onCheckedChange={(v: boolean) => saveCardSettings(cardId, { excludeMusic: v })} />
       </Field>
-      <FitField cardId="watchHistory" />
+      <FitField cardId={cardId} />
     </FieldGroup>
   )
 }
@@ -1138,8 +1264,10 @@ function TmdbPosterTile({ item, badge, className }: { item: any; badge: { text: 
   )
 }
 
-function TmdbBody({ cardId, emptyText }: { cardId: string; emptyText: string }) {
-  const entry = useEntry(cardId)
+function TmdbBody({ emptyText }: { emptyText: string }) {
+  const cardId = useCardId()
+  const base = baseCardId(cardId) || cardId
+  const entry = useEntry(base)
   const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'posters'))
   const items = (entry?.ok ? entry.data.items : []) as any[]
   const gate = CardStates({ entry, connectText: 'Connect TMDB to see what is out.' })
@@ -1149,7 +1277,7 @@ function TmdbBody({ cardId, emptyText }: { cardId: string; emptyText: string }) 
     return (
       <AnimatedList>
         {items.map((i, index) => {
-          const badge = tmdbBadge(cardId, i, index)
+          const badge = tmdbBadge(base, i, index)
           return (
             <ListRow
               key={i.id}
@@ -1157,7 +1285,7 @@ function TmdbBody({ cardId, emptyText }: { cardId: string; emptyText: string }) 
               fallbackChar={(i.title || '?')[0]}
               title={tmdbTitle(i)}
               titleRight={ratingChip(i)}
-              subLeft={cardId === 'tmdbTrending'
+              subLeft={base === 'tmdbTrending'
                 ? (i.mediaType === 'tv' ? 'Series' : 'Movie')
                 : (i.releaseDate ? new Date(i.releaseDate).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '')}
               subRight={<Chip tone={badge.tone}>{badge.text}</Chip>}
@@ -1169,17 +1297,18 @@ function TmdbBody({ cardId, emptyText }: { cardId: string; emptyText: string }) 
   }
   return (
     <PosterStrip scrollKey={cardId}>
-      <AnimatedList>{items.map((i, index) => <TmdbPosterTile key={i.id} item={i} badge={tmdbBadge(cardId, i, index)} />)}</AnimatedList>
+      <AnimatedList>{items.map((i, index) => <TmdbPosterTile key={i.id} item={i} badge={tmdbBadge(base, i, index)} />)}</AnimatedList>
     </PosterStrip>
   )
 }
 
-// Every TMDB setting below is read by the task on the server, so a change
-// saves, reruns the task, and refreshes, the same as the calendar look-ahead.
-function useTmdbSetting(cardId: string) {
+// Region and the trending window are read by the task on the server, so they
+// live on the bare id, shared by every card of the type, and a change saves,
+// reruns the task, and refreshes.
+function useTmdbSetting(base: string) {
   return async (patch: any) => {
-    if (await saveCardSettings(cardId, patch)) {
-      try { await runTask(cardId) } catch {}
+    if (await saveCardSettings(base, patch)) {
+      try { await runTask(base) } catch {}
       refreshData()
     }
   }
@@ -1193,9 +1322,11 @@ function TmdbViewField({ cardId }: { cardId: string }) {
   )
 }
 
-function TmdbRegionSettings({ cardId }: { cardId: string }) {
-  const region = useStore((s) => cardSetting(cardId, 'region', 'US'))
-  const save = useTmdbSetting(cardId)
+function TmdbRegionSettings() {
+  const cardId = useCardId()
+  const base = baseCardId(cardId) || cardId
+  const region = useStore((s) => cardSetting(base, 'region', 'US'))
+  const save = useTmdbSetting(base)
   const items = Object.fromEntries(TMDB_REGIONS.map((c) => [c, REGION_NAMES.of(c) || c]))
   return (
     <FieldGroup>
@@ -1210,7 +1341,7 @@ function TmdbRegionSettings({ cardId }: { cardId: string }) {
             </SelectGroup>
           </SelectContent>
         </Select>
-        <FieldDescription>Films open on different dates in different countries; this picks whose dates count.</FieldDescription>
+        <FieldDescription>Films open on different dates in different countries; this picks whose dates count. Shared by every {cardDef(base)?.title} card.</FieldDescription>
       </Field>
       <FitField cardId={cardId} />
     </FieldGroup>
@@ -1218,12 +1349,13 @@ function TmdbRegionSettings({ cardId }: { cardId: string }) {
 }
 
 function TmdbTrendingSettings() {
+  const cardId = useCardId()
   const mediaType = useStore((s) => cardSetting('tmdbTrending', 'mediaType', 'all'))
   const window = useStore((s) => cardSetting('tmdbTrending', 'window', 'day'))
   const save = useTmdbSetting('tmdbTrending')
   return (
     <FieldGroup>
-      <TmdbViewField cardId="tmdbTrending" />
+      <TmdbViewField cardId={cardId} />
       <Field>
         <FieldLabel>Show</FieldLabel>
         <ToggleGroup variant="outline" size="sm" value={[mediaType]} onValueChange={(v: any[]) => { if (v[0]) save({ mediaType: v[0] }) }}>
@@ -1238,13 +1370,15 @@ function TmdbTrendingSettings() {
           <ToggleGroupItem value="day">Today</ToggleGroupItem>
           <ToggleGroupItem value="week">This week</ToggleGroupItem>
         </ToggleGroup>
+        <FieldDescription>Both shared by every Trending card.</FieldDescription>
       </Field>
-      <FitField cardId="tmdbTrending" />
+      <FitField cardId={cardId} />
     </FieldGroup>
   )
 }
 
-function ListCompactSettings({ cardId }: { cardId: string }) {
+function ListCompactSettings() {
+  const cardId = useCardId()
   return (
     <FieldGroup>
       <ViewModeField cardId={cardId} fallback="list"
@@ -1256,36 +1390,35 @@ function ListCompactSettings({ cardId }: { cardId: string }) {
 }
 
 function CalendarViewField() {
+  const cardId = useCardId()
   return (
-    <ViewModeField cardId="calendar" fallback="list"
+    <ViewModeField cardId={cardId} fallback="list"
       modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
       hint="List is two lines with the date badge. Compact fits each release on one line." />
   )
 }
 
 function RequestsSettings() {
+  const cardId = useCardId()
   return (
     <FieldGroup>
-      <ViewModeField cardId="jellyRequests" fallback="list"
+      <ViewModeField cardId={cardId} fallback="list"
         modes={[{ value: 'list', label: 'List' }, { value: 'posters', label: 'Posters' }]}
         hint="List shows poster, status, and inline approve/reject. Posters is the drag strip with the status on each poster; approve/reject appear on hover for pending items." />
-      <FitField cardId="jellyRequests" />
+      <FitField cardId={cardId} />
     </FieldGroup>
   )
 }
 
 function CalendarSettings() {
-  const lookAhead = useStore((s) => cardSetting('calendar', 'lookAhead', 14))
-  const lookBehind = useStore((s) => cardSetting('calendar', 'lookBehind', 0))
-  const showCinema = useStore((s) => cardSetting('calendar', 'showCinema', true) !== false)
-  const showDigital = useStore((s) => cardSetting('calendar', 'showDigital', true) !== false)
-  const showPhysical = useStore((s) => cardSetting('calendar', 'showPhysical', true) !== false)
-  const saveAndRefetch = async (patch: any) => {
-    if (await saveCardSettings('calendar', patch)) {
-      try { await runTask('calendar') } catch {}
-      refreshData()
-    }
-  }
+  const cardId = useCardId()
+  const lookAhead = useStore((s) => cardSetting(cardId, 'lookAhead', 14))
+  const lookBehind = useStore((s) => cardSetting(cardId, 'lookBehind', 0))
+  const showCinema = useStore((s) => cardSetting(cardId, 'showCinema', true) !== false)
+  const showDigital = useStore((s) => cardSetting(cardId, 'showDigital', true) !== false)
+  const showPhysical = useStore((s) => cardSetting(cardId, 'showPhysical', true) !== false)
+  // every one of these is a browser-side filter over the task's widest fetch
+  const saveAndRefetch = (patch: any) => saveCardSettings(cardId, patch)
   return (
     <FieldGroup>
       <CalendarViewField />
@@ -1320,21 +1453,22 @@ function CalendarSettings() {
         </div>
         <FieldDescription>Series episodes always show; several episodes of one series on the same day fold into one entry.</FieldDescription>
       </Field>
-      <FitField cardId="calendar" />
+      <FitField cardId={cardId} />
     </FieldGroup>
   )
 }
 
 function ShowcaseSettings() {
-  const rotate = useStore((s) => cardSetting('showcase', 'rotate', 10))
-  const transition = useStore((s) => cardSetting('showcase', 'transition', 'fade'))
-  const pin = useStore((s) => cardSetting('showcase', 'pinStreams', true) === true)
-  const posterFit = useStore((s) => cardSetting('showcase', 'posterFit', 'blur'))
+  const cardId = useCardId()
+  const rotate = useStore((s) => cardSetting(cardId, 'rotate', 10))
+  const transition = useStore((s) => cardSetting(cardId, 'transition', 'fade'))
+  const pin = useStore((s) => cardSetting(cardId, 'pinStreams', true) === true)
+  const posterFit = useStore((s) => cardSetting(cardId, 'posterFit', 'blur'))
   return (
     <FieldGroup>
       <Field>
         <FieldLabel>Poster fit</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[posterFit]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { posterFit: v[0] }) }}>
+        <ToggleGroup variant="outline" size="sm" value={[posterFit]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { posterFit: v[0] }) }}>
           <ToggleGroupItem value="blur">Fit + blur</ToggleGroupItem>
           <ToggleGroupItem value="plain">Fit</ToggleGroupItem>
           <ToggleGroupItem value="fill">Fill</ToggleGroupItem>
@@ -1343,13 +1477,13 @@ function ShowcaseSettings() {
       </Field>
       <Field>
         <FieldLabel>Animate every</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[String(rotate)]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { rotate: Number(v[0]) }) }}>
+        <ToggleGroup variant="outline" size="sm" value={[String(rotate)]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { rotate: Number(v[0]) }) }}>
           {[5, 10, 20, 30, 60].map((s) => <ToggleGroupItem key={s} value={String(s)}>{s}s</ToggleGroupItem>)}
         </ToggleGroup>
       </Field>
       <Field>
         <FieldLabel>Transition</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[transition]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('showcase', { transition: v[0] }) }}>
+        <ToggleGroup variant="outline" size="sm" value={[transition]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { transition: v[0] }) }}>
           <ToggleGroupItem value="fade">Fade</ToggleGroupItem>
           <ToggleGroupItem value="slide">Slide</ToggleGroupItem>
           <ToggleGroupItem value="zoom">Zoom</ToggleGroupItem>
@@ -1357,7 +1491,7 @@ function ShowcaseSettings() {
       </Field>
       <Field orientation="horizontal">
         <FieldLabel htmlFor="pin-streams">Pin active streams</FieldLabel>
-        <Switch id="pin-streams" checked={pin} onCheckedChange={(v: boolean) => saveCardSettings('showcase', { pinStreams: v })} />
+        <Switch id="pin-streams" checked={pin} onCheckedChange={(v: boolean) => saveCardSettings(cardId, { pinStreams: v })} />
       </Field>
       <FieldDescription>
         While something is playing, the showcase features it, with several streams it rotates between them. Otherwise it shows upcoming releases.
@@ -1389,26 +1523,49 @@ const SYS_TOGGLES: [string, string][] = [
   ['showDiskio', 'Disk I/O'], ['showNetwork', 'Network'], ['showContainers', 'Top containers'], ['showUptime', 'Uptime'],
 ]
 
-function sysOn(key: string): boolean {
-  return cardSetting('system', key, true) !== false
+function sysOn(cardId: string, key: string): boolean {
+  return cardSetting(cardId, key, true) !== false
 }
 
-function systemRows(d: any): SysRow[] {
+// The task ships every mount, every interface, and the top eight containers;
+// each System card narrows that to its own settings here, so several cards
+// share one run. Mounts: a custom list wins outright, else Unraid's array and
+// cache, else every real mount on a host with neither.
+function selectMounts(all: any[], fsMounts: string): any[] {
+  const wanted = String(fsMounts || '').split(',').map((x) => x.trim()).filter(Boolean)
+  if (wanted.length) return wanted.map((w) => all.find((f) => f.mount === w)).filter(Boolean)
+  const unraid = all.filter((f) => /^\/mnt\/(user|cache|disk\d+)$/.test(f.mount))
+  return unraid.length ? unraid : all
+}
+
+function systemView(d: any, fsMounts: string, iface: string, count: number): any {
+  const view = { ...d, fs: selectMounts((d.fs || []) as any[], fsMounts) }
+  const pick = iface && d.net && (d.net.ifaces as any[]).find((n) => n.name === iface)
+  if (pick) {
+    view.net = { ...d.net, rx: pick.rx, tx: pick.tx, iface: pick.name }
+    // the sparkline follows the pinned interface, not the busiest one
+    view.history = ((d.history || []) as any[]).map((h) => ({ ...h, rx: h.ifs?.[iface]?.[0] ?? null, tx: h.ifs?.[iface]?.[1] ?? null }))
+  }
+  if (d.containers) view.containers = { byCpu: d.containers.byCpu.slice(0, count), byMem: d.containers.byMem.slice(0, count) }
+  return view
+}
+
+function systemRows(cardId: string, d: any): SysRow[] {
   const rows: SysRow[] = []
-  if (sysOn('showCpu') && d.cpu) {
+  if (sysOn(cardId, 'showCpu') && d.cpu) {
     rows.push({
       key: 'cpu', label: 'CPU', Icon: Cpu, value: `${Math.round(d.cpu.total)}%`, value2: `load ${d.load.min1.toFixed(2)}`,
       detail: `load ${d.load.min1.toFixed(2)} · ${d.load.cores} cores${d.host?.cpuName ? ' · ' + d.host.cpuName : ''}`,
       pct: d.cpu.total, series: [{ key: 'cpu', color: usageColor(d.cpu.total) }], max: 100,
     })
   }
-  if (sysOn('showTemp') && d.temp) {
+  if (sysOn(cardId, 'showTemp') && d.temp) {
     rows.push({
       key: 'temp', label: 'CPU temp', Icon: Thermometer, value: `${Math.round(d.temp.value)}°${d.temp.unit || 'C'}`,
       detail: d.temp.label, pct: d.temp.value, series: [{ key: 'temp', color: usageColor(d.temp.value) }], max: 100,
     })
   }
-  if (sysOn('showMem') && d.mem) {
+  if (sysOn(cardId, 'showMem') && d.mem) {
     rows.push({
       key: 'mem', label: 'Memory', Icon: MemoryStick, value: `${Math.round(d.mem.percent)}%`, value2: `of ${formatBytes(d.mem.total)}`,
       detail: `${formatBytes(d.mem.used)} of ${formatBytes(d.mem.total)}`,
@@ -1422,21 +1579,21 @@ function systemRows(d: any): SysRow[] {
       })
     }
   }
-  if (sysOn('showNetwork')) {
+  if (sysOn(cardId, 'showNetwork')) {
     rows.push(d.net ? {
       key: 'net', label: 'Network', Icon: Network, value: `↓ ${formatRate(d.net.rx)}`, value2: `↑ ${formatRate(d.net.tx)}`,
       detail: `↑ ${formatRate(d.net.tx)} · ${d.net.iface}`, pct: null, rate: true,
       series: [{ key: 'rx', color: 'var(--nx-info)' }, { key: 'tx', color: 'var(--nx-accent)' }],
     } : { key: 'net', label: 'Network', Icon: Network, value: 'measuring', detail: 'rates arrive on the next sample', pct: null })
   }
-  if (sysOn('showDiskio')) {
+  if (sysOn(cardId, 'showDiskio')) {
     rows.push(d.diskio ? {
       key: 'diskio', label: 'Disk I/O', Icon: Activity, value: `R ${formatRate(d.diskio.read)}`, value2: `W ${formatRate(d.diskio.write)}`,
       detail: `W ${formatRate(d.diskio.write)} · ${d.diskio.disks.length} disks`, pct: null, rate: true,
       series: [{ key: 'rd', color: 'var(--nx-info)' }, { key: 'wr', color: 'var(--nx-accent)' }],
     } : { key: 'diskio', label: 'Disk I/O', Icon: Activity, value: 'measuring', detail: 'rates arrive on the next sample', pct: null })
   }
-  if (sysOn('showUptime')) {
+  if (sysOn(cardId, 'showUptime')) {
     rows.push({
       key: 'uptime', label: 'Uptime', Icon: Clock, value: formatUptime(d.uptimeSec) || 'unknown',
       detail: d.host?.os || '', pct: null,
@@ -1568,17 +1725,21 @@ function SystemCount() {
 }
 
 function SystemBody() {
+  const cardId = useCardId()
   const entry = useEntry('system')
-  const mode = useStore((s) => cardSetting('system', 'viewMode', 'graphs'))
-  const opacity = useStore((s) => cardSetting('system', 'graphOpacity', 35))
-  const speed = useStore((s) => cardSetting('system', 'tickerSpeed', 'normal'))
-  useStore((s) => s.config.cards.system)
+  const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'graphs'))
+  const opacity = useStore((s) => cardSetting(cardId, 'graphOpacity', 35))
+  const speed = useStore((s) => cardSetting(cardId, 'tickerSpeed', 'normal'))
+  const fsMounts = useStore((s) => cardSetting(cardId, 'fsMounts', ''))
+  const iface = useStore((s) => cardSetting(cardId, 'netInterface', ''))
+  const count = useStore((s) => Number(cardSetting(cardId, 'containerCount', 5)))
+  useStore((s) => s.config.cards[cardId])
   const gate = CardStates({ entry, connectText: 'Connect Glances to see system stats.' })
   if (gate) return gate
-  const d = entry.data
-  const rows = systemRows(d)
-  const fs = sysOn('showStorage') ? (d.fs as any[]) : []
-  const containers = sysOn('showContainers') ? d.containers : null
+  const d = systemView(entry.data, fsMounts, iface, count)
+  const rows = systemRows(cardId, d)
+  const fs = sysOn(cardId, 'showStorage') ? (d.fs as any[]) : []
+  const containers = sysOn(cardId, 'showContainers') ? d.containers : null
   if (!rows.length && !fs.length && !containers) return <EmptyNest text="Every metric is switched off in this card's settings" />
 
   if (mode === 'ticker') {
@@ -1697,36 +1858,33 @@ function SystemBody() {
 }
 
 function SystemSettings() {
-  const opacity = useStore((s) => cardSetting('system', 'graphOpacity', 35))
-  const speed = useStore((s) => cardSetting('system', 'tickerSpeed', 'normal'))
-  const count = useStore((s) => cardSetting('system', 'containerCount', 5))
-  const fsMounts = useStore((s) => cardSetting('system', 'fsMounts', ''))
-  const iface = useStore((s) => cardSetting('system', 'netInterface', ''))
-  useStore((s) => s.config.cards.system)
+  const cardId = useCardId()
+  const opacity = useStore((s) => cardSetting(cardId, 'graphOpacity', 35))
+  const speed = useStore((s) => cardSetting(cardId, 'tickerSpeed', 'normal'))
+  const count = useStore((s) => cardSetting(cardId, 'containerCount', 5))
+  const fsMounts = useStore((s) => cardSetting(cardId, 'fsMounts', ''))
+  const iface = useStore((s) => cardSetting(cardId, 'netInterface', ''))
+  useStore((s) => s.config.cards[cardId])
   // the slider previews locally while dragging and saves on release; a save
   // per tick would post the whole config for every frame of the drag
   const [liveOpacity, setLiveOpacity] = useState<number | null>(null)
-  const refetch = async (patch: any) => {
-    if (await saveCardSettings('system', patch)) {
-      try { await runTask('system') } catch {}
-      refreshData()
-    }
-  }
+  // every setting here is a browser-side choice over the task's full snapshot
+  const refetch = (patch: any) => saveCardSettings(cardId, patch)
   return (
     <FieldGroup>
-      <ViewModeField cardId="system" fallback="graphs"
+      <ViewModeField cardId={cardId} fallback="graphs"
         modes={[{ value: 'graphs', label: 'Graphs' }, { value: 'ticker', label: 'Ticker' }, { value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
         hint="Graphs are tiles with a history sparkline. Ticker scrolls the numbers like a stock crawl. List and Compact are the usual rows." />
       <Field>
         <FieldLabel>Graph fill <span className="text-muted-foreground font-mono text-xs">{liveOpacity ?? opacity}%</span></FieldLabel>
         <Slider min={0} max={100} step={1} value={liveOpacity ?? opacity}
           onValueChange={(v: any) => setLiveOpacity(Array.isArray(v) ? v[0] : v)}
-          onValueCommitted={(v: any) => { const n = Array.isArray(v) ? v[0] : v; setLiveOpacity(null); saveCardSettings('system', { graphOpacity: Number(n) }) }} />
+          onValueCommitted={(v: any) => { const n = Array.isArray(v) ? v[0] : v; setLiveOpacity(null); saveCardSettings(cardId, { graphOpacity: Number(n) }) }} />
         <FieldDescription>How solid the area under each sparkline is.</FieldDescription>
       </Field>
       <Field>
         <FieldLabel>Ticker speed</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[speed]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings('system', { tickerSpeed: v[0] }) }}>
+        <ToggleGroup variant="outline" size="sm" value={[speed]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { tickerSpeed: v[0] }) }}>
           <ToggleGroupItem value="slow">Slow</ToggleGroupItem>
           <ToggleGroupItem value="normal">Normal</ToggleGroupItem>
           <ToggleGroupItem value="fast">Fast</ToggleGroupItem>
@@ -1738,8 +1896,8 @@ function SystemSettings() {
           {SYS_TOGGLES.map(([key, label]) => (
             <div key={key} className="flex items-center justify-between gap-3">
               <span className="text-[13px]">{label}</span>
-              <Switch checked={sysOn(key)} aria-label={label}
-                onCheckedChange={(v: boolean) => (key === 'showContainers' ? refetch({ [key]: v }) : saveCardSettings('system', { [key]: v }))} />
+              <Switch checked={sysOn(cardId, key)} aria-label={label}
+                onCheckedChange={(v: boolean) => saveCardSettings(cardId, { [key]: v })} />
             </div>
           ))}
         </div>
@@ -1762,7 +1920,7 @@ function SystemSettings() {
           onBlur={(e) => { const v = e.target.value.trim(); if (v !== iface) refetch({ netInterface: v }) }} />
         <FieldDescription>Leave empty to follow whichever interface moves the most traffic.</FieldDescription>
       </Field>
-      <FitField cardId="system" />
+      <FitField cardId={cardId} />
     </FieldGroup>
   )
 }
@@ -1785,15 +1943,16 @@ export const CARDS: Record<string, {
   userStats: { desc: 'Per-user play counts and total watch time.', title: 'User stats', Body: UserStatsBody, Count: null, Settings: UserStatsSettings },
   libraryStats: { desc: 'Per-library item counts from Tautulli.', title: 'Library stats', Body: LibraryStatsBody, Count: null, Settings: LibraryStatsSettings },
   jellyRequests: { desc: 'Media requests with status badges and inline approve/reject.', title: 'Seerr requests', Body: JellyRequestsBody, Count: JellyRequestsCount, Settings: RequestsSettings },
-  downloads: { desc: 'The SABnzbd queue with progress and time left.', title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: () => <ListCompactSettings cardId="downloads" /> },
-  speedtests: { desc: 'Latest download and upload speeds from Speedtest Tracker.', title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: () => <ListCompactSettings cardId="speedtests" />, HeaderAction: SpeedtestRunButton },
+  downloads: { desc: 'The SABnzbd queue with progress and time left.', title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: ListCompactSettings },
+  speedtests: { desc: 'Latest download and upload speeds from Speedtest Tracker.', title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: ListCompactSettings, HeaderAction: SpeedtestRunButton },
   calendar: { desc: 'Upcoming movie and episode releases, 4K instances included.', title: 'Calendar', Body: CalendarBody, Count: CalendarCount, Settings: CalendarSettings },
-  indexers: { desc: 'Prowlarr indexer health and grab counts.', title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: () => <FieldGroup><FitField cardId="indexers" /></FieldGroup>, HeaderAction: IndexersTestButton },
-  docker: { desc: 'Your containers, with start, stop, and restart controls.', title: 'Docker', Body: DockerBody, Count: DockerCount, Settings: () => <FieldGroup><FitField cardId="docker" /></FieldGroup> },
+  indexers: { desc: 'Prowlarr indexer health and grab counts.', title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: FitOnlySettings, HeaderAction: IndexersTestButton },
+  docker: { desc: 'Your containers, with start, stop, and restart controls.', title: 'Docker', Body: DockerBody, Count: DockerCount, Settings: FitOnlySettings },
   showcase: { desc: 'A rotating full-poster spotlight of upcoming releases or active streams.', title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
+  search: { desc: 'A search box that opens results in a new tab, set the engine in its settings.', title: 'Search', Body: SearchBody, Count: null, Settings: SearchSettings, noRefresh: true },
   iframe: { desc: 'Any web page embedded in a card, set the URL in its settings.', title: 'Web page', Body: IframeBody, Count: null, Settings: IframeSettings, noRefresh: true },
-  tmdbReleased: { desc: 'Films in cinemas now, from TMDB, whatever is in your library.', title: 'Recently released', Body: () => <TmdbBody cardId="tmdbReleased" emptyText="Nothing out right now" />, Count: null, Settings: () => <TmdbRegionSettings cardId="tmdbReleased" /> },
-  tmdbUpcoming: { desc: 'Films due out soon, from TMDB, whatever is in your library.', title: 'Upcoming movies', Body: () => <TmdbBody cardId="tmdbUpcoming" emptyText="Nothing on the horizon" />, Count: null, Settings: () => <TmdbRegionSettings cardId="tmdbUpcoming" /> },
-  tmdbTrending: { desc: 'What the world is watching today or this week, from TMDB.', title: 'Trending', Body: () => <TmdbBody cardId="tmdbTrending" emptyText="Nothing trending yet" />, Count: null, Settings: TmdbTrendingSettings },
+  tmdbReleased: { desc: 'Films in cinemas now, from TMDB, whatever is in your library.', title: 'Recently released', Body: () => <TmdbBody emptyText="Nothing out right now" />, Count: null, Settings: TmdbRegionSettings },
+  tmdbUpcoming: { desc: 'Films due out soon, from TMDB, whatever is in your library.', title: 'Upcoming movies', Body: () => <TmdbBody emptyText="Nothing on the horizon" />, Count: null, Settings: TmdbRegionSettings },
+  tmdbTrending: { desc: 'What the world is watching today or this week, from TMDB.', title: 'Trending', Body: () => <TmdbBody emptyText="Nothing trending yet" />, Count: null, Settings: TmdbTrendingSettings },
   system: { desc: 'CPU, memory, storage, network, disk I/O, top containers, and uptime from Glances.', title: 'System', Body: SystemBody, Count: SystemCount, Settings: SystemSettings },
 }

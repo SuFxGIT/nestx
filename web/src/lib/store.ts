@@ -15,6 +15,8 @@ export const GRID_COLUMNS = 14
 export const SNAP_STEP = 20
 
 export const DEFAULT_CARD_SIZE = { w: 7, h: 304 }
+// a search card is one input line; fit-to-content trims it the rest of the way
+export const SEARCH_CARD_SIZE = { w: 7, h: 95 }
 export const BOOKMARK_SIZE = { w: 2, h: 95 }
 
 export const SERVICES = [
@@ -79,12 +81,12 @@ export const THEME_APPEARANCE_DEFAULTS: Record<string, { background: any; topbar
   slate: {
     background: { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' },
     topbar: { style: 'theme', color: '#101014', blur: true },
-    card: { opacity: 100 },
+    card: { opacity: 100, blur: 0 },
   },
   dawn: {
     background: { type: 'theme', color: '#f4f1e8', from: '#f4f1e8', to: '#e7dfc9', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' },
     topbar: { style: 'theme', color: '#fbf9f3', blur: true },
-    card: { opacity: 100 },
+    card: { opacity: 100, blur: 0 },
   },
 }
 
@@ -337,11 +339,16 @@ export function applyGeneral() {
   document.documentElement.classList.toggle('no-card-scroll', general.cardScroll === false)
 }
 
-// The card and row surfaces read their alpha from one root variable, so one
-// assignment restyles every card without a render.
+// The card and row surfaces read their alpha and blur from root variables, so
+// one assignment restyles every card without a render. The blur class gates
+// the backdrop filter: at zero no card pays for a compositing layer.
 export function applyCardLook() {
   const look = currentCardLook()
-  document.documentElement.style.setProperty('--nx-card-alpha', String((Number(look.opacity) || 100) / 100))
+  const blur = Math.max(0, Number(look.blur) || 0)
+  const root = document.documentElement
+  root.style.setProperty('--nx-card-alpha', String((Number(look.opacity) || 100) / 100))
+  root.style.setProperty('--nx-card-blur', `${blur}px`)
+  root.classList.toggle('card-blur', blur > 0)
 }
 
 export function applyAppearanceSideEffects() {

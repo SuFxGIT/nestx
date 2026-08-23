@@ -16,9 +16,14 @@ your saved layout.
 The dashboard supports multiple **tabs** (Settings → Dashboard; the default tab can be
 renamed but not deleted, deleting another tab moves its cards home). Settings → **Cards**
 chooses which tabs each card appears on, a card can live on several at once, and the X
-button in edit mode removes it from the current tab. Settings → Dashboard also manages
+button in edit mode removes it from the current tab. A tab can also hold the same card
+more than once: the + button offers **Add another** for a card already there, and the copy
+starts with the first one's settings. Every card's settings include a custom **title** and
+a **Hide header** switch (the header comes back while editing). Data is still fetched once
+per source no matter how many cards show it. Settings → Dashboard also manages
 **bookmarks**: an uploaded icon plus a URL, placeable on any tab as a small tile that opens
-in a new browser tab.
+in a new browser tab; **web pages**, any URL embedded live in a card; and **search bars**,
+a search box in a card that opens results in a new tab, each with its own engine.
 
 Current cards:
 
@@ -67,7 +72,9 @@ Each card has a gear button with its own settings, Active streams offers a **vie
 List (badges, player, timing) or Compact (one slim line per stream).
 
 Settings → **Appearance** themes the entire app, dashboard, cards, and settings, with two
-palettes: Midnight Slate (default, dark) and First Light (light). Themes are token sets in
+palettes: Midnight Slate (default, dark) and First Light (light). The Cards section there
+sets, per theme, how transparent the cards are and how much they blur what shows through,
+with a live sample card. Themes are token sets in
 `web/src/anatomy.css`; adding one is a single CSS block plus matching entries in
 `THEME_IDS` (server.js) and `THEMES` (web/src/lib/store.ts).
 

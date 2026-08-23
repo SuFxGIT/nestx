@@ -20,7 +20,7 @@ import {
   SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE, GRID_COLUMN_CHOICES, GRID_ROW_CHOICES,
   formatAgo,
 } from '@/lib/store'
-import { CARDS } from '@/dashboard/cards'
+import { CARDS, MANAGED_CARDS, baseCardId } from '@/dashboard/cards'
 
 // ---------- draft (integrations + widgets + tasks share the save bar) ----------
 
@@ -154,12 +154,12 @@ function CardsTab() {
       <CardHeader>
         <CardTitle>Cards</CardTitle>
         <CardDescription>
-          Choose which tabs each card appears on, a card can live on several at once. Removing a card from every tab hides it.
+          Choose which tabs each card appears on, a card can live on several at once, and a tab can hold the same card more than once (add another from the + button). Removing a card from every tab hides it.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
-        {/* web page cards are managed in Settings, Dashboard, like bookmarks */}
-        {Object.entries(CARDS).filter(([id]) => id !== 'iframe').map(([id, card]) => {
+        {/* web pages and search bars are managed in Settings, Dashboard, like bookmarks */}
+        {Object.entries(CARDS).filter(([id]) => !MANAGED_CARDS.has(id)).map(([id, card]) => {
           const feed = data?.[card.refreshTask || id]
           const notConnected = feed && !feed.ok && feed.error === 'notConfigured'
           const source = TASK_DEFS.find((t) => t.id === (card.refreshTask || id))?.sourceName
@@ -175,7 +175,9 @@ function CardsTab() {
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5">
                 {dashboards.map((d) => {
-                  const checked = d.layout.some((n: any) => n.id === id)
+                  // checked means at least one copy on the tab; unchecking clears every copy
+                  const count = d.layout.filter((n: any) => baseCardId(n.id) === id).length
+                  const checked = count > 0
                   const locked = notConnected && !checked
                   return (
                   <label key={d.id} className={'flex items-center gap-1.5 text-[13px] ' + (locked ? 'opacity-45' : 'cursor-pointer')}>
@@ -185,14 +187,15 @@ function CardsTab() {
                       onCheckedChange={async (wants: boolean) => {
                         await saveDashboards(currentDashboards().map((dash) => {
                           if (dash.id !== d.id) return dash
-                          const has = dash.layout.some((n: any) => n.id === id)
+                          const has = dash.layout.some((n: any) => baseCardId(n.id) === id)
                           if (has === wants) return dash
-                          if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => n.id !== id) }
+                          if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => baseCardId(n.id) !== id) }
                           return { ...dash, layout: placeInLayout(dash.layout, id, DEFAULT_CARD_SIZE) }
                         }))
                       }}
                     />
                     {d.name}
+                    {count > 1 ? <span className="text-muted-foreground font-mono text-[10px]">×{count}</span> : null}
                   </label>
                   )
                 })}
