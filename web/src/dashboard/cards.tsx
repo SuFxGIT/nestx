@@ -14,10 +14,12 @@ import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, Card
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
 import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered } from 'lucide-react'
 import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
+import { flushLayoutSave } from '@/lib/layout'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
   formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS, TMDB_REGIONS,
   formatBytes, formatRate, formatUptime, usageColor, usageTone, searchTarget, seerrLink,
+  currentDashboards, saveDashboards, placeInLayout, uid, DEFAULT_CARD_SIZE,
 } from '@/lib/store'
 
 // ---------- shared bits ----------
@@ -1051,6 +1053,33 @@ export const MANAGED_CARDS = new Set(['iframe', 'search'])
 // kept on the bare id no matter which copy's gear changes it.
 export const SHARED_CARD_KEYS: Record<string, string[]> = {
   userStats: ['timeRange'], tmdbReleased: ['region'], tmdbUpcoming: ['region'], tmdbTrending: ['mediaType', 'window'],
+}
+
+// Puts a card on a tab. Every placement has settings of its own: the bare id
+// may sit on one tab only, so any further placement, on that tab or another,
+// becomes a copy with a fresh id, seeded with the settings (and, on the same
+// tab, the size) of the card it was added next to. Settings post first, then
+// the placement, because the server drops settings of a copy no tab shows.
+export async function placeCard(id: string, tabId: string): Promise<boolean> {
+  // a queued grid save must not land between the two posts below
+  await flushLayoutSave()
+  const dashboards = currentDashboards()
+  const onTab = dashboards.find((d) => d.id === tabId)?.layout.find((n: any) => baseCardId(n.id) === id) || null
+  const bareUsed = dashboards.some((d) => d.layout.some((n: any) => n.id === id))
+  let newId = id
+  let size: { w: number; h: number } = DEFAULT_CARD_SIZE
+  if (bareUsed || onTab) {
+    newId = `${id}-${uid()}`
+    const source = onTab || dashboards.flatMap((d) => d.layout).find((n: any) => n.id === id)
+    if (onTab) size = { w: onTab.w, h: onTab.h }
+    const copy = { ...(getState().config.cards[source?.id || id] || {}) }
+    // a copied title would defeat the point; shared keys live on the bare id
+    for (const k of ['title', ...(SHARED_CARD_KEYS[id] || [])]) delete copy[k]
+    if (Object.keys(copy).length && !(await saveCardSettings(newId, copy))) return false
+  }
+  return saveDashboards(currentDashboards().map((d) => d.id === tabId
+    ? { ...d, layout: placeInLayout(d.layout, newId, size) }
+    : d))
 }
 
 // Settings every card has, rendered by the settings dialog above the card's own.

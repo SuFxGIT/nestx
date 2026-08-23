@@ -129,8 +129,9 @@ the dashboard exits edit mode.
   `CARD_SETTINGS` on the server and read via `cardSetting()` on the client; they save
   instantly, bypassing the save bar. `COMMON_CARD_SETTINGS` (`title`, `hideHeader`) is
   merged into every entry and rendered by the settings dialog itself (`CommonCardSettings`).
-- **Card copies.** Any card can be on a tab more than once: the first copy keeps the bare
-  card id, further copies are `<cardId>-<uid>` (`baseCardId()` on both sides resolves the
+- **Card copies.** Every placement has settings of its own: the bare card id sits on one
+  tab only, every further placement (same tab or another) is `<cardId>-<uid>` created by
+  `placeCard()`, and `migrateCardCopies` splits pre-existing bare ids shared across tabs (`baseCardId()` on both sides resolves the
   type; card ids never contain a dash). Every Body/Count/Settings reads its id from
   `useCardId()` (the `CardIdContext` GridBoard provides around the whole card), never a
   literal; `useEntry()` and `runTask()` take the base id. The task still runs once: tasks

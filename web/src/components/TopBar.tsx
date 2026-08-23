@@ -5,10 +5,10 @@ import { flushLayoutSave } from '@/lib/layout'
 import {
   useStore, setState, getState, currentWidgets, currentTopbar,
   weatherEmoji, WMO_LABELS, notify, saveDraftSections,
-  activeDashboard, currentDashboards, saveDashboards, saveCardSettings, placeInLayout,
-  TASK_DEFS, DEFAULT_CARD_SIZE, uid,
+  activeDashboard, currentDashboards, saveDashboards, placeInLayout,
+  TASK_DEFS, DEFAULT_CARD_SIZE,
 } from '@/lib/store'
-import { CARDS, MANAGED_CARDS, SHARED_CARD_KEYS, baseCardId } from '@/dashboard/cards'
+import { CARDS, MANAGED_CARDS, baseCardId, placeCard } from '@/dashboard/cards'
 import { SearchForm } from '@/components/anatomy'
 import { NestSvg } from '@/lib/icons'
 
@@ -36,26 +36,7 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
                 type="button"
                 disabled={notConnected}
                 className="hover:bg-accent flex items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-45"
-                onClick={async () => {
-                  // a queued grid save must not land between the two posts below:
-                  // the server drops settings of a copy no tab shows yet
-                  await flushLayoutSave()
-                  const target = activeDashboard()
-                  const existing = target.layout.find((n: any) => baseCardId(n.id) === id)
-                  let newId = id
-                  let size: { w: number; h: number } = DEFAULT_CARD_SIZE
-                  if (existing) {
-                    newId = `${id}-${uid()}`
-                    size = { w: existing.w, h: existing.h }
-                    const copy = { ...(getState().config.cards[existing.id] || {}) }
-                    // a copied title would defeat the point; shared keys live on the bare id
-                    for (const k of ['title', ...(SHARED_CARD_KEYS[id] || [])]) delete copy[k]
-                    if (Object.keys(copy).length && !(await saveCardSettings(newId, copy))) return
-                  }
-                  await saveDashboards(currentDashboards().map((d) => d.id === target.id
-                    ? { ...d, layout: placeInLayout(d.layout, newId, size) }
-                    : d))
-                }}
+                onClick={() => placeCard(id, activeDashboard().id)}
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-[13px] font-medium">

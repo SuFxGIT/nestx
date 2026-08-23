@@ -58,8 +58,33 @@ function loadConfig() {
     migrateLayoutColumns(cfg);
   }
   migrateDashboards(cfg);
+  migrateCardCopies(cfg);
   if (!Array.isArray(cfg.bookmarks)) cfg.bookmarks = [];
   return cfg;
+}
+
+// Every placement of a card has settings of its own. Before card copies
+// existed the same bare id could sit on several tabs and they shared one
+// settings entry; the first tab keeps the bare id and every later one becomes
+// a copy named after its tab, deterministic so repeated loads agree, with the
+// shared settings duplicated so nothing changes on screen. Persisted once.
+function migrateCardCopies(cfg) {
+  const seen = new Set();
+  let changed = false;
+  for (const d of cfg.dashboards) {
+    if (!d || !Array.isArray(d.layout)) continue;
+    for (const n of d.layout) {
+      if (!n || typeof n.id !== 'string' || !CARD_SETTINGS[n.id]) continue;
+      if (!seen.has(n.id)) { seen.add(n.id); continue; }
+      const base = n.id;
+      let copy = `${base}-${String(d.id).replace(/[^A-Za-z0-9-]/g, '') || 'tab'}`;
+      while (d.layout.some((o) => o !== n && o.id === copy) || cfg.cards[copy]) copy += '-x';
+      if (cfg.cards[base]) cfg.cards[copy] = { ...cfg.cards[base] };
+      n.id = copy;
+      changed = true;
+    }
+  }
+  if (changed) saveConfig(cfg);
 }
 
 // Background and top bar used to be one global pair; they now live per theme

@@ -20,7 +20,7 @@ import {
   SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE, GRID_COLUMN_CHOICES, GRID_ROW_CHOICES,
   formatAgo,
 } from '@/lib/store'
-import { CARDS, MANAGED_CARDS, baseCardId } from '@/dashboard/cards'
+import { CARDS, MANAGED_CARDS, baseCardId, placeCard } from '@/dashboard/cards'
 
 // ---------- draft (integrations + widgets + tasks share the save bar) ----------
 
@@ -185,13 +185,12 @@ function CardsTab() {
                       disabled={locked}
                       checked={checked}
                       onCheckedChange={async (wants: boolean) => {
-                        await saveDashboards(currentDashboards().map((dash) => {
-                          if (dash.id !== d.id) return dash
-                          const has = dash.layout.some((n: any) => baseCardId(n.id) === id)
-                          if (has === wants) return dash
-                          if (!wants) return { ...dash, layout: dash.layout.filter((n: any) => baseCardId(n.id) !== id) }
-                          return { ...dash, layout: placeInLayout(dash.layout, id, DEFAULT_CARD_SIZE) }
-                        }))
+                        if (wants === checked) return
+                        // placing goes through placeCard so a card already on
+                        // another tab lands here as a copy with its own settings
+                        if (wants) { await placeCard(id, d.id); return }
+                        await saveDashboards(currentDashboards().map((dash) => dash.id !== d.id ? dash
+                          : { ...dash, layout: dash.layout.filter((n: any) => baseCardId(n.id) !== id) }))
                       }}
                     />
                     {d.name}
