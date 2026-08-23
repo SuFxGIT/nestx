@@ -300,7 +300,7 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
                     ) : null}
                   </div>
                   <p className="text-muted-foreground text-xs">{t.desc}</p>
-                  {t.hint && hintOpen[t.id] ? <p className="text-xs" style={{ color: 'var(--nx-accent)' }}>{t.hint}</p> : null}
+                  {t.hint && hintOpen[t.id] ? <p className="text-xs whitespace-pre-line" style={{ color: 'var(--nx-accent)' }}>{t.hint}</p> : null}
                   {detail ? <p className="text-muted-foreground/70 font-mono text-[11px]">{detail}</p> : null}
                   {lastError ? <p className="text-destructive font-mono text-[11px]">{lastError}</p> : null}
                 </div>
@@ -404,7 +404,7 @@ export function SettingsPage() {
   return (
     <main className="view">
       <div className="flex flex-col gap-6 md:flex-row md:gap-8">
-        <nav aria-label="Settings sections" className="settings-nav flex gap-1 overflow-x-auto md:w-40 md:shrink-0 md:flex-col md:self-start md:overflow-visible">
+        <nav aria-label="Settings sections" className="bg-card text-card-foreground ring-foreground/10 flex gap-1 overflow-x-auto rounded-xl p-1.5 ring-1 md:w-40 md:shrink-0 md:flex-col md:self-start md:overflow-visible">
           {NAV.map((n) => (
             <Button
               key={n.id}
