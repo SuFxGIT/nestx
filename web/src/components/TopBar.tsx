@@ -142,7 +142,9 @@ export function TopBar() {
   else if (tb.style === 'transparent') style.background = 'transparent'
   if (!tb.blur) { style.backdropFilter = 'none'; (style as any).WebkitBackdropFilter = 'none' }
 
-  const toggleEdit = () => {
+  const toggleEdit = (e?: { currentTarget: EventTarget | null }) => {
+    // a clicked button keeps focus, which would hold the nav open after Done
+    ;(e?.currentTarget as HTMLElement | null)?.blur?.()
     const s = getState()
     if (s.route === 'settings') {
       setState({ editMode: true })

@@ -311,6 +311,8 @@ function CardPreview() {
         opacity: isImage ? num(bg.opacity, 100) / 100 : undefined,
         filter: isImage && bg.blur ? `blur(${Math.min(8, bg.blur / 3)}px)` : undefined,
       }} />
+      {/* shapes under the card: a flat color has nothing for transparency or blur to show */}
+      <div className="ap-preview-art" />
       <div className="ap-card">
         <div className="ap-card-head">
           <span className="widget-title">Active streams</span>
