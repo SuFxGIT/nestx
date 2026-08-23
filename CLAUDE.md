@@ -110,7 +110,7 @@ Two subsystems span both files; understand them before touching cards or setting
    writes just the active theme's slot and the server merges per theme id, so a stale tab
    saving grid prefs can never wipe a background.
    A background's `dynamic` block (`enabled`, `source` bing | wallhaven | picsum, `category`
-   for Wallhaven, `refresh` daily | weekly) makes the server fetch a picture into
+   for Wallhaven) makes the server fetch a picture into
    `data/dynamic-bg/<theme>.<ext>` (`refreshDynamicBackground`, run by the `dynamicBackground` task on its
    interval, daily by default, and synchronously inside POST /api/config when a theme
    switches it on or changes source or category) and point the theme's `url` at `/api/background/dynamic/<theme>?v=`; the credit
