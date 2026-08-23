@@ -1495,6 +1495,18 @@ function selectMounts(all: any[], fsMounts: string): any[] {
   return unraid.length ? unraid : all
 }
 
+// A short name for a mount: Unraid's array, cache, and numbered disks by
+// name, anything else by its last path segment; the path stays in the tooltip
+function mountLabel(mount: string): string {
+  if (mount === '/mnt/user') return 'Array'
+  if (mount === '/mnt/cache') return 'Cache'
+  const disk = /^\/mnt\/disk(\d+)$/.exec(mount)
+  if (disk) return `Disk ${disk[1]}`
+  if (mount === '/') return 'Root'
+  const last = mount.split('/').filter(Boolean).pop() || mount
+  return last.charAt(0).toUpperCase() + last.slice(1)
+}
+
 function systemView(d: any, fsMounts: string, iface: string, count: number): any {
   const view = { ...d, fs: selectMounts((d.fs || []) as any[], fsMounts) }
   const pick = iface && d.net && (d.net.ifaces as any[]).find((n) => n.name === iface)
@@ -1733,9 +1745,9 @@ function SystemBody() {
         {fs.map((f) => (
           <ListRow key={`fs-${f.mount}`} className="sy-row"
             lead={<div className="sy-lead"><HardDrive /></div>}
-            title={f.mount}
+            title={mountLabel(f.mount)}
             titleRight={<Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip>}
-            subLeft={`${formatBytes(f.used)} of ${formatBytes(f.size)} · ${f.type}`}
+            subLeft={`${f.mount} · ${formatBytes(f.used)} of ${formatBytes(f.size)}`}
             subCenter={<ProgressBar progress={f.percent} slim invert title={`${Math.round(f.percent)}% used`} />} />
         ))}
         {containers ? containers.byCpu.map((c: any) => (
@@ -1762,7 +1774,7 @@ function SystemBody() {
             badges={<>{sub(r.value2)}<Chip tone={r.pct != null ? usageTone(r.pct) : ''} className="sy-val">{r.value}</Chip></>} />
         ))}
         {fs.map((f) => (
-          <CompactRow key={`fs-${f.mount}`} lead={<div className="sy-lead sm"><HardDrive /></div>} primary={f.mount} primaryTitle={`${formatBytes(f.used)} of ${formatBytes(f.size)}`}
+          <CompactRow key={`fs-${f.mount}`} lead={<div className="sy-lead sm"><HardDrive /></div>} primary={mountLabel(f.mount)} primaryTitle={`${f.mount} · ${formatBytes(f.used)} of ${formatBytes(f.size)}`}
             center={<span className="wh-flex" />}
             badges={<>{sub(formatBytesOf(f.used, f.size))}<Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip></>} />
         ))}
@@ -1795,22 +1807,26 @@ function SystemBody() {
         return (
           <div className="sy-tile wide">
             <div className="sy-tile-head"><HardDrive />Storage</div>
+            {/* one header names the number columns, so the rows carry only figures */}
+            <div className="sy-fsrow head" aria-hidden>
+              <span className="name" /><span /><span className="num">Used</span><span className="num">Free</span><span className="num pct">%</span>
+            </div>
             {fs.map((f) => (
               <div key={f.mount} className="sy-fsrow">
-                <span className="name" title={`${f.device} · ${f.type}`}>{f.mount}</span>
+                <span className="name" title={`${f.mount} · ${f.device} · ${f.type}`}>{mountLabel(f.mount)}</span>
                 <ProgressBar progress={f.percent} slim invert title={`${formatBytes(f.used)} of ${formatBytes(f.size)}`} />
-                <span className="num">{formatBytes(f.used)} used</span>
-                <span className="num">{formatBytes(f.free)} free</span>
-                <span className="num pct">{Math.round(f.percent)}%</span>
+                <span className="num">{formatBytes(f.used)}</span>
+                <span className="num">{formatBytes(f.free)}</span>
+                <span className="num pct">{Math.round(f.percent)}</span>
               </div>
             ))}
             {fs.length > 1 ? (
               <div className="sy-fsrow total">
-                <span className="name">Total {formatBytes(total.size)}</span>
+                <span className="name" title={`${formatBytes(total.size)} in all`}>Total</span>
                 <ProgressBar progress={totalPct} slim invert title={`${formatBytes(total.used)} of ${formatBytes(total.size)}`} />
-                <span className="num">{formatBytes(total.used)} used</span>
-                <span className="num">{formatBytes(total.free)} free</span>
-                <span className="num pct">{Math.round(totalPct)}%</span>
+                <span className="num">{formatBytes(total.used)}</span>
+                <span className="num">{formatBytes(total.free)}</span>
+                <span className="num pct">{Math.round(totalPct)}</span>
               </div>
             ) : null}
           </div>

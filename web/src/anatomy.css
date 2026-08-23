@@ -1591,11 +1591,15 @@ html.card-blur .dash-tabs {
 .sy-spark .base { stroke: var(--nx-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 
 /* fixed columns, so the bars and the figures line up from row to row */
-.sy-fsrow { display: grid; grid-template-columns: minmax(0, 26%) minmax(60px, 1fr) 12ch 12ch 4ch; align-items: center; gap: 8px; font-size: 11.5px; min-width: 0; }
+/* fixed columns: a short name, the bar, then right-aligned figures under one
+   header row, so every row lines up and the bar starts right after the name */
+.sy-fsrow { display: grid; grid-template-columns: 52px minmax(60px, 1fr) 8.5ch 8.5ch 3ch; align-items: center; gap: 10px; font-size: 11.5px; min-width: 0; }
 .sy-fsrow .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sy-fsrow .progressbar { min-width: 0; }
 .sy-fsrow .num { font-family: var(--nx-mono); font-size: 11px; color: var(--nx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .sy-fsrow .num.pct { color: var(--nx-text); }
+.sy-fsrow.head { margin-bottom: -2px; }
+.sy-fsrow.head .num { font-family: inherit; font-size: 9.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--nx-faint); }
 .sy-fsrow.total { border-top: 1px solid var(--nx-line-soft); padding-top: 5px; margin-top: 2px; }
 .sy-fsrow.total .name { color: var(--nx-muted); }
 
