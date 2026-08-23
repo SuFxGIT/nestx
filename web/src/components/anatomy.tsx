@@ -5,7 +5,7 @@ import { Children, cloneElement, useEffect, useRef, useState, type ReactNode } f
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
-import { NestSvg } from '@/lib/icons'
+import { NestSvg, SeerrIcon } from '@/lib/icons'
 import { progressColor, progressGlow, useStore, currentGeneral, getState, searchTarget } from '@/lib/store'
 
 export function Chip({ tone = '', icon, title, children, className }: { tone?: string; icon?: ReactNode; title?: string; children?: ReactNode; className?: string }) {
@@ -57,6 +57,18 @@ export function ListRow({ thumbUrl, fallbackChar, lead, className, title, titleR
         </div>
       </div>
     </div>
+  )
+}
+
+// The corner link on a poster that opens the title in Seerr; shows on hover.
+// Pointer events stop here so the drag strip does not start a drag on it.
+export function SeerrLink({ href }: { href: string | null }) {
+  if (!href) return null
+  return (
+    <a className="ra-seerr" href={href} target="_blank" rel="noopener" title="Open in Seerr" aria-label="Open in Seerr"
+      draggable={false} onPointerDown={(e) => e.stopPropagation()}>
+      <SeerrIcon />
+    </a>
   )
 }
 

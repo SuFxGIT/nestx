@@ -539,6 +539,17 @@ export function progressGlow(p: number): string {
   return `0 0 14px hsl(${progressHue(p)} 85% 55% / 0.35)`
 }
 
+// Where a poster opens in Seerr: the media page when the TMDB id is known,
+// Seerr's own search for the title otherwise, nothing without Seerr or for music.
+export function seerrLink(item: { tmdbId?: number | null; mediaType?: string; type?: string; seerrTitle?: string | null }): string | null {
+  const url = String(state.config.integrations?.seerr?.url || '').trim().replace(/\/+$/, '')
+  if (!/^https?:\/\//i.test(url)) return null
+  const type = item.type || item.mediaType
+  if (item.tmdbId) return `${url}/${type === 'tv' ? 'tv' : 'movie'}/${item.tmdbId}`
+  if (item.seerrTitle) return `${url}/search?query=${encodeURIComponent(item.seerrTitle)}`
+  return null
+}
+
 export function searchTarget(template: string, query: string): string {
   const encoded = encodeURIComponent(query)
   return template.includes('{query}') ? template.replace('{query}', encoded) : template + encoded

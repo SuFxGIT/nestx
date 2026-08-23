@@ -10,14 +10,14 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Slider } from '@/components/ui/slider'
-import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest, SearchForm } from '@/components/anatomy'
+import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest, SearchForm, SeerrLink } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
 import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered } from 'lucide-react'
 import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
   formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS, TMDB_REGIONS,
-  formatBytes, formatRate, formatUptime, usageColor, usageTone, searchTarget,
+  formatBytes, formatRate, formatUptime, usageColor, usageTone, searchTarget, seerrLink,
 } from '@/lib/store'
 
 // ---------- shared bits ----------
@@ -169,13 +169,14 @@ function ActiveStreamsBody() {
 
 // ---------- recently added / watch history (posters shared) ----------
 
-function PosterTile({ thumb, title, sub, when, className }: { thumb: string | null; title: string; sub?: string; when: number; className?: string }) {
+function PosterTile({ thumb, title, sub, when, seerr, className }: { thumb: string | null; title: string; sub?: string; when: number; seerr?: string | null; className?: string }) {
   return (
     <div className={'ra-poster' + (className ? ` ${className}` : '')} title={`${title}${sub ? ' · ' + sub : ''}`}>
       {thumb
         ? <img src={artUrl(thumb, 240, 360)} alt="" loading="lazy" draggable={false} />
         : <div className="ra-noart">{(title || '?')[0]}</div>}
       <span className="ra-when">{formatAgo(when)}</span>
+      <SeerrLink href={seerr || null} />
     </div>
   )
 }
@@ -217,7 +218,7 @@ function RecentlyAddedBody() {
   }
   return (
     <PosterStrip scrollKey={cardId}>
-      <AnimatedList>{items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.sub} when={i.addedAt} />)}</AnimatedList>
+      <AnimatedList>{items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.sub} when={i.addedAt} seerr={seerrLink(i)} />)}</AnimatedList>
     </PosterStrip>
   )
 }
@@ -237,7 +238,7 @@ function WatchHistoryBody() {
   if (mode === 'posters') {
     return (
       <PosterStrip scrollKey={cardId}>
-        <AnimatedList>{items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.user} when={i.watchedAt} />)}</AnimatedList>
+        <AnimatedList>{items.map((i) => <PosterTile key={i.id} thumb={i.thumb} title={i.title} sub={i.user} when={i.watchedAt} seerr={seerrLink(i)} />)}</AnimatedList>
       </PosterStrip>
     )
   }
@@ -318,6 +319,7 @@ function RequestPosterTile({ item, className }: { item: any; className?: string 
       {item.is4k ? <span className="ra-4k">4K</span> : null}
       <span className={'ra-when' + (tone ? ` ${tone}` : '')}>{label}</span>
       {item.status === 'pending' ? <div className="pv-actions"><RequestActions item={item} /></div> : null}
+      <SeerrLink href={seerrLink(item)} />
     </div>
   )
 }
@@ -1260,6 +1262,7 @@ function TmdbPosterTile({ item, badge, className }: { item: any; badge: { text: 
         ? <img src={`${TMDB_IMG}w342${item.posterPath}`} alt="" loading="lazy" draggable={false} />
         : <div className="ra-noart">{(item.title || '?')[0]}</div>}
       <span className={'ra-when' + (badge.tone ? ` ${badge.tone}` : '')}>{badge.text}</span>
+      <SeerrLink href={seerrLink(item)} />
     </div>
   )
 }

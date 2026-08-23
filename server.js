@@ -557,6 +557,7 @@ function mapTmdbItem(r, mediaType) {
   const type = r.media_type || mediaType || 'movie';
   return {
     id: `${type}-${r.id}`,
+    tmdbId: Number(r.id) || null,
     mediaType: type === 'tv' ? 'tv' : 'movie',
     title: r.title || r.name || 'Untitled',
     posterPath: typeof r.poster_path === 'string' ? r.poster_path : null,
@@ -869,13 +870,30 @@ function mapRecentItem(i) {
     : (i.thumb || i.parent_thumb);
   return {
     id: i.rating_key,
-    mediaType: mt,
+    mediaType: isMusicRow(i) ? 'track' : mt,
+    seerrTitle: isMusicRow(i) ? null : seerrTitle(i),
     title: title || i.full_title || 'Unknown',
     sub,
     addedAt: (Number(i.added_at) || 0) * 1000,
     thumb: thumb || null,
     library: i.library_name || null,
   };
+}
+
+// Music in Tautulli is media_type "track", but grouped rows and some agents
+// report the parent types or only a music guid; all of those count as music.
+function isMusicRow(r) {
+  return ['track', 'album', 'artist'].includes(r.media_type)
+    || /plexmusic|\/(track|album|artist)\/|musicbrainz/i.test(String(r.guid || r.grandparent_guid || r.parent_guid || ''))
+    || String(r.section_type || r.library_section_type || '') === 'artist';
+}
+
+// What to search for in Seerr: the movie or the series, never an episode title
+function seerrTitle(r) {
+  if (r.media_type === 'movie') return r.title || null;
+  if (r.media_type === 'episode' || r.media_type === 'season') return r.grandparent_title || r.parent_title || null;
+  if (r.media_type === 'show') return r.title || null;
+  return null;
 }
 
 function mapHistoryItem(h) {
@@ -890,7 +908,8 @@ function mapHistoryItem(h) {
     id: h.row_id || h.id || `${h.rating_key}-${h.started}`,
     user: h.friendly_name || h.user || 'Unknown',
     title: title || 'Unknown',
-    mediaType: h.media_type,
+    mediaType: isMusicRow(h) ? 'track' : h.media_type,
+    seerrTitle: isMusicRow(h) ? null : seerrTitle(h),
     // when the play started, not when it stopped; that is the "how long ago" people expect
     watchedAt: (Number(h.started) || Number(h.date) || Number(h.stopped) || 0) * 1000,
     percent: Math.min(100, Number(h.percent_complete) || 0),
@@ -1166,6 +1185,7 @@ const TASKS = {
           status: requestDisplayStatus(r),
           is4k: !!(r.is4k || (r.media && r.media.is4k)),
           type,
+          tmdbId: Number(tmdbId) || null,
           title: details.title,
           year: details.year,
           posterPath: details.posterPath,
