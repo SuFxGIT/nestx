@@ -326,6 +326,26 @@ function sanitizeWidgets(w) {
 
 const THEME_IDS = ['dawn', 'slate'];
 const BG_TYPES = ['theme', 'color', 'gradient', 'image'];
+
+// A picture picked for the user from a free source, refreshed on a schedule.
+// Wallhaven is the one with categories; each maps to a tag search.
+const DYNAMIC_SOURCES = ['bing', 'wallhaven', 'picsum'];
+const DYNAMIC_REFRESH = { daily: 86400000, weekly: 7 * 86400000 };
+const WALLHAVEN_CATEGORIES = {
+  landscape: 'landscape', nature: 'nature', mountains: 'mountains', forest: 'forest', ocean: 'ocean', lakes: 'lake',
+  space: 'space', night: 'night sky', city: 'cityscape', architecture: 'architecture', abstract: 'abstract',
+  minimal: 'minimalism', animals: 'animals', cars: 'car', anime: '',
+};
+
+function sanitizeDynamic(d) {
+  if (!d || typeof d !== 'object') d = {};
+  return {
+    enabled: d.enabled === true,
+    source: DYNAMIC_SOURCES.includes(d.source) ? d.source : 'bing',
+    category: Object.prototype.hasOwnProperty.call(WALLHAVEN_CATEGORIES, d.category) ? d.category : 'landscape',
+    refresh: Object.prototype.hasOwnProperty.call(DYNAMIC_REFRESH, d.refresh) ? d.refresh : 'daily',
+  };
+}
 const BG_ANGLES = ['180deg', '90deg', '135deg', '45deg'];
 
 // Background and top bar are stored per theme, so their color defaults are too:
@@ -357,9 +377,10 @@ function sanitizeBackground(b, themeId) {
     from: isHexColor(b.from) ? b.from : d.from,
     to: isHexColor(b.to) ? b.to : d.to,
     angle: BG_ANGLES.includes(b.angle) ? b.angle : '180deg',
-    url: typeof b.url === 'string' && /^(https?:\/\/|\/api\/background(\?v=\d+)?$)/i.test(b.url.trim())
+    url: typeof b.url === 'string' && /^(https?:\/\/|\/api\/background(\/dynamic\/[a-z0-9]+)?(\?v=\d+)?$)/i.test(b.url.trim())
       ? b.url.trim().slice(0, 1000)
       : '',
+    dynamic: sanitizeDynamic(b.dynamic),
     opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(10, opacity)) : 100,
     blur: Number.isFinite(blur) ? Math.min(40, Math.max(0, blur)) : 0,
     // color behind the image; it shows through when opacity drops. '' = theme ground.
@@ -1756,6 +1777,166 @@ app.get('/api/background', (req, res) => {
   res.status(404).json({ ok: false, error: 'No background image has been uploaded yet' });
 });
 
+// ---- dynamic backgrounds ----
+// One picture per theme, fetched from the chosen source and stored on disk so
+// the page never hot-links the source on every load. State (when, from what,
+// the credit) lives beside the files. The page's URL carries a ?v= stamp, so
+// the file is served immutable like an upload.
+const DYNAMIC_BG_DIR = path.join(DATA_DIR, 'dynamic-bg');
+const DYNAMIC_STATE_PATH = path.join(DYNAMIC_BG_DIR, 'state.json');
+const DYNAMIC_MAX_BYTES = 25 * 1024 * 1024;
+const BROWSER_UA = 'Mozilla/5.0 (X11; Linux x86_64) NestX/' + pkg.version;
+
+function readDynamicState() {
+  try { return JSON.parse(fs.readFileSync(DYNAMIC_STATE_PATH, 'utf8')) || {}; } catch { return {}; }
+}
+function writeDynamicState(state) {
+  fs.mkdirSync(DYNAMIC_BG_DIR, { recursive: true });
+  fs.writeFileSync(DYNAMIC_STATE_PATH, JSON.stringify(state, null, 2));
+}
+function dynamicFile(themeId) {
+  for (const ext of Object.keys(BG_IMAGE_TYPES)) {
+    const f = path.join(DYNAMIC_BG_DIR, `${themeId}.${ext}`);
+    if (fs.existsSync(f)) return { file: f, mime: BG_IMAGE_TYPES[ext] };
+  }
+  return null;
+}
+
+// Each source answers { image, credit, link }: the image URL to download and
+// who to thank. Bing: the day's picture, UHD. Wallhaven: a random pick from
+// this month's top wallpapers matching the category, 1440p or better, wide.
+// Picsum: a random photo from Lorem Picsum's Unsplash set.
+const DYNAMIC_PICKERS = {
+  async bing() {
+    const { res, json } = await request('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US', { headers: { 'User-Agent': BROWSER_UA }, timeoutMs: 15000 });
+    const img = json && Array.isArray(json.images) && json.images[0];
+    if (!res.ok || !img || !img.urlbase) fail('Bing did not answer with a picture');
+    return {
+      image: `https://www.bing.com${img.urlbase}_UHD.jpg`,
+      fallback: img.url ? `https://www.bing.com${img.url}` : null,
+      credit: String(img.copyright || 'Bing picture of the day').slice(0, 200),
+      link: typeof img.copyrightlink === 'string' && /^https?:/.test(img.copyrightlink) ? img.copyrightlink : 'https://www.bing.com',
+    };
+  },
+  async wallhaven(category) {
+    const tags = WALLHAVEN_CATEGORIES[category] ?? 'landscape';
+    const params = new URLSearchParams({
+      categories: category === 'anime' ? '010' : '100', purity: '100', sorting: 'toplist', topRange: '1M',
+      atleast: '2560x1440', ratios: '16x9,16x10,21x9', q: tags,
+    });
+    const { res, json } = await request(`https://wallhaven.cc/api/v1/search?${params}`, { headers: { 'User-Agent': BROWSER_UA }, timeoutMs: 15000 });
+    const list = json && Array.isArray(json.data) ? json.data.filter((w) => w && typeof w.path === 'string') : [];
+    if (res.status === 429) fail('Wallhaven is rate limiting, try again in a minute');
+    if (!res.ok || !list.length) fail('Wallhaven had no wallpapers for that category');
+    const w = list[Math.floor(Math.random() * list.length)];
+    return { image: w.path, credit: `Wallhaven, ${w.resolution || ''} by ${w.uploader && w.uploader.username ? w.uploader.username : 'an uploader'}`.trim(), link: w.url || 'https://wallhaven.cc' };
+  },
+  async picsum() {
+    // a GET redirects to the photo; the id is in the Location, no download yet
+    const res = await fetch('https://picsum.photos/2560/1440', { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': BROWSER_UA } });
+    const location = res.headers.get('location') || '';
+    const id = (/\/id\/(\d+)\//.exec(location) || [])[1];
+    if (!id) fail('Lorem Picsum did not answer with a picture');
+    let credit = 'Lorem Picsum';
+    let link = 'https://picsum.photos';
+    const info = await request(`https://picsum.photos/id/${id}/info`, { timeoutMs: 10000 }).catch(() => null);
+    if (info && info.json && info.json.author) { credit = `Photo by ${info.json.author} on Unsplash`; link = info.json.url || link; }
+    return { image: `https://picsum.photos/id/${id}/2560/1440`, credit, link };
+  },
+
+};
+
+async function downloadImage(url) {
+  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(30000), headers: { 'User-Agent': BROWSER_UA, Accept: 'image/*' } });
+  if (!res.ok) fail(`The picture could not be downloaded (HTTP ${res.status})`);
+  const len = Number(res.headers.get('content-length')) || 0;
+  if (len > DYNAMIC_MAX_BYTES) fail('The picture is larger than 25 MB, skipped');
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > DYNAMIC_MAX_BYTES) fail('The picture is larger than 25 MB, skipped');
+  const ext = sniffImageExt(buf);
+  if (!ext || ext === 'ico') fail('The source did not send an image');
+  return { buf, ext };
+}
+
+const dynamicInFlight = {};
+
+// Fetches a new picture for a theme when due: the source or category changed,
+// the refresh period elapsed, or the file is missing; force skips the clock.
+// Points the theme's background URL at the stored file on success and records
+// the error otherwise, so the settings page can say what happened.
+async function refreshDynamicBackground(themeId, force) {
+  if (dynamicInFlight[themeId]) return dynamicInFlight[themeId];
+  const run = (async () => {
+    const cfg = loadConfig();
+    const entry = cfg.appearance.byTheme[themeId];
+    const bg = entry && entry.background;
+    if (!bg || !bg.dynamic || !bg.dynamic.enabled) return null;
+    const key = `${bg.dynamic.source}:${bg.dynamic.source === 'wallhaven' ? bg.dynamic.category : ''}`;
+    const state = readDynamicState();
+    const cur = state[themeId] || {};
+    const period = DYNAMIC_REFRESH[bg.dynamic.refresh] || DYNAMIC_REFRESH.daily;
+    const due = force || cur.key !== key || !cur.fetchedAt || Date.now() - cur.fetchedAt >= period || !dynamicFile(themeId);
+    if (!due) return cur;
+    try {
+      const pick = await DYNAMIC_PICKERS[bg.dynamic.source](bg.dynamic.category);
+      let got;
+      try { got = await downloadImage(pick.image); }
+      catch (e) { if (pick.fallback) got = await downloadImage(pick.fallback); else throw e; }
+      fs.mkdirSync(DYNAMIC_BG_DIR, { recursive: true });
+      for (const e of Object.keys(BG_IMAGE_TYPES)) { try { fs.unlinkSync(path.join(DYNAMIC_BG_DIR, `${themeId}.${e}`)); } catch {} }
+      fs.writeFileSync(path.join(DYNAMIC_BG_DIR, `${themeId}.${got.ext}`), got.buf);
+      const fetchedAt = Date.now();
+      const next = { key, fetchedAt, credit: pick.credit, link: pick.link, error: null };
+      state[themeId] = next;
+      writeDynamicState(state);
+      // the page points at the stored file; re-read the config, the download took a while
+      const fresh = loadConfig();
+      const target = fresh.appearance.byTheme[themeId];
+      if (target && target.background.dynamic && target.background.dynamic.enabled) {
+        target.background.type = 'image';
+        target.background.url = `/api/background/dynamic/${themeId}?v=${fetchedAt}`;
+        saveConfig(fresh);
+      }
+      return next;
+    } catch (e) {
+      const next = { ...cur, key: cur.key === key ? cur.key : cur.key, error: friendlyError(e), erroredAt: Date.now() };
+      state[themeId] = next;
+      writeDynamicState(state);
+      return next;
+    }
+  })();
+  dynamicInFlight[themeId] = run;
+  try { return await run; } finally { delete dynamicInFlight[themeId]; }
+}
+
+// every hour: any theme whose period has elapsed gets a new picture
+function tickDynamicBackgrounds() {
+  const cfg = loadConfig();
+  for (const id of THEME_IDS) {
+    const bg = cfg.appearance.byTheme[id] && cfg.appearance.byTheme[id].background;
+    if (bg && bg.dynamic && bg.dynamic.enabled) refreshDynamicBackground(id, false).catch(() => {});
+  }
+}
+
+app.get('/api/background/dynamic/:theme', (req, res) => {
+  const theme = String(req.params.theme || '');
+  if (!THEME_IDS.includes(theme)) return res.status(404).json({ ok: false, error: 'Unknown theme' });
+  const f = dynamicFile(theme);
+  if (!f) return res.status(404).json({ ok: false, error: 'No picture has been fetched for this theme yet' });
+  res.set('Content-Type', f.mime);
+  res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  res.sendFile(f.file);
+});
+
+app.post('/api/background/dynamic/refresh', async (req, res) => {
+  const theme = String((req.body && req.body.theme) || '');
+  if (!THEME_IDS.includes(theme)) return res.status(400).json({ ok: false, error: 'Unknown theme' });
+  const state = await refreshDynamicBackground(theme, true);
+  if (!state) return res.status(400).json({ ok: false, error: 'Dynamic background is switched off for this theme' });
+  const cfg = loadConfig();
+  res.json({ ok: !state.error, error: state.error || null, state, url: cfg.appearance.byTheme[theme].background.url });
+});
+
 const BOOKMARK_ICON_DIR = path.join(DATA_DIR, 'bookmark-icons');
 
 function deleteBookmarkIcon(id) {
@@ -1800,15 +1981,22 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/api/config', (req, res) => {
-  res.json(loadConfig());
+  const cfg = loadConfig();
+  const state = readDynamicState();
+  for (const id of THEME_IDS) {
+    const entry = cfg.appearance.byTheme[id];
+    if (entry) entry.background.dynamicInfo = state[id] || null;
+  }
+  res.json(cfg);
 });
 
 // Merges only the top-level sections present in the body: integrations, tasks, layout.
-app.post('/api/config', (req, res) => {
+app.post('/api/config', async (req, res) => {
   const body = req.body || {};
   const cfg = loadConfig();
   let touched = false;
   let reschedule = false;
+  const dynamicNow = [];
 
   if (body.integrations && typeof body.integrations === 'object') {
     const integrations = {};
@@ -1923,6 +2111,15 @@ app.post('/api/config', (req, res) => {
       ),
     };
     rescaleDashboards(cfg, prevColumns, cfg.appearance.grid.columns);
+    // a theme that just switched its picture on, or to another source or
+    // category, gets the new picture before this request answers
+    const state = readDynamicState();
+    for (const id of THEME_IDS) {
+      const bg = cfg.appearance.byTheme[id].background;
+      if (!bg.dynamic.enabled) continue;
+      const key = `${bg.dynamic.source}:${bg.dynamic.source === 'wallhaven' ? bg.dynamic.category : ''}`;
+      if (!state[id] || state[id].key !== key || !dynamicFile(id) || !bg.url.startsWith('/api/background/dynamic/')) dynamicNow.push(id);
+    }
     touched = true;
   }
 
@@ -1931,6 +2128,13 @@ app.post('/api/config', (req, res) => {
   }
   saveConfig(cfg);
   if (reschedule) scheduleTasks();
+  if (dynamicNow.length) {
+    await Promise.all(dynamicNow.map((id) => refreshDynamicBackground(id, true).catch(() => null)));
+    const fresh = loadConfig();
+    const state = readDynamicState();
+    for (const id of THEME_IDS) fresh.appearance.byTheme[id].background.dynamicInfo = state[id] || null;
+    return res.json(fresh);
+  }
   res.json(cfg);
 });
 
@@ -2096,4 +2300,6 @@ app.post('/api/test', async (req, res) => {
 app.listen(PORT, () => {
   console.log(`NestX v${pkg.version} listening on port ${PORT}`);
   scheduleTasks();
+  setTimeout(tickDynamicBackgrounds, 5000);
+  setInterval(tickDynamicBackgrounds, 3600000);
 });

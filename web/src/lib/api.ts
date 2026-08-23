@@ -69,6 +69,17 @@ export function testAllIndexers(): Promise<any> {
 }
 
 // Uploads the raw file; the server sniffs the format and stores it in the data folder.
+// Fetches a new dynamic picture for a theme right now; the server stores it
+// and points the theme's background at it, the caller reloads the config.
+export async function refreshDynamicBackground(theme: string): Promise<{ ok: boolean; error?: string | null }> {
+  try {
+    const res = await fetch('/api/background/dynamic/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme }) })
+    return await res.json()
+  } catch {
+    return { ok: false, error: 'NestX is not reachable' }
+  }
+}
+
 export async function uploadBackgroundImage(file: File): Promise<{ ok: boolean; url?: string; error?: string }> {
   try {
     const res = await fetch('/api/background', {

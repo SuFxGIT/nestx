@@ -21,6 +21,14 @@ export const BOOKMARK_SIZE = { w: 2, h: 95 }
 
 export const TMDB_REGIONS = ['US', 'GB', 'CA', 'AU', 'IE', 'DE', 'FR', 'ES', 'IT', 'NL', 'SE', 'BR', 'MX', 'IN', 'JP', 'KR', 'AE', 'SA', 'KW']
 
+// Free picture sources for the dynamic background; Wallhaven has the categories.
+export const DYNAMIC_SOURCES: [string, string][] = [['bing', 'Bing picture of the day'], ['wallhaven', 'Wallhaven'], ['picsum', 'Lorem Picsum']]
+export const WALLHAVEN_CATEGORIES: [string, string][] = [
+  ['landscape', 'Landscapes'], ['nature', 'Nature'], ['mountains', 'Mountains'], ['forest', 'Forests'], ['ocean', 'Ocean'], ['lakes', 'Lakes'],
+  ['space', 'Space'], ['night', 'Night sky'], ['city', 'Cities'], ['architecture', 'Architecture'], ['abstract', 'Abstract'],
+  ['minimal', 'Minimal'], ['animals', 'Animals'], ['cars', 'Cars'], ['anime', 'Anime'],
+]
+
 export const SERVICES = [
   { id: 'seerr', name: 'Seerr', sub: 'Overseerr / Jellyseerr', port: 5055, color: '#6f6cf1', keyLabel: 'API key' },
   { id: 'prowlarr', name: 'Prowlarr', sub: 'Indexer manager', port: 9696, color: '#e66000', keyLabel: 'API key' },
@@ -90,12 +98,12 @@ export const THEMES = [
 // scheme's extreme. Mirrors THEME_APPEARANCE_DEFAULTS in server.js.
 export const THEME_APPEARANCE_DEFAULTS: Record<string, { background: any; topbar: any; card: any }> = {
   slate: {
-    background: { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' },
+    background: { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '', dynamic: { enabled: false, source: 'bing', category: 'landscape', refresh: 'daily' } },
     topbar: { style: 'theme', color: '#101014', blur: true },
     card: { opacity: 100, blur: 0 },
   },
   dawn: {
-    background: { type: 'theme', color: '#f4f1e8', from: '#f4f1e8', to: '#e7dfc9', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '' },
+    background: { type: 'theme', color: '#f4f1e8', from: '#f4f1e8', to: '#e7dfc9', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '', dynamic: { enabled: false, source: 'bing', category: 'landscape', refresh: 'daily' } },
     topbar: { style: 'theme', color: '#fbf9f3', blur: true },
     card: { opacity: 100, blur: 0 },
   },
@@ -601,6 +609,16 @@ export async function refreshData() {
   } catch {
     setState({ data: null, dataFailed: true })
   }
+}
+
+// Re-reads the saved config, for changes the server made on its own (a
+// dynamic background it just fetched) and applies the look.
+export async function reloadConfig(): Promise<void> {
+  try {
+    const cfg = await getConfig()
+    setState({ config: cfg })
+    applyAppearanceSideEffects()
+  } catch {}
 }
 
 export async function boot() {

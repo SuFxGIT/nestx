@@ -80,7 +80,11 @@ with a live sample card. Themes are token sets in
 
 The background is separate from the theme and shared by every page, dashboard and
 settings alike: the theme's own ground by default, or your own color, two-color
-gradient, or image URL (Appearance → Background). The top bar is also customizable there
+gradient, or image URL (Appearance → Background). The image tab can also **pick a picture
+for you**: Bing's picture of the day, a Wallhaven wallpaper in a category you choose
+(landscapes, space, cities, minimal, anime…), or a random Lorem Picsum photo, replaced
+daily or weekly, stored in the data folder with a credit line and a "New picture now"
+button. No API keys needed. The top bar is also customizable there
 (theme strip, solid color, or fully transparent, with optional blur) and likewise spans
 every page. Stream progress bars are large and color themselves by progress, red-orange
 early, amber midway, vibrant green near the end.

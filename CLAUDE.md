@@ -109,6 +109,12 @@ Two subsystems span both files; understand them before touching cards or setting
    shared by every theme. Clients post only the keys they changed: `saveThemeAppearance()`
    writes just the active theme's slot and the server merges per theme id, so a stale tab
    saving grid prefs can never wipe a background.
+   A background's `dynamic` block (`enabled`, `source` bing | wallhaven | picsum, `category`
+   for Wallhaven, `refresh` daily | weekly) makes the server fetch a picture into
+   `data/dynamic-bg/<theme>.<ext>` (`refreshDynamicBackground`: an hourly tick, and
+   synchronously inside POST /api/config when a theme switches it on or changes source or
+   category) and point the theme's `url` at `/api/background/dynamic/<theme>?v=`; the credit
+   and last error ride on GET /api/config as `background.dynamicInfo`, never saved.
 
 The dashboard grid is [gridstack](https://github.com/gridstack/gridstack.js) (vanilla
 equivalent of react-grid-layout), locked (`staticGrid`) outside edit mode. The topbar's

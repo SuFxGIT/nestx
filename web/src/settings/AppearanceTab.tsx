@@ -7,12 +7,12 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
-import { uploadBackgroundImage } from '@/lib/api'
+import { uploadBackgroundImage, refreshDynamicBackground } from '@/lib/api'
 import { RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   useStore, setTheme, saveThemeAppearance, currentTheme, currentBackground, currentTopbar, currentCardLook,
-  resolveBackground, previewAppearance, themeAppearance, themeBgDefaults, THEMES,
+  resolveBackground, previewAppearance, themeAppearance, themeBgDefaults, THEMES, DYNAMIC_SOURCES, WALLHAVEN_CATEGORIES, reloadConfig, notify,
 } from '@/lib/store'
 
 function ThemeSection() {
@@ -119,6 +119,22 @@ function BackgroundSection() {
   const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentBackground() })
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
+  // the server fetches the picture before it answers, so the switch waits
+  const [fetching, setFetching] = useState(false)
+  const dyn = cur.dynamic || { enabled: false, source: 'bing', category: 'landscape', refresh: 'daily' }
+  const info = cur.dynamicInfo || null
+  const commitDynamic = async (next: any) => {
+    setFetching(true)
+    try { await saveThemeAppearance({ background: { ...cur, dynamic: { ...dyn, ...next } } }) } finally { setFetching(false) }
+  }
+  const newPicture = async () => {
+    setFetching(true)
+    try {
+      const r = await refreshDynamicBackground(currentTheme())
+      await reloadConfig()
+      if (!r.ok && r.error) notify(r.error)
+    } finally { setFetching(false) }
+  }
 
   const commit = async (next: any) => {
     await saveThemeAppearance({ background: next })
@@ -182,6 +198,56 @@ function BackgroundSection() {
         )}
         {cur.type === 'image' && (
           <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="text-[13px] font-medium">Pick a picture for me</div>
+                <p className="text-muted-foreground text-xs">A high-quality picture from a free source, replaced on a schedule</p>
+              </div>
+              <Switch checked={dyn.enabled} disabled={fetching} onCheckedChange={(v: boolean) => commitDynamic({ enabled: v })} />
+            </div>
+            {dyn.enabled ? (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-end gap-4">
+                  <Field className="w-fit">
+                    <FieldLabel>Source</FieldLabel>
+                    <ToggleGroup variant="outline" size="sm" value={[dyn.source]} onValueChange={(v: any[]) => { if (v[0]) commitDynamic({ source: v[0] }) }}>
+                      {DYNAMIC_SOURCES.map(([v, label]) => <ToggleGroupItem key={v} value={v} disabled={fetching}>{label}</ToggleGroupItem>)}
+                    </ToggleGroup>
+                  </Field>
+                  {dyn.source === 'wallhaven' ? (
+                    <Field className="w-44">
+                      <FieldLabel>Category</FieldLabel>
+                      <Select items={Object.fromEntries(WALLHAVEN_CATEGORIES)} value={dyn.category} onValueChange={(v: any) => { if (v) commitDynamic({ category: v }) }}>
+                        <SelectTrigger className="w-full" aria-label="Wallpaper category" disabled={fetching}><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {WALLHAVEN_CATEGORIES.map(([v, label]) => <SelectItem key={v} value={v}>{label}</SelectItem>)}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  ) : null}
+                  <Field className="w-fit">
+                    <FieldLabel>New picture</FieldLabel>
+                    <ToggleGroup variant="outline" size="sm" value={[dyn.refresh]} onValueChange={(v: any[]) => { if (v[0]) commitDynamic({ refresh: v[0] }) }}>
+                      <ToggleGroupItem value="daily" disabled={fetching}>Daily</ToggleGroupItem>
+                      <ToggleGroupItem value="weekly" disabled={fetching}>Weekly</ToggleGroupItem>
+                    </ToggleGroup>
+                  </Field>
+                  <Button variant="outline" size="sm" disabled={fetching} onClick={newPicture}>
+                    <RotateCcw data-icon="inline-start" />{fetching ? 'Fetching…' : 'New picture now'}
+                  </Button>
+                </div>
+                <FieldDescription>
+                  {fetching ? 'Fetching a picture…'
+                    : info?.error ? <span className="text-destructive">{info.error}</span>
+                    : info?.credit ? <>{info.link ? <a className="underline" href={info.link} target="_blank" rel="noopener">{info.credit}</a> : info.credit}{info.fetchedAt ? `, fetched ${new Date(info.fetchedAt).toLocaleString()}` : ''}. Stored in NestX’s data folder, the page never loads it from the source.</>
+                    : dyn.source === 'bing' ? 'Bing’s picture of the day, one curated photo a day with no categories.'
+                    : dyn.source === 'picsum' ? 'A random photo from Lorem Picsum’s Unsplash set, no categories.'
+                    : 'This month’s top Wallhaven wallpapers in the category, 1440p or better.'}
+                </FieldDescription>
+              </div>
+            ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="bg-url">Image URL</FieldLabel>
@@ -213,6 +279,7 @@ function BackgroundSection() {
                 {uploadError ? <p className="text-destructive text-sm">{uploadError}</p> : null}
               </Field>
             </div>
+            )}
             <Field>
               <FieldLabel>Color behind the image</FieldLabel>
               <div className="flex items-end gap-3">
