@@ -1,7 +1,7 @@
 // All cards: header count, body (composed from the anatomy components),
 // and per-card settings dialog content. The registry at the bottom is what the
 // grid renders from.
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field'
@@ -1704,10 +1704,16 @@ function SysContainers({ containers }: { containers: any }) {
 // short set and a long one drift at the same pace.
 const TICKER_PX_PER_SEC: Record<string, number> = { slow: 30, normal: 55, fast: 95 }
 
+// The chips only scroll when they do not fit: a row that fits sits still,
+// centered and evenly spaced; a wider one becomes the marquee, the chip set
+// twice on one track, copies one chip-gap apart, looping to minus one copy.
+const TICKER_EDGE_PAD = 20   // the static row's side padding, part of "does it fit"
+
 function SysTicker({ chips, speed }: { chips: any[]; speed: string }) {
   const maskRef = useRef<HTMLDivElement>(null)
   const setRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
+  const [scrolls, setScrolls] = useState(false)
+  useLayoutEffect(() => {
     const mask = maskRef.current
     const set = setRef.current
     if (!mask || !set) return
@@ -1715,7 +1721,13 @@ function SysTicker({ chips, speed }: { chips: any[]; speed: string }) {
     let lastWidth = 0
     const measure = () => {
       const maskW = mask.clientWidth
-      track.style.setProperty('--sy-mask', `${maskW}px`)
+      // the chips' own extent, the same in both modes, so the decision never flips back and forth
+      const first = set.firstElementChild as HTMLElement | null
+      const last = set.lastElementChild as HTMLElement | null
+      const extent = first && last ? last.getBoundingClientRect().right - first.getBoundingClientRect().left : 0
+      const needs = extent + TICKER_EDGE_PAD > maskW
+      setScrolls(needs)
+      if (!needs) { lastWidth = 0; return }
       const w = set.getBoundingClientRect().width
       // only retime when the copy really changed size, a retime jumps the loop
       if (!lastWidth || Math.abs(w - lastWidth) / lastWidth > 0.1) {
@@ -1731,14 +1743,14 @@ function SysTicker({ chips, speed }: { chips: any[]; speed: string }) {
   }, [speed, chips.length])
   const set = (ref?: any) => (
     <div className="sy-set" ref={ref} aria-hidden={ref ? undefined : true}>
-      {chips.map((c, i) => <Chip key={`${c.key}-${i}`} tone={c.tone} icon={<c.Icon />} title={c.title}>{c.label}<b>{c.value}</b></Chip>)}
+      {chips.map((c, i) => <Chip key={`${c.key}-${i}`} tone={c.tone} icon={<c.Icon />} title={c.title}><span className="sy-k">{c.label}</span><b>{c.value}</b></Chip>)}
     </div>
   )
   return (
-    <div className="sy-ticker" ref={maskRef}>
+    <div className={'sy-ticker' + (scrolls ? ' scrolls' : '')} ref={maskRef}>
       <div className="sy-track">
         {set(setRef)}
-        {set()}
+        {scrolls ? set() : null}
       </div>
     </div>
   )

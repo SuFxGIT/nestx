@@ -1642,9 +1642,9 @@ html.card-blur .dash-tabs {
 .sy-row .wh-sub { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 42%); align-items: center; }
 .sy-row .wh-sub .progressbar { min-width: 0; }
 
-/* ticker: a mask, a track holding the chip set twice, and a linear loop to
-   minus one copy. Each copy is at least as wide as the mask (measured into
-   --sy-mask), so the loop is seamless even with three chips. */
+/* ticker: chips that fit sit still, centered and evenly spaced; chips that
+   do not fit scroll: the set twice on one track, copies one chip-gap apart,
+   a linear loop to minus one copy, and a soft fade at both edges */
 /* centered with auto margins rather than justify-content: fit-to-content
    measures the body collapsed to zero height, and a centered child would sit
    half above that box where scrollHeight cannot see it */
@@ -1655,32 +1655,45 @@ html.card-blur .dash-tabs {
    shrinks the mask to nothing and the card fits to just its header */
 .sy-ticker { flex: none; overflow: hidden; width: 100%; padding: 9px 0; margin: auto 0; }
 
-.sy-track {
-  display: flex;
+.sy-ticker.scrolls {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+}
+
+/* still: one copy, centered */
+.sy-track { display: flex; width: 100%; justify-content: center; }
+
+.sy-ticker.scrolls .sy-track {
   width: max-content;
+  justify-content: flex-start;
   animation: sy-marquee var(--sy-dur, 40s) linear infinite;
   will-change: transform;
 }
 
-.sy-ticker:hover .sy-track { animation-play-state: paused; }
+.sy-ticker.scrolls:hover .sy-track { animation-play-state: paused; }
 
 .sy-set {
   display: flex;
   align-items: center;
   gap: 10px;
   flex: none;
-  min-width: var(--sy-mask, 100%);
-  padding-right: 10px;
-  padding-left: 10px;
+  width: max-content;
+  padding: 0 10px;
   box-sizing: border-box;
 }
 
-/* the same square badge as every list and compact row */
-.sy-set .chip { white-space: nowrap; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 5px; border-radius: 0; padding: 1px 6px; }
+/* scrolling copies: trailing padding only, so the seam is one chip-gap wide */
+.sy-ticker.scrolls .sy-set { padding: 0 10px 0 0; }
+
+/* the same square badge as every list and compact row; label muted, value in
+   ink, both on a fixed rhythm so the row reads as columns */
+.sy-set .chip { white-space: nowrap; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; border-radius: 0; padding: 2px 8px; }
 
 .sy-set .chip svg { width: 11px; height: 11px; }
 
-.sy-set .chip b { font-weight: inherit; color: var(--nx-text); display: inline-block; min-width: 3.5ch; text-align: right; }
+.sy-set .chip .sy-k { color: var(--nx-muted); }
+
+.sy-set .chip b { font-weight: 600; color: var(--nx-text); display: inline-block; min-width: 3.5ch; text-align: right; }
 
 @keyframes sy-marquee {
   to { transform: translateX(-50%); }
@@ -1690,8 +1703,9 @@ html.card-blur .dash-tabs {
    infinite one from parking at its end frame, so the ticker becomes a static
    wrapped row with the duplicate hidden */
 @media (prefers-reduced-motion: reduce) {
-  .sy-track { animation: none; width: auto; }
-  .sy-set { flex-wrap: wrap; min-width: 0; }
+  .sy-ticker.scrolls { -webkit-mask-image: none; mask-image: none; }
+  .sy-ticker.scrolls .sy-track { animation: none; width: 100%; }
+  .sy-set { flex-wrap: wrap; width: auto; justify-content: center; }
   .sy-set + .sy-set { display: none; }
 }
 
