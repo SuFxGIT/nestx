@@ -330,7 +330,6 @@ const BG_TYPES = ['theme', 'color', 'gradient', 'image'];
 // A picture picked for the user from a free source, refreshed on a schedule.
 // Wallhaven is the one with categories; each maps to a tag search.
 const DYNAMIC_SOURCES = ['bing', 'wallhaven', 'picsum'];
-const DYNAMIC_REFRESH = { daily: 86400000, weekly: 7 * 86400000 };
 const WALLHAVEN_CATEGORIES = {
   landscape: 'landscape', nature: 'nature', mountains: 'mountains', forest: 'forest', ocean: 'ocean', lakes: 'lake',
   space: 'space', night: 'night sky', city: 'cityscape', architecture: 'architecture', abstract: 'abstract',
@@ -343,7 +342,6 @@ function sanitizeDynamic(d) {
     enabled: d.enabled === true,
     source: DYNAMIC_SOURCES.includes(d.source) ? d.source : 'bing',
     category: Object.prototype.hasOwnProperty.call(WALLHAVEN_CATEGORIES, d.category) ? d.category : 'landscape',
-    refresh: Object.prototype.hasOwnProperty.call(DYNAMIC_REFRESH, d.refresh) ? d.refresh : 'daily',
   };
 }
 const BG_ANGLES = ['180deg', '90deg', '135deg', '45deg'];
@@ -1616,6 +1614,36 @@ const TASKS = {
     },
   },
 
+  // The dynamic background: every run checks each theme that has a picture
+  // picked for it and fetches a new one once the task's interval has passed
+  // since the last (so a restart or "run now" never burns a fetch early; the
+  // "New picture now" button forces one). The cache holds the status per theme.
+  dynamicBackground: {
+    label: 'Background picture',
+    defaultInterval: 86400,
+    ready(cfg) {
+      return THEME_IDS.some((id) => {
+        const bg = cfg.appearance.byTheme[id] && cfg.appearance.byTheme[id].background;
+        return !!(bg && bg.dynamic && bg.dynamic.enabled);
+      });
+    },
+    async run(cfg) {
+      const themes = {};
+      const errors = [];
+      for (const id of THEME_IDS) {
+        const bg = cfg.appearance.byTheme[id] && cfg.appearance.byTheme[id].background;
+        if (!bg || !bg.dynamic || !bg.dynamic.enabled) continue;
+        const st = await refreshDynamicBackground(id, false);
+        if (st) {
+          themes[id] = { source: bg.dynamic.source, fetchedAt: st.fetchedAt || null, credit: st.credit || null, error: st.error || null };
+          if (st.error) errors.push(`${id}: ${st.error}`);
+        }
+      }
+      if (errors.length && !Object.values(themes).some((t) => t.fetchedAt)) fail(errors.join(' · '));
+      return { themes };
+    },
+  },
+
   // ---- TMDB cards: library-agnostic, straight from TMDB ----
   // Both release lists are filtered to match their names: TMDB pads now_playing
   // with films still weeks out and upcoming with films already showing. The
@@ -1937,7 +1965,8 @@ async function refreshDynamicBackground(themeId, force) {
     const key = `${bg.dynamic.source}:${bg.dynamic.source === 'wallhaven' ? bg.dynamic.category : ''}`;
     const state = readDynamicState();
     const cur = state[themeId] || {};
-    const period = DYNAMIC_REFRESH[bg.dynamic.refresh] || DYNAMIC_REFRESH.daily;
+    // the picture is replaced on the Background picture task's schedule
+    const period = taskInterval(cfg, 'dynamicBackground') * 1000;
     const due = force || cur.key !== key || !cur.fetchedAt || Date.now() - cur.fetchedAt >= period || !dynamicFile(themeId);
     if (!due) return cur;
     try {
@@ -1970,15 +1999,6 @@ async function refreshDynamicBackground(themeId, force) {
   })();
   dynamicInFlight[themeId] = run;
   try { return await run; } finally { delete dynamicInFlight[themeId]; }
-}
-
-// every hour: any theme whose period has elapsed gets a new picture
-function tickDynamicBackgrounds() {
-  const cfg = loadConfig();
-  for (const id of THEME_IDS) {
-    const bg = cfg.appearance.byTheme[id] && cfg.appearance.byTheme[id].background;
-    if (bg && bg.dynamic && bg.dynamic.enabled) refreshDynamicBackground(id, false).catch(() => {});
-  }
 }
 
 app.get('/api/background/dynamic/:theme', (req, res) => {
@@ -2091,7 +2111,7 @@ app.post('/api/config', async (req, res) => {
       if (!TASKS[id] || !value || typeof value !== 'object') continue;
       const interval = Number(value.interval);
       if (!Number.isFinite(interval)) continue;
-      tasks[id] = { interval: Math.min(86400, Math.max(10, Math.round(interval))) };
+      tasks[id] = { interval: Math.min(604800, Math.max(10, Math.round(interval))) };
     }
     reschedule = reschedule || JSON.stringify(tasks) !== JSON.stringify(cfg.tasks);
     cfg.tasks = tasks;
@@ -2183,7 +2203,9 @@ app.post('/api/config', async (req, res) => {
     };
     rescaleDashboards(cfg, prevColumns, cfg.appearance.grid.columns);
     // a theme that just switched its picture on, or to another source or
-    // category, gets the new picture before this request answers
+    // category, gets the new picture before this request answers; the task
+    // table is rescheduled too, since the task's readiness follows the switch
+    reschedule = true;
     const state = readDynamicState();
     for (const id of THEME_IDS) {
       const bg = cfg.appearance.byTheme[id].background;
@@ -2371,6 +2393,4 @@ app.post('/api/test', async (req, res) => {
 app.listen(PORT, () => {
   console.log(`NestX v${pkg.version} listening on port ${PORT}`);
   scheduleTasks();
-  setTimeout(tickDynamicBackgrounds, 5000);
-  setInterval(tickDynamicBackgrounds, 3600000);
 });

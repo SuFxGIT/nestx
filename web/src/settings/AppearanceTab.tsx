@@ -121,7 +121,7 @@ function BackgroundSection() {
   const [uploadError, setUploadError] = useState('')
   // the server fetches the picture before it answers, so the switch waits
   const [fetching, setFetching] = useState(false)
-  const dyn = cur.dynamic || { enabled: false, source: 'bing', category: 'landscape', refresh: 'daily' }
+  const dyn = cur.dynamic || { enabled: false, source: 'bing', category: 'landscape' }
   const info = cur.dynamicInfo || null
   const commitDynamic = async (next: any) => {
     setFetching(true)
@@ -201,7 +201,7 @@ function BackgroundSection() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <div className="text-[13px] font-medium">Pick a picture for me</div>
-                <p className="text-muted-foreground text-xs">A high-quality picture from a free source, replaced on a schedule</p>
+                <p className="text-muted-foreground text-xs">A high-quality picture from a free source, replaced by the Background picture task</p>
               </div>
               <Switch checked={dyn.enabled} disabled={fetching} onCheckedChange={(v: boolean) => commitDynamic({ enabled: v })} />
             </div>
@@ -227,13 +227,6 @@ function BackgroundSection() {
                       </Select>
                     </Field>
                   ) : null}
-                  <Field className="w-fit">
-                    <FieldLabel>New picture</FieldLabel>
-                    <ToggleGroup variant="outline" size="sm" value={[dyn.refresh]} onValueChange={(v: any[]) => { if (v[0]) commitDynamic({ refresh: v[0] }) }}>
-                      <ToggleGroupItem value="daily" disabled={fetching}>Daily</ToggleGroupItem>
-                      <ToggleGroupItem value="weekly" disabled={fetching}>Weekly</ToggleGroupItem>
-                    </ToggleGroup>
-                  </Field>
                   <Button variant="outline" size="sm" disabled={fetching} onClick={newPicture}>
                     <RotateCcw data-icon="inline-start" />{fetching ? 'Fetching…' : 'New picture now'}
                   </Button>
@@ -241,7 +234,7 @@ function BackgroundSection() {
                 <FieldDescription>
                   {fetching ? 'Fetching a picture…'
                     : info?.error ? <span className="text-destructive">{info.error}</span>
-                    : info?.credit ? <>{info.link ? <a className="underline" href={info.link} target="_blank" rel="noopener">{info.credit}</a> : info.credit}{info.fetchedAt ? `, fetched ${new Date(info.fetchedAt).toLocaleString()}` : ''}. Stored in NestX’s data folder, the page never loads it from the source.</>
+                    : info?.credit ? <>{info.link ? <a className="underline" href={info.link} target="_blank" rel="noopener">{info.credit}</a> : info.credit}{info.fetchedAt ? `, fetched ${new Date(info.fetchedAt).toLocaleString()}` : ''}. Replaced on the <a className="underline" href="#/settings/tasks">Background picture task</a>’s schedule, daily unless you change it; stored in NestX’s data folder.</>
                     : dyn.source === 'bing' ? 'Bing’s picture of the day, one curated photo a day with no categories.'
                     : dyn.source === 'picsum' ? 'A random photo from Lorem Picsum’s Unsplash set, no categories.'
                     : 'This month’s top Wallhaven wallpapers in the category, 1440p or better.'}

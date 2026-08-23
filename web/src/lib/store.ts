@@ -67,6 +67,7 @@ export const TASK_DEFS = [
   { id: 'indexers', label: 'Indexers', sourceName: 'Prowlarr', desc: 'Feeds the Indexers card', defaultInterval: 900 },
   { id: 'docker', label: 'Docker', sourceName: 'Docker socket', desc: 'Feeds the Docker card', defaultInterval: 60 },
   { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900 },
+  { id: 'dynamicBackground', label: 'Background picture', sourceName: 'Bing / Wallhaven / Picsum', desc: 'Replaces the picked background picture, for every theme that has one', defaultInterval: 86400 },
   { id: 'tmdbReleased', label: 'Recently released', sourceName: 'TMDB', desc: 'Feeds the Recently released card', defaultInterval: 21600 },
   { id: 'tmdbUpcoming', label: 'Upcoming movies', sourceName: 'TMDB', desc: 'Feeds the Upcoming movies card', defaultInterval: 21600 },
   { id: 'tmdbTrending', label: 'Trending', sourceName: 'TMDB', desc: 'Feeds the Trending card', defaultInterval: 21600 },
@@ -86,6 +87,7 @@ export const INTERVAL_PRESETS = [
   { value: 21600, label: 'Every 6 hours' },
   { value: 43200, label: 'Every 12 hours' },
   { value: 86400, label: 'Every 24 hours' },
+  { value: 604800, label: 'Every week' },
 ]
 
 export const THEMES = [
@@ -98,7 +100,7 @@ export const THEMES = [
 // scheme's extreme. Mirrors THEME_APPEARANCE_DEFAULTS in server.js.
 export const THEME_APPEARANCE_DEFAULTS: Record<string, { background: any; topbar: any; card: any }> = {
   slate: {
-    background: { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '', dynamic: { enabled: false, source: 'bing', category: 'landscape', refresh: 'daily' } },
+    background: { type: 'theme', color: '#181616', from: '#181616', to: '#1a1f2b', angle: '180deg', url: '', opacity: 100, blur: 0, imageBg: '', dynamic: { enabled: false, source: 'bing', category: 'landscape' } },
     topbar: { style: 'theme', color: '#101014', blur: true },
     card: { opacity: 100, blur: 0 },
   },
