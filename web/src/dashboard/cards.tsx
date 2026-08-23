@@ -17,7 +17,7 @@ import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllInde
 import { flushLayoutSave } from '@/lib/layout'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
-  formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS, TMDB_REGIONS,
+  formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS, SERVICES,
   formatBytes, formatBytesOf, formatRate, formatUptime, usageColor, usageTone, searchTarget, seerrLink,
   currentDashboards, saveDashboards, placeInLayout, uid, DEFAULT_CARD_SIZE,
 } from '@/lib/store'
@@ -772,27 +772,8 @@ function UserStatsBody() {
 function UserStatsSettings() {
   const cardId = useCardId()
   const sortBy = useStore((s) => cardSetting(cardId, 'sortBy', 'plays'))
-  // the task queries Tautulli with this, so it lives on the bare id and every
-  // User stats card shares it
-  const timeRange = useStore((s) => cardSetting(cardId, 'timeRange', 'all'))
   return (
     <FieldGroup>
-      <Field>
-        <FieldLabel>Time range</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[timeRange]} onValueChange={async (v: any[]) => {
-          if (!v[0]) return
-          if (await saveCardSettings('userStats', { timeRange: v[0] })) {
-            try { await runTask('userStats') } catch {}
-            refreshData()
-          }
-        }}>
-          <ToggleGroupItem value="7">7 days</ToggleGroupItem>
-          <ToggleGroupItem value="30">30 days</ToggleGroupItem>
-          <ToggleGroupItem value="90">90 days</ToggleGroupItem>
-          <ToggleGroupItem value="all">All time</ToggleGroupItem>
-        </ToggleGroup>
-        <FieldDescription>Shared by every User stats card.</FieldDescription>
-      </Field>
       <Field>
         <FieldLabel>Sort by</FieldLabel>
         <ToggleGroup variant="outline" size="sm" value={[sortBy]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { sortBy: v[0] }) }}>
@@ -805,6 +786,7 @@ function UserStatsSettings() {
         modes={[{ value: 'list', label: 'List' }, { value: 'compact', label: 'Compact' }]}
         hint="List shows avatar, watch time, and last-seen. Compact fits each user on one line." />
       <FitField cardId={cardId} />
+      <IntegrationNote service="tautulli" what="The time range the stats cover" />
     </FieldGroup>
   )
 }
@@ -1049,12 +1031,6 @@ export function useCardId(): string {
 // cards created and listed in Settings, Dashboard rather than the + picker
 export const MANAGED_CARDS = new Set(['iframe', 'search'])
 
-// Settings the server task reads: one value for every card of that type,
-// kept on the bare id no matter which copy's gear changes it.
-export const SHARED_CARD_KEYS: Record<string, string[]> = {
-  userStats: ['timeRange'], tmdbReleased: ['region'], tmdbUpcoming: ['region'], tmdbTrending: ['mediaType', 'window'],
-}
-
 // Puts a card on a tab. Every placement has settings of its own: the bare id
 // may sit on one tab only, so any further placement, on that tab or another,
 // becomes a copy with a fresh id, seeded with the settings (and, on the same
@@ -1073,8 +1049,8 @@ export async function placeCard(id: string, tabId: string): Promise<boolean> {
     const source = onTab || dashboards.flatMap((d) => d.layout).find((n: any) => n.id === id)
     if (onTab) size = { w: onTab.w, h: onTab.h }
     const copy = { ...(getState().config.cards[source?.id || id] || {}) }
-    // a copied title would defeat the point; shared keys live on the bare id
-    for (const k of ['title', ...(SHARED_CARD_KEYS[id] || [])]) delete copy[k]
+    // a copied title would defeat the point
+    delete copy.title
     if (Object.keys(copy).length && !(await saveCardSettings(newId, copy))) return false
   }
   return saveDashboards(currentDashboards().map((d) => d.id === tabId
@@ -1259,7 +1235,6 @@ function WatchHistorySettings() {
 const TMDB_IMG = 'https://image.tmdb.org/t/p/'
 
 // Region codes read as names in the viewer's language; no table to maintain.
-const REGION_NAMES = new Intl.DisplayNames(undefined, { type: 'region' })
 
 function tmdbBadge(cardId: string, item: any, index: number): { text: string; tone: string } {
   if (cardId === 'tmdbTrending') return { text: `#${index + 1}`, tone: index < 3 ? 'warn' : '' }
@@ -1334,77 +1309,27 @@ function TmdbBody({ emptyText }: { emptyText: string }) {
   )
 }
 
-// Region and the trending window are read by the task on the server, so they
-// live on the bare id, shared by every card of the type, and a change saves,
-// reruns the task, and refreshes.
-function useTmdbSetting(base: string) {
-  return async (patch: any) => {
-    if (await saveCardSettings(base, patch)) {
-      try { await runTask(base) } catch {}
-      refreshData()
-    }
-  }
-}
-
-function TmdbViewField({ cardId }: { cardId: string }) {
+// What a service is asked for (TMDB's region and trending window, Tautulli's
+// stats range) is set once per integration, so the gear just points there.
+function IntegrationNote({ service, what }: { service: string; what: string }) {
+  const name = SERVICES.find((s) => s.id === service)?.name || service
   return (
-    <ViewModeField cardId={cardId} fallback="posters"
-      modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }]}
-      hint="Posters is a strip you can drag sideways. List shows poster, title, rating, and date." />
+    <FieldDescription>
+      {what} is set in <a className="underline" href="#/settings/integrations">Settings → Integrations → {name}</a> and shared by every card fed by it.
+    </FieldDescription>
   )
 }
 
-function TmdbRegionSettings() {
+function TmdbSettings() {
   const cardId = useCardId()
   const base = baseCardId(cardId) || cardId
-  const region = useStore((s) => cardSetting(base, 'region', 'US'))
-  const save = useTmdbSetting(base)
-  const items = Object.fromEntries(TMDB_REGIONS.map((c) => [c, REGION_NAMES.of(c) || c]))
   return (
     <FieldGroup>
-      <TmdbViewField cardId={cardId} />
-      <Field className="w-56">
-        <FieldLabel>Region</FieldLabel>
-        <Select items={items} value={region} onValueChange={(v: any) => { if (v) save({ region: v }) }}>
-          <SelectTrigger className="w-full" aria-label="Release region"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              {TMDB_REGIONS.map((c) => <SelectItem key={c} value={c}>{REGION_NAMES.of(c) || c}</SelectItem>)}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-        <FieldDescription>Films open on different dates in different countries; this picks whose dates count. Shared by every {cardDef(base)?.title} card.</FieldDescription>
-      </Field>
+      <ViewModeField cardId={cardId} fallback="posters"
+        modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }]}
+        hint="Posters is a strip you can drag sideways. List shows poster, title, rating, and date." />
       <FitField cardId={cardId} />
-    </FieldGroup>
-  )
-}
-
-function TmdbTrendingSettings() {
-  const cardId = useCardId()
-  const mediaType = useStore((s) => cardSetting('tmdbTrending', 'mediaType', 'all'))
-  const window = useStore((s) => cardSetting('tmdbTrending', 'window', 'day'))
-  const save = useTmdbSetting('tmdbTrending')
-  return (
-    <FieldGroup>
-      <TmdbViewField cardId={cardId} />
-      <Field>
-        <FieldLabel>Show</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[mediaType]} onValueChange={(v: any[]) => { if (v[0]) save({ mediaType: v[0] }) }}>
-          <ToggleGroupItem value="all">Movies and series</ToggleGroupItem>
-          <ToggleGroupItem value="movie">Movies</ToggleGroupItem>
-          <ToggleGroupItem value="tv">Series</ToggleGroupItem>
-        </ToggleGroup>
-      </Field>
-      <Field>
-        <FieldLabel>Trending over</FieldLabel>
-        <ToggleGroup variant="outline" size="sm" value={[window]} onValueChange={(v: any[]) => { if (v[0]) save({ window: v[0] }) }}>
-          <ToggleGroupItem value="day">Today</ToggleGroupItem>
-          <ToggleGroupItem value="week">This week</ToggleGroupItem>
-        </ToggleGroup>
-        <FieldDescription>Both shared by every Trending card.</FieldDescription>
-      </Field>
-      <FitField cardId={cardId} />
+      <IntegrationNote service="tmdb" what={base === 'tmdbTrending' ? 'What trends, and over which window,' : 'The release region'} />
     </FieldGroup>
   )
 }
@@ -1995,8 +1920,8 @@ export const CARDS: Record<string, {
   showcase: { desc: 'A rotating full-poster spotlight of upcoming releases or active streams.', title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
   search: { desc: 'A search box that opens results in a new tab, set the engine in its settings.', title: 'Search', Body: SearchBody, Count: null, Settings: SearchSettings, noRefresh: true },
   iframe: { desc: 'Any web page embedded in a card, set the URL in its settings.', title: 'Web page', Body: IframeBody, Count: null, Settings: IframeSettings, noRefresh: true },
-  tmdbReleased: { desc: 'Films in cinemas now, from TMDB, whatever is in your library.', title: 'Recently released', Body: () => <TmdbBody emptyText="Nothing out right now" />, Count: null, Settings: TmdbRegionSettings },
-  tmdbUpcoming: { desc: 'Films due out soon, from TMDB, whatever is in your library.', title: 'Upcoming movies', Body: () => <TmdbBody emptyText="Nothing on the horizon" />, Count: null, Settings: TmdbRegionSettings },
-  tmdbTrending: { desc: 'What the world is watching today or this week, from TMDB.', title: 'Trending', Body: () => <TmdbBody emptyText="Nothing trending yet" />, Count: null, Settings: TmdbTrendingSettings },
+  tmdbReleased: { desc: 'Films in cinemas now, from TMDB, whatever is in your library.', title: 'Recently released', Body: () => <TmdbBody emptyText="Nothing out right now" />, Count: null, Settings: TmdbSettings },
+  tmdbUpcoming: { desc: 'Films due out soon, from TMDB, whatever is in your library.', title: 'Upcoming movies', Body: () => <TmdbBody emptyText="Nothing on the horizon" />, Count: null, Settings: TmdbSettings },
+  tmdbTrending: { desc: 'What the world is watching today or this week, from TMDB.', title: 'Trending', Body: () => <TmdbBody emptyText="Nothing trending yet" />, Count: null, Settings: TmdbSettings },
   system: { desc: 'CPU, memory, storage, network, disk I/O, top containers, and uptime from Glances.', title: 'System', Body: SystemBody, Count: SystemCount, Settings: SystemSettings },
 }

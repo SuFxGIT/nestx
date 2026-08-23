@@ -36,6 +36,8 @@ export function draftFromSaved(): Draft {
       apiKey: saved.apiKey || '',
       // basic-auth services carry a username too; dropping it here would erase it on save
       ...(s.basicAuth ? { username: saved.username || '' } : {}),
+      // service options (region, time range) ride along with the same save bar
+      ...(s.options ? { options: Object.fromEntries(s.options.map((o: any) => [o.key, (saved.options && saved.options[o.key]) || o.fallback])) } : {}),
     }
   }
   const tasks: any = {}

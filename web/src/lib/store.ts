@@ -19,6 +19,8 @@ export const DEFAULT_CARD_SIZE = { w: 7, h: 304 }
 export const SEARCH_CARD_SIZE = { w: 7, h: 95 }
 export const BOOKMARK_SIZE = { w: 2, h: 95 }
 
+export const TMDB_REGIONS = ['US', 'GB', 'CA', 'AU', 'IE', 'DE', 'FR', 'ES', 'IT', 'NL', 'SE', 'BR', 'MX', 'IN', 'JP', 'KR', 'AE', 'SA', 'KW']
+
 export const SERVICES = [
   { id: 'seerr', name: 'Seerr', sub: 'Overseerr / Jellyseerr', port: 5055, color: '#6f6cf1', keyLabel: 'API key' },
   { id: 'prowlarr', name: 'Prowlarr', sub: 'Indexer manager', port: 9696, color: '#e66000', keyLabel: 'API key' },
@@ -28,10 +30,20 @@ export const SERVICES = [
   { id: 'sonarr', name: 'Sonarr', sub: 'Series', port: 8989, color: '#35c5f0', keyLabel: 'API key' },
   { id: 'sonarr4k', name: 'Sonarr 4K', sub: 'Series in 4K (optional second instance)', port: 8989, color: '#35c5f0', keyLabel: 'API key' },
   { id: 'speedtest', name: 'Speedtest Tracker', sub: 'Speed history', port: 2216, color: '#38bdf8', keyLabel: 'API token (optional)' },
-  { id: 'tautulli', name: 'Tautulli', sub: 'Plex activity', port: 8181, color: '#e5a00d', keyLabel: 'API key' },
+  { id: 'tautulli', name: 'Tautulli', sub: 'Plex activity', port: 8181, color: '#e5a00d', keyLabel: 'API key',
+    options: [
+      { key: 'statsRange', label: 'User stats time range', fallback: 'all', hint: 'How far back the User stats card counts plays and watch time.',
+        values: [['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['all', 'All time']] },
+    ] },
   { id: 'glances', name: 'Glances', sub: 'System stats', port: 61208, color: '#8fbf4f', keyLabel: 'Password (optional)', basicAuth: true,
     hint: 'Needs Glances 4 in web mode (-w). Run its container with network_mode: host, mount /:/rootfs:ro and /var/run/docker.sock (for the container stats), and add [fs] allow=shfs to glances.conf so /mnt/user shows up.' },
-  { id: 'tmdb', name: 'TMDB', sub: 'The Movie Database', color: '#01b4e4', keyLabel: 'API key or v4 token', fixedUrl: 'https://api.themoviedb.org/3' },
+  { id: 'tmdb', name: 'TMDB', sub: 'The Movie Database', color: '#01b4e4', keyLabel: 'API key or v4 token', fixedUrl: 'https://api.themoviedb.org/3',
+    options: [
+      { key: 'region', label: 'Region', fallback: 'US', select: true, hint: 'Films open on different dates in different countries; this picks whose dates the Recently released and Upcoming cards use.',
+        values: TMDB_REGIONS.map((c) => [c, c]) },
+      { key: 'trendingType', label: 'Trending shows', fallback: 'all', values: [['all', 'Movies and series'], ['movie', 'Movies'], ['tv', 'Series']] },
+      { key: 'trendingWindow', label: 'Trending over', fallback: 'day', values: [['day', 'Today'], ['week', 'This week']] },
+    ] },
 ] as any[]
 
 export const TASK_DEFS = [
@@ -54,7 +66,6 @@ export const TASK_DEFS = [
 ]
 
 // Regions the TMDB release cards can ask about; must match server.js.
-export const TMDB_REGIONS = ['US', 'GB', 'CA', 'AU', 'IE', 'DE', 'FR', 'ES', 'IT', 'NL', 'SE', 'BR', 'MX', 'IN', 'JP', 'KR', 'AE', 'SA', 'KW']
 
 export const INTERVAL_PRESETS = [
   { value: 15, label: 'Every 15 seconds' },

@@ -59,8 +59,33 @@ function loadConfig() {
   }
   migrateDashboards(cfg);
   migrateCardCopies(cfg);
+  migrateIntegrationOptions(cfg);
   if (!Array.isArray(cfg.bookmarks)) cfg.bookmarks = [];
   return cfg;
+}
+
+// Region, the trending window, and the user stats time range used to be card
+// settings; they are integration options now. An integration with no options
+// entry yet takes the values its cards had saved, persisted once. The stale
+// card keys fall away on the next cards save, the schema no longer lists them.
+function migrateIntegrationOptions(cfg) {
+  let changed = false;
+  const cards = cfg.cards || {};
+  const moves = {
+    tmdb: {
+      region: (cards.tmdbReleased && cards.tmdbReleased.region) || (cards.tmdbUpcoming && cards.tmdbUpcoming.region),
+      trendingType: cards.tmdbTrending && cards.tmdbTrending.mediaType,
+      trendingWindow: cards.tmdbTrending && cards.tmdbTrending.window,
+    },
+    tautulli: { statsRange: cards.userStats && cards.userStats.timeRange },
+  };
+  for (const [id, from] of Object.entries(moves)) {
+    const i = cfg.integrations[id];
+    if (!i || typeof i !== 'object' || (i.options && typeof i.options === 'object')) continue;
+    i.options = sanitizeIntegrationOptions(id, from);
+    changed = true;
+  }
+  if (changed) saveConfig(cfg);
 }
 
 // Every placement of a card has settings of its own. Before card copies
@@ -426,6 +451,31 @@ function sanitizeIfaceName(v) {
 // Regions the release cards can ask TMDB about; shared with the client picker.
 const TMDB_REGIONS = ['US', 'GB', 'CA', 'AU', 'IE', 'DE', 'FR', 'ES', 'IT', 'NL', 'SE', 'BR', 'MX', 'IN', 'JP', 'KR', 'AE', 'SA', 'KW'];
 
+// Settings that change what a service is asked for, so they belong to the
+// integration (Settings, Integrations) rather than to any one card: every
+// card fed by that service shares them. Enum values only; mirrored in the
+// client's SERVICES entries.
+const INTEGRATION_OPTIONS = {
+  tmdb: { region: TMDB_REGIONS, trendingType: ['all', 'movie', 'tv'], trendingWindow: ['day', 'week'] },
+  tautulli: { statsRange: ['all', '7', '30', '90'] },
+};
+
+function sanitizeIntegrationOptions(id, input) {
+  const schema = INTEGRATION_OPTIONS[id];
+  const out = {};
+  if (!schema) return out;
+  for (const [key, values] of Object.entries(schema)) {
+    if (input && typeof input === 'object' && values.includes(input[key])) out[key] = input[key];
+  }
+  return out;
+}
+
+function integrationOption(cfg, id, key, fallback) {
+  const i = cfg.integrations[id];
+  const v = i && i.options && i.options[key];
+  return v !== undefined && v !== null ? v : fallback;
+}
+
 // Per-card settings whitelist: card id -> setting key -> allowed values,
 // or a validator function for free-text values.
 const CARD_SETTINGS = {
@@ -437,15 +487,15 @@ const CARD_SETTINGS = {
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30], lookBehind: [0, 3, 5, 7], showCinema: [true, false], showDigital: [true, false], showPhysical: [true, false] },
   indexers: { fitContent: [true, false] },
-  userStats: { sortBy: ['plays', 'duration', 'name'], timeRange: ['all', '7', '30', '90'], viewMode: ['list', 'compact'], fitContent: [true, false] },
+  userStats: { sortBy: ['plays', 'duration', 'name'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   libraryStats: { typeFilter: ['all', 'movie', 'show', 'artist'], sortBy: ['name', 'count'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   docker: { fitContent: [true, false] },
   showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false], posterFit: ['blur', 'plain', 'fill'] },
   iframe: { url: sanitizeCardUrl },
   search: { url: sanitizeCardUrl, placeholder: sanitizeCardText(60), fitContent: [true, false] },
-  tmdbReleased: { viewMode: ['posters', 'list'], fitContent: [true, false], region: TMDB_REGIONS },
-  tmdbUpcoming: { viewMode: ['posters', 'list'], fitContent: [true, false], region: TMDB_REGIONS },
-  tmdbTrending: { viewMode: ['posters', 'list'], fitContent: [true, false], mediaType: ['all', 'movie', 'tv'], window: ['day', 'week'] },
+  tmdbReleased: { viewMode: ['posters', 'list'], fitContent: [true, false] },
+  tmdbUpcoming: { viewMode: ['posters', 'list'], fitContent: [true, false] },
+  tmdbTrending: { viewMode: ['posters', 'list'], fitContent: [true, false] },
   system: {
     viewMode: ['graphs', 'ticker', 'list', 'compact'], fitContent: [true, false],
     tickerSpeed: ['slow', 'normal', 'fast'], containerCount: [3, 5, 8],
@@ -595,11 +645,6 @@ function mapTmdbItem(r, mediaType) {
 function tmdbReady(cfg) {
   const i = cfg.integrations.tmdb;
   return !!(i && i.apiKey);
-}
-
-function tmdbCardSetting(cfg, cardId, key, fallback) {
-  const c = cfg.cards[cardId];
-  return (c && c[key]) || fallback;
 }
 
 // ---- Glances ----
@@ -1109,7 +1154,7 @@ const TASKS = {
       const url = normalizeUrl(integration.url);
       // The card's time range setting picks the source: all-time totals come from
       // get_users_table, a windowed view from get_home_stats' top-users stat.
-      const timeRange = (cfg.cards && cfg.cards.userStats && cfg.cards.userStats.timeRange) || 'all';
+      const timeRange = integrationOption(cfg, 'tautulli', 'statsRange', 'all');
       if (timeRange !== 'all') {
         const { res, json } = await request(
           `${url}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_home_stats&grouping=0&time_range=${encodeURIComponent(timeRange)}&stats_type=duration&stats_count=50&stat_id=top_users`
@@ -1496,7 +1541,7 @@ const TASKS = {
     defaultInterval: 21600,
     ready: tmdbReady,
     async run(cfg) {
-      const region = tmdbCardSetting(cfg, 'tmdbReleased', 'region', 'US');
+      const region = integrationOption(cfg, 'tmdb', 'region', 'US');
       const json = await tmdbFetch(cfg, '/movie/now_playing', { language: 'en-US', page: '1', region });
       const endOfToday = new Date().setHours(23, 59, 59, 999);
       const items = (Array.isArray(json.results) ? json.results : [])
@@ -1512,7 +1557,7 @@ const TASKS = {
     defaultInterval: 21600,
     ready: tmdbReady,
     async run(cfg) {
-      const region = tmdbCardSetting(cfg, 'tmdbUpcoming', 'region', 'US');
+      const region = integrationOption(cfg, 'tmdb', 'region', 'US');
       const json = await tmdbFetch(cfg, '/movie/upcoming', { language: 'en-US', page: '1', region });
       const startOfToday = new Date().setHours(0, 0, 0, 0);
       const items = (Array.isArray(json.results) ? json.results : [])
@@ -1530,8 +1575,8 @@ const TASKS = {
     defaultInterval: 21600,
     ready: tmdbReady,
     async run(cfg) {
-      const mediaType = tmdbCardSetting(cfg, 'tmdbTrending', 'mediaType', 'all');
-      const window = tmdbCardSetting(cfg, 'tmdbTrending', 'window', 'day');
+      const mediaType = integrationOption(cfg, 'tmdb', 'trendingType', 'all');
+      const window = integrationOption(cfg, 'tmdb', 'trendingWindow', 'day');
       const json = await tmdbFetch(cfg, `/trending/${mediaType}/${window}`, { language: 'en-US' });
       const items = (Array.isArray(json.results) ? json.results : [])
         .filter((r) => r.media_type !== 'person')
@@ -1773,6 +1818,7 @@ app.post('/api/config', (req, res) => {
         url: String(value.url || '').trim(),
         apiKey: String(value.apiKey || '').trim(),
         ...(BASIC_AUTH_SERVICES.has(id) ? { username: String(value.username || '').trim() } : {}),
+        ...(INTEGRATION_OPTIONS[id] ? { options: sanitizeIntegrationOptions(id, value.options) } : {}),
       };
     }
     reschedule = reschedule || JSON.stringify(integrations) !== JSON.stringify(cfg.integrations);

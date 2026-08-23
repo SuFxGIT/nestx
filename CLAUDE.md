@@ -137,9 +137,10 @@ the dashboard exits edit mode.
   literal; `useEntry()` and `runTask()` take the base id. The task still runs once: tasks
   that used to read card settings (calendar range and release types, watch history music,
   system mounts/interface/containers) now fetch the widest preset and each card filters
-  client-side; settings that change the API query itself (`userStats.timeRange`, TMDB
-  `region`/`window`/`mediaType`, listed in `SHARED_CARD_KEYS`) live on the bare id and are
-  shared by every copy. The server GCs `cfg.cards` entries of copies no tab shows whenever
+  client-side; settings that change the API query itself (TMDB region and trending window,
+  Tautulli stats range) are integration options (`INTEGRATION_OPTIONS` on the server, the
+  `options` list on a `SERVICES` entry, saved with the Integrations save bar) and are shared
+  by every card the service feeds. The server GCs `cfg.cards` entries of copies no tab shows whenever
   dashboards are posted, so creation always posts settings first, placement second. Web
   pages (`iframe-<uid>`) and search bars (`search-<uid>`) are copies managed from
   Settings → Dashboard (`MANAGED_CARDS`), not the + picker.

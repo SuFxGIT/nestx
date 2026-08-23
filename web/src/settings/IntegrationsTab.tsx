@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, CardAction } from '@/components/ui/card'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Spinner } from '@/components/ui/spinner'
 import { Copy, Eye, EyeOff } from 'lucide-react'
@@ -23,6 +25,9 @@ function normalizeUrlValue(service: any, raw: string): string {
   }
 }
 
+// region codes read as names in the viewer's language
+const REGION_NAMES = new Intl.DisplayNames(undefined, { type: 'region' })
+
 type TestResult = { kind: 'ok' | 'err' | 'testing'; message: string; version?: string | null }
 
 export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: Draft) => void; markDirty: () => void }) {
@@ -31,6 +36,11 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
 
   const update = (id: string, field: 'url' | 'apiKey' | 'username', value: string) => {
     setDraft({ ...draft, integrations: { ...draft.integrations, [id]: { ...draft.integrations[id], [field]: value } } })
+    markDirty()
+  }
+  const updateOption = (id: string, key: string, value: string) => {
+    const cur = draft.integrations[id]
+    setDraft({ ...draft, integrations: { ...draft.integrations, [id]: { ...cur, options: { ...(cur.options || {}), [key]: value } } } })
     markDirty()
   }
 
@@ -169,6 +179,30 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                       </InputGroupAddon>
                     </InputGroup>
                   </Field>
+                  {service.options ? service.options.map((o: any) => {
+                    const value = (d.options && d.options[o.key]) || o.fallback
+                    return (
+                      <Field key={o.key} className={o.select ? 'w-56' : undefined}>
+                        <FieldLabel>{o.label}</FieldLabel>
+                        {o.select ? (
+                          <Select items={Object.fromEntries(o.values.map(([v]: [string, string]) => [v, REGION_NAMES.of(v) || v]))} value={value}
+                            onValueChange={(v: any) => { if (v) updateOption(service.id, o.key, v) }}>
+                            <SelectTrigger className="w-full" aria-label={o.label}><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectGroup>
+                                {o.values.map(([v]: [string, string]) => <SelectItem key={v} value={v}>{REGION_NAMES.of(v) || v}</SelectItem>)}
+                              </SelectGroup>
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <ToggleGroup variant="outline" size="sm" value={[value]} onValueChange={(v: any[]) => { if (v[0]) updateOption(service.id, o.key, v[0]) }}>
+                            {o.values.map(([v, label]: [string, string]) => <ToggleGroupItem key={v} value={v}>{label}</ToggleGroupItem>)}
+                          </ToggleGroup>
+                        )}
+                        {o.hint ? <FieldDescription>{o.hint}</FieldDescription> : null}
+                      </Field>
+                    )
+                  }) : null}
                 </FieldGroup>
               </CardContent>
               <CardFooter className="justify-between gap-3">
