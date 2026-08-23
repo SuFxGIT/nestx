@@ -7,11 +7,43 @@ const pkg = require('./package.json');
 const PORT = process.env.PORT || 6910;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
+// connection tests stay snappy; scheduled fetches get room for slow queries
+// (Tautulli's get_libraries on a big library can take longer than 8s)
 const TEST_TIMEOUT_MS = 8000;
+const FETCH_TIMEOUT_MS = 20000;
 const DOCKER_SOCK = process.env.DOCKER_SOCK || '/var/run/docker.sock';
+
+// Leveled logs for docker logs: LOG_LEVEL=debug traces every upstream fetch,
+// info (the default) is quiet in health, warn/error carry every failure with
+// the real cause. LOG_FORMAT=json swaps the readable lines for raw JSON.
+const LOG_LEVEL = process.env.LOG_LEVEL || 'info';
+const log = require('pino')({
+  level: LOG_LEVEL,
+  base: null,
+  ...(process.env.LOG_FORMAT === 'json' ? {} : {
+    transport: { target: 'pino-pretty', options: { singleLine: true, translateTime: 'SYS:HH:MM:ss' } },
+  }),
+});
+
+// API keys never reach the logs: credential query params are masked.
+function redactUrl(url) {
+  return String(url).replace(/([?&](?:apikey|api_key|token|password)=)[^&]*/gi, '$1***');
+}
+
+process.on('unhandledRejection', (err) => log.error({ err }, 'unhandled rejection'));
+process.on('uncaughtException', (err) => {
+  log.fatal({ err }, 'uncaught exception');
+  process.exit(1);
+});
 
 const app = express();
 app.use(express.json({ limit: '2mb' })); // bookmark icons travel as base64 data URIs
+app.use('/api', (req, res, next) => {
+  if (!log.isLevelEnabled('debug')) return next();
+  const started = Date.now();
+  res.on('finish', () => log.debug({ method: req.method, path: req.originalUrl.split('?')[0], status: res.statusCode, ms: Date.now() - started }, 'api'));
+  next();
+});
 // The React frontend (web/dist) is served when built; the legacy vanilla
 // frontend in public/ remains the fallback for source checkouts without a build.
 const WEB_DIST = path.join(__dirname, 'web/dist');
@@ -559,23 +591,32 @@ function normalizeUrl(raw) {
   return url;
 }
 
-async function request(url, { headers = {}, timeoutMs = TEST_TIMEOUT_MS, method = 'GET' } = {}) {
-  const res = await fetch(url, {
-    method,
-    headers: { Accept: 'application/json', ...headers },
-    signal: AbortSignal.timeout(timeoutMs),
-    redirect: 'follow',
-  });
-  const text = await res.text();
-  let json = null;
-  try { json = JSON.parse(text); } catch {}
-  return { res, json };
+async function request(url, { headers = {}, timeoutMs = FETCH_TIMEOUT_MS, method = 'GET' } = {}) {
+  const started = Date.now();
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: { Accept: 'application/json', ...headers },
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'follow',
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch {}
+    log.debug({ method, url: redactUrl(url), status: res.status, ms: Date.now() - started }, 'fetch');
+    return { res, json };
+  } catch (e) {
+    // friendlyError reports the wait that actually applied, not a constant
+    e.timeoutMs = timeoutMs;
+    log.warn({ method, url: redactUrl(url), ms: Date.now() - started, cause: (e.cause && e.cause.code) || e.name || e.message }, 'fetch failed');
+    throw e;
+  }
 }
 
 function friendlyError(e) {
   if (e.friendly) return e.message;
   if (e.name === 'TimeoutError' || e.name === 'AbortError') {
-    return `No response after ${TEST_TIMEOUT_MS / 1000}s, check the host and port`;
+    return `No response after ${Math.round((e.timeoutMs || FETCH_TIMEOUT_MS) / 1000)}s, check the host and port`;
   }
   const cause = e.cause || {};
   if (/bad port/i.test(cause.message || '')) return 'That port is on the browser/fetch blocked list, check the port number';
@@ -605,6 +646,7 @@ function arrTester(name, apiVersion) {
     if (!apiKey) fail('Enter the API key (Settings → General in ' + name + ')');
     const { res, json } = await request(`${url}/api/${apiVersion}/system/status`, {
       headers: { 'X-Api-Key': apiKey },
+      timeoutMs: TEST_TIMEOUT_MS,
     });
     if (res.status === 401 || res.status === 403) fail('The API key was rejected');
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
@@ -686,8 +728,8 @@ function glancesHeaders(i) {
 
 // One GET against a Glances 4 plugin. A 400 means the plugin is disabled in
 // Glances, which is a null here rather than a failure; 404 is Glances 3.
-async function glancesGet(i, plugin) {
-  const { res, json } = await request(`${glancesBase(i.url)}/api/4/${plugin}`, { headers: glancesHeaders(i) });
+async function glancesGet(i, plugin, timeoutMs) {
+  const { res, json } = await request(`${glancesBase(i.url)}/api/4/${plugin}`, { headers: glancesHeaders(i), timeoutMs });
   if (res.status === 401) {
     fail(i.username || i.apiKey
       ? 'The username or password was rejected'
@@ -817,6 +859,7 @@ const TESTERS = {
   seerr: async ({ url, apiKey }) => {
     if (!apiKey) fail('Enter the API key (Settings → General)');
     const { res, json } = await request(`${url}/api/v1/settings/about`, {
+      timeoutMs: TEST_TIMEOUT_MS,
       headers: { 'X-Api-Key': apiKey },
     });
     if (res.status === 401 || res.status === 403) fail('The API key was rejected');
@@ -828,7 +871,8 @@ const TESTERS = {
   sabnzbd: async ({ url, apiKey }) => {
     if (!apiKey) fail('Enter the API key (Config → General)');
     const { res, json } = await request(
-      `${url}/api?mode=queue&output=json&apikey=${encodeURIComponent(apiKey)}`
+      `${url}/api?mode=queue&output=json&apikey=${encodeURIComponent(apiKey)}`,
+      { timeoutMs: TEST_TIMEOUT_MS }
     );
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
     if (json && json.error) fail(/api ?key/i.test(json.error) ? 'The API key was rejected' : json.error);
@@ -841,7 +885,8 @@ const TESTERS = {
   tautulli: async ({ url, apiKey }) => {
     if (!apiKey) fail('Enter the API key (Settings → Web Interface)');
     const { res, json } = await request(
-      `${url}/api/v2?apikey=${encodeURIComponent(apiKey)}&cmd=get_tautulli_info`
+      `${url}/api/v2?apikey=${encodeURIComponent(apiKey)}&cmd=get_tautulli_info`,
+      { timeoutMs: TEST_TIMEOUT_MS }
     );
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
     const r = json && json.response;
@@ -851,12 +896,13 @@ const TESTERS = {
   },
 
   speedtest: async ({ url, apiKey }) => {
-    const { res, json } = await request(`${url}/api/healthcheck`);
+    const { res, json } = await request(`${url}/api/healthcheck`, { timeoutMs: TEST_TIMEOUT_MS });
     if (!res.ok || !json || !json.message) {
       fail('Reached the host, but it does not answer like Speedtest Tracker');
     }
     if (apiKey) {
       const check = await request(`${url}/api/v1/results/latest`, {
+        timeoutMs: TEST_TIMEOUT_MS,
         headers: { Authorization: `Bearer ${apiKey}` },
       });
       if (check.res.status === 401 || check.res.status === 403) fail('The API token was rejected');
@@ -870,7 +916,7 @@ const TESTERS = {
     if (!apiKey) fail('Enter an API key or v4 read access token');
     const isV4Token = apiKey.startsWith('eyJ');
     const target = tmdbTarget(url, apiKey, '/configuration');
-    const { res, json } = await request(target.url, { headers: target.headers });
+    const { res, json } = await request(target.url, { headers: target.headers, timeoutMs: TEST_TIMEOUT_MS });
     if (res.status === 401) fail('The API key was rejected');
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
     if (!json || !json.images) fail('Reached the host, but it does not answer like the TMDB API');
@@ -878,12 +924,12 @@ const TESTERS = {
   },
 
   glances: async ({ url, apiKey, username }) => {
-    const { res, json } = await request(`${glancesBase(url)}/api/4/status`);
+    const { res, json } = await request(`${glancesBase(url)}/api/4/status`, { timeoutMs: TEST_TIMEOUT_MS });
     if (res.status === 404) fail('Glances 3 detected, NestX needs Glances 4, update the container');
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
     if (!json || !json.version) fail('Reached the host, but it does not answer like Glances (check the port)');
     // /status stays open even with a password set, so credentials are proven on a plugin
-    await glancesGet({ url, apiKey, username }, 'cpu');
+    await glancesGet({ url, apiKey, username }, 'cpu', TEST_TIMEOUT_MS);
     return { version: json.version, detail: username || apiKey ? 'password accepted' : null };
   },
 };
@@ -1013,7 +1059,9 @@ async function tautulliTmdbId(integration, ratingKey) {
     );
     const data = res.ok && json && json.response && json.response.data;
     if (data) id = tmdbFromGuids(data.guids);
-  } catch {}
+  } catch (e) {
+    log.debug({ ratingKey: key, err: e.message }, 'tautulli metadata lookup failed');
+  }
   if (tmdbIdCache.size >= TMDB_ID_CACHE_MAX) tmdbIdCache.delete(tmdbIdCache.keys().next().value);
   tmdbIdCache.set(cacheKey, id);
   return id;
@@ -1080,7 +1128,10 @@ async function seerrMediaDetails(baseUrl, apiKey, type, tmdbId) {
   const { res, json } = await request(`${baseUrl}/api/v1/${path}/${tmdbId}`, {
     headers: { 'X-Api-Key': apiKey },
   });
-  if (!res.ok || !json) return { title: 'Unknown title', posterPath: null, year: null };
+  if (!res.ok || !json) {
+    log.debug({ type, tmdbId, status: res.status }, 'seerr media details unavailable');
+    return { title: 'Unknown title', posterPath: null, year: null };
+  }
   const details = {
     title: json.title || json.name || 'Unknown title',
     posterPath: json.posterPath || null,
@@ -1472,7 +1523,10 @@ const TASKS = {
               }
             }
           }
-        } catch (e) { errors.push(friendlyError(e)); }
+        } catch (e) {
+          log.warn({ task: 'calendar', instance: id, err: e.message }, 'calendar instance failed');
+          errors.push(friendlyError(e));
+        }
       }
 
       for (const [id, is4k] of [['sonarr', false], ['sonarr4k', true]]) {
@@ -1514,7 +1568,10 @@ const TASKS = {
               poster: this.pickPoster(first.series && first.series.images),
             });
           }
-        } catch (e) { errors.push(friendlyError(e)); }
+        } catch (e) {
+          log.warn({ task: 'calendar', instance: id, err: e.message }, 'calendar instance failed');
+          errors.push(friendlyError(e));
+        }
       }
 
       if (!items.length && errors.length) fail(errors.join(' · '));
@@ -1538,7 +1595,10 @@ const TASKS = {
       const [list, status, stats] = await Promise.all([
         request(`${url}/api/v1/indexer`, { headers }),
         request(`${url}/api/v1/indexerstatus`, { headers }),
-        request(`${url}/api/v1/indexerstats`, { headers }).catch(() => ({ json: null })),
+        request(`${url}/api/v1/indexerstats`, { headers }).catch((e) => {
+          log.debug({ err: e.message }, 'prowlarr indexerstats unavailable');
+          return { json: null };
+        }),
       ]);
       if (list.res.status === 401 || list.res.status === 403) fail('The Prowlarr API key was rejected');
       if (!list.res.ok || !Array.isArray(list.json)) fail(`Prowlarr answered HTTP ${list.res.status}`);
@@ -1709,7 +1769,10 @@ const TASKS = {
       const i = cfg.integrations.glances;
       const get = (plugin) => glancesGet(i, plugin);
       // any plugin can be switched off in Glances; only cpu, mem, and load are required
-      const opt = (plugin) => get(plugin).catch(() => null);
+      const opt = (plugin) => get(plugin).catch((e) => {
+        log.debug({ plugin, err: e.message }, 'glances plugin unavailable');
+        return null;
+      });
       const [cpu, mem, load, memswap, fsRaw, diskio, network, sensors, uptime, sys, quick, containerList] = await Promise.all([
         get('cpu'), get('mem'), get('load'),
         opt('memswap'), opt('fs'), opt('diskio'), opt('network'), opt('sensors'), opt('uptime'), opt('system'), opt('quicklook'),
@@ -1784,15 +1847,21 @@ async function runTask(id) {
   }
   const started = Date.now();
   const stats = taskStats[id] || (taskStats[id] = { runs: 0, failures: 0, lastMs: 0 });
+  const wasFailing = dataCache[id] && dataCache[id].ok === false && dataCache[id].error !== 'notConfigured';
   try {
     const data = await task.run(cfg);
     dataCache[id] = { ok: true, data, fetchedAt: Date.now() };
+    if (wasFailing) log.info({ task: id, ms: Date.now() - started }, 'task recovered');
+    else log.debug({ task: id, ms: Date.now() - started }, 'task ok');
   } catch (e) {
-    dataCache[id] = { ok: false, error: friendlyError(e), fetchedAt: Date.now() };
+    const friendly = friendlyError(e);
+    dataCache[id] = { ok: false, error: friendly, fetchedAt: Date.now() };
     stats.failures++;
     // keep the message so the Tasks tab can say what failed even after a recovery
-    stats.lastError = friendlyError(e);
+    stats.lastError = friendly;
     stats.lastFailedAt = Date.now();
+    // friendly errors are expected upstream conditions; the rest are network faults or bugs
+    log[e.friendly ? 'warn' : 'error']({ task: id, ms: Date.now() - started, err: e }, `task failed: ${friendly}`);
   }
   stats.runs++;
   stats.lastMs = Date.now() - started;
@@ -1804,8 +1873,10 @@ function scheduleTasks() {
   for (const id of Object.keys(TASKS)) {
     clearInterval(taskTimers[id]);
     runTask(id);
+    log.debug({ task: id, interval: taskInterval(cfg, id) }, 'task scheduled');
     taskTimers[id] = setInterval(() => runTask(id), taskInterval(cfg, id) * 1000);
   }
+  log.info({ tasks: Object.keys(TASKS).length }, 'tasks scheduled');
 }
 
 // ---------- routes ----------
@@ -1978,6 +2049,7 @@ async function refreshDynamicBackground(themeId, force) {
       for (const e of Object.keys(BG_IMAGE_TYPES)) { try { fs.unlinkSync(path.join(DYNAMIC_BG_DIR, `${themeId}.${e}`)); } catch {} }
       fs.writeFileSync(path.join(DYNAMIC_BG_DIR, `${themeId}.${got.ext}`), got.buf);
       const fetchedAt = Date.now();
+      log.info({ theme: themeId, source: bg.dynamic.source, bytes: got.buf.length }, 'background picture fetched');
       const next = { key, fetchedAt, credit: pick.credit, link: pick.link, error: null };
       state[themeId] = next;
       writeDynamicState(state);
@@ -1991,6 +2063,7 @@ async function refreshDynamicBackground(themeId, force) {
       }
       return next;
     } catch (e) {
+      log.warn({ theme: themeId, source: bg.dynamic.source, err: e }, 'background picture fetch failed');
       const next = { ...cur, key: cur.key === key ? cur.key : cur.key, error: friendlyError(e), erroredAt: Date.now() };
       state[themeId] = next;
       writeDynamicState(state);
@@ -2012,12 +2085,17 @@ app.get('/api/background/dynamic/:theme', (req, res) => {
 });
 
 app.post('/api/background/dynamic/refresh', async (req, res) => {
+  try {
   const theme = String((req.body && req.body.theme) || '');
   if (!THEME_IDS.includes(theme)) return res.status(400).json({ ok: false, error: 'Unknown theme' });
   const state = await refreshDynamicBackground(theme, true);
   if (!state) return res.status(400).json({ ok: false, error: 'Dynamic background is switched off for this theme' });
   const cfg = loadConfig();
   res.json({ ok: !state.error, error: state.error || null, state, url: cfg.appearance.byTheme[theme].background.url });
+  } catch (e) {
+    log.error({ err: e }, 'background refresh failed');
+    res.status(500).json({ ok: false, error: friendlyError(e) });
+  }
 });
 
 const BOOKMARK_ICON_DIR = path.join(DATA_DIR, 'bookmark-icons');
@@ -2083,6 +2161,7 @@ app.get('/api/config', (req, res) => {
 
 // Merges only the top-level sections present in the body: integrations, tasks, layout.
 app.post('/api/config', async (req, res) => {
+  try {
   const body = req.body || {};
   const cfg = loadConfig();
   let touched = false;
@@ -2229,6 +2308,10 @@ app.post('/api/config', async (req, res) => {
     return res.json(fresh);
   }
   res.json(cfg);
+  } catch (e) {
+    log.error({ err: e }, 'config save failed');
+    res.status(500).json({ error: friendlyError(e) });
+  }
 });
 
 app.get('/api/data', (req, res) => {
@@ -2252,7 +2335,12 @@ app.post('/api/tasks/stats/reset', (req, res) => {
 
 app.post('/api/tasks/:id/run', async (req, res) => {
   if (!TASKS[req.params.id]) return res.status(404).json({ error: 'Unknown task' });
-  res.json(await runTask(req.params.id));
+  try {
+    res.json(await runTask(req.params.id));
+  } catch (e) {
+    log.error({ task: req.params.id, err: e }, 'task run failed');
+    res.status(500).json({ error: friendlyError(e) });
+  }
 });
 
 // Trigger a speed test in Speedtest Tracker, wait for the result, refresh the cache.
@@ -2366,7 +2454,8 @@ app.get('/api/art', async (req, res) => {
     res.set('Content-Type', r.headers.get('content-type') || 'image/jpeg');
     res.set('Cache-Control', 'public, max-age=86400');
     res.send(Buffer.from(await r.arrayBuffer()));
-  } catch {
+  } catch (e) {
+    log.debug({ err: e.message }, 'poster proxy failed');
     res.status(502).end();
   }
 });
@@ -2390,7 +2479,14 @@ app.post('/api/test', async (req, res) => {
   }
 });
 
+// last resort: anything a route throws synchronously lands here
+app.use((err, req, res, next) => {
+  log.error({ err, path: req.originalUrl }, 'request failed');
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: friendlyError(err) });
+});
+
 app.listen(PORT, () => {
-  console.log(`NestX v${pkg.version} listening on port ${PORT}`);
+  log.info({ version: pkg.version, build: ABOUT.build, port: Number(PORT), dataDir: DATA_DIR, level: LOG_LEVEL }, 'NestX up');
   scheduleTasks();
 });

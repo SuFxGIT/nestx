@@ -171,6 +171,11 @@ the dashboard exits edit mode.
   A published artifact documents all six palettes:
   https://claude.ai/code/artifact/91c30e0c-1574-4112-92e3-00ee0007f78c — update it
   (pass that URL as `url` to the Artifact tool) when themes change.
+- Logging is pino (`log` in server.js): debug traces every fetch and task run, warn is an
+  expected upstream failure (`fail()`/friendly), error is a network fault or bug. `redactUrl`
+  masks credential query params, keys never reach the logs. `LOG_LEVEL`/`LOG_FORMAT` env.
+  Fetch timeouts: `FETCH_TIMEOUT_MS` 20s default, testers pass `TEST_TIMEOUT_MS` 8s, and
+  `friendlyError` reports the timeout that actually applied.
 - Copy is plain and specific ("Connection refused, nothing is listening on that port");
   errors never apologize and always say what to do next. Never use an em dash in
   copy, use a comma instead.

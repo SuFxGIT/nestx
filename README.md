@@ -118,6 +118,8 @@ docker run -d --name nestx -p 6910:6910 -v /path/to/appdata/nestx:/app/data --re
 ```
 
 Settings are stored in `/app/data/config.json`, mount it to keep them across updates.
+`docker logs nestx` carries leveled logs; add `-e LOG_LEVEL=debug` to trace every upstream
+fetch (API keys are masked), `-e LOG_FORMAT=json` for raw JSON lines.
 Mounting `/var/run/docker.sock` is optional and only needed by the Docker card.
 
 ## Private image for collaborators
