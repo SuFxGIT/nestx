@@ -67,7 +67,7 @@ export const TASK_DEFS = [
   { id: 'indexers', label: 'Indexers', sourceName: 'Prowlarr', desc: 'Feeds the Indexers card', defaultInterval: 900 },
   { id: 'docker', label: 'Docker', sourceName: 'Docker socket', desc: 'Feeds the Docker card', defaultInterval: 60 },
   { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900 },
-  { id: 'dynamicBackground', label: 'Background picture', sourceName: 'Bing / Wallhaven / Picsum', desc: 'Replaces the picked background picture, for every theme that has one', defaultInterval: 86400 },
+  { id: 'dynamicBackground', label: 'Background picture', sourceName: 'Bing / Wallhaven / Picsum', desc: 'One new picture per run, 1 to 10 MB. Bing changes once a day. Wallhaven allows 45 requests a minute. Hourly or slower is sensible.', defaultInterval: 86400 },
   { id: 'tmdbReleased', label: 'Recently released', sourceName: 'TMDB', desc: 'Feeds the Recently released card', defaultInterval: 21600 },
   { id: 'tmdbUpcoming', label: 'Upcoming movies', sourceName: 'TMDB', desc: 'Feeds the Upcoming movies card', defaultInterval: 21600 },
   { id: 'tmdbTrending', label: 'Trending', sourceName: 'TMDB', desc: 'Feeds the Trending card', defaultInterval: 21600 },

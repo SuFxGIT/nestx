@@ -201,7 +201,7 @@ function BackgroundSection() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <div className="text-[13px] font-medium">Pick a picture for me</div>
-                <p className="text-muted-foreground text-xs">A high-quality picture from a free source, replaced by the Background picture task</p>
+                <p className="text-muted-foreground text-xs">One picture at a time, replaced on the Background picture task’s schedule</p>
               </div>
               <Switch checked={dyn.enabled} disabled={fetching} onCheckedChange={(v: boolean) => commitDynamic({ enabled: v })} />
             </div>
@@ -234,10 +234,10 @@ function BackgroundSection() {
                 <FieldDescription>
                   {fetching ? 'Fetching a picture…'
                     : info?.error ? <span className="text-destructive">{info.error}</span>
-                    : info?.credit ? <>{info.link ? <a className="underline" href={info.link} target="_blank" rel="noopener">{info.credit}</a> : info.credit}{info.fetchedAt ? `, fetched ${new Date(info.fetchedAt).toLocaleString()}` : ''}. Replaced on the <a className="underline" href="#/settings/tasks">Background picture task</a>’s schedule, daily unless you change it; stored in NestX’s data folder.</>
-                    : dyn.source === 'bing' ? 'Bing’s picture of the day, one curated photo a day with no categories.'
-                    : dyn.source === 'picsum' ? 'A random photo from Lorem Picsum’s Unsplash set, no categories.'
-                    : 'This month’s top Wallhaven wallpapers in the category, 1440p or better.'}
+                    : info?.credit ? <>{info.link ? <a className="underline" href={info.link} target="_blank" rel="noopener">{info.credit}</a> : info.credit}{info.fetchedAt ? `, fetched ${new Date(info.fetchedAt).toLocaleString()}` : ''}. Next one on the <a className="underline" href="#/settings/tasks">task</a>’s schedule, daily by default.</>
+                    : dyn.source === 'bing' ? 'Bing’s picture of the day. Changes once a day, no categories.'
+                    : dyn.source === 'picsum' ? 'A random Unsplash photo each run, no categories.'
+                    : 'A random pick from this month’s top wallpapers in the category, each run.'}
                 </FieldDescription>
               </div>
             ) : (
