@@ -60,6 +60,10 @@ export function dockerAction(id: string, action: 'start' | 'stop' | 'restart'): 
   return fetch(`/api/docker/${id}/${action}`, { method: 'POST' }).then((r) => r.json())
 }
 
+export function downloadsAction(action: 'pause' | 'resume'): Promise<any> {
+  return fetch(`/api/downloads/${action}`, { method: 'POST' }).then((r) => r.json())
+}
+
 export function runSpeedtest(): Promise<any> {
   return fetch('/api/speedtest/run', { method: 'POST' }).then((r) => r.json())
 }

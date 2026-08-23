@@ -2396,6 +2396,27 @@ app.post('/api/indexers/testall', async (req, res) => {
 });
 
 // Approve or decline a Seerr request, then refresh the requests cache.
+// Pause or resume SABnzbd's whole queue from the Downloads card header.
+app.post('/api/downloads/:action', async (req, res) => {
+  const { action } = req.params;
+  if (!['pause', 'resume'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action' });
+  const cfg = loadConfig();
+  const s = cfg.integrations.sabnzbd;
+  if (!s || !s.url || !s.apiKey) return res.status(400).json({ ok: false, error: 'SABnzbd is not configured' });
+  try {
+    const { res: upstream, json } = await request(
+      `${normalizeUrl(s.url)}/api?mode=${action}&output=json&apikey=${encodeURIComponent(s.apiKey)}`
+    );
+    if (!upstream.ok) return res.json({ ok: false, error: `SABnzbd answered HTTP ${upstream.status}` });
+    if (json && json.error) return res.json({ ok: false, error: /api ?key/i.test(json.error) ? 'The API key was rejected' : json.error });
+    const task = await runTask('downloads');
+    res.json({ ok: true, paused: !!(task.ok && task.data.paused) });
+  } catch (e) {
+    log.warn({ action, err: e }, 'sabnzbd action failed');
+    res.json({ ok: false, error: friendlyError(e) });
+  }
+});
+
 app.post('/api/requests/:id/:action', async (req, res) => {
   const { id, action } = req.params;
   if (!['approve', 'decline'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action' });

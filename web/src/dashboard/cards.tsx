@@ -13,7 +13,7 @@ import { Slider } from '@/components/ui/slider'
 import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest, SearchForm, SeerrLink } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
 import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered } from 'lucide-react'
-import { artUrl, dockerAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
+import { artUrl, dockerAction, downloadsAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import { flushLayoutSave } from '@/lib/layout'
 import {
   useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
@@ -1156,6 +1156,23 @@ function HeaderActionButton({ label, busyLabel, onRun }: { label: string; busyLa
   )
 }
 
+// Pauses or resumes the whole SABnzbd queue; the label follows the queue state.
+function DownloadsPauseButton() {
+  const entry = useEntry('downloads')
+  if (!entry || !entry.ok) return null
+  const paused = !!entry.data.paused
+  return (
+    <HeaderActionButton label={paused ? 'Resume' : 'Pause'} busyLabel={paused ? 'Resuming…' : 'Pausing…'} onRun={async () => {
+      let resp: any
+      try { resp = await downloadsAction(paused ? 'resume' : 'pause') } catch { resp = { ok: false, error: 'The NestX server is unreachable' } }
+      if (resp.ok) {
+        await refreshData()
+        notify(resp.paused ? 'Downloads paused' : 'Downloads resumed')
+      } else notify(resp.error || 'SABnzbd did not answer')
+    }} />
+  )
+}
+
 function SpeedtestRunButton() {
   return (
     <HeaderActionButton label="Run test" busyLabel="Running…" onRun={async () => {
@@ -1919,7 +1936,7 @@ export const CARDS: Record<string, {
   userStats: { desc: 'Per-user play counts and total watch time.', title: 'User stats', Body: UserStatsBody, Count: null, Settings: UserStatsSettings },
   libraryStats: { desc: 'Per-library item counts from Tautulli.', title: 'Library stats', Body: LibraryStatsBody, Count: null, Settings: LibraryStatsSettings },
   jellyRequests: { desc: 'Media requests with status badges and inline approve/reject.', title: 'Seerr requests', Body: JellyRequestsBody, Count: JellyRequestsCount, Settings: RequestsSettings },
-  downloads: { desc: 'The SABnzbd queue with progress and time left.', title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: ListCompactSettings },
+  downloads: { desc: 'The SABnzbd queue with progress and time left.', title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: ListCompactSettings, HeaderAction: DownloadsPauseButton },
   speedtests: { desc: 'Latest download and upload speeds from Speedtest Tracker.', title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: ListCompactSettings, HeaderAction: SpeedtestRunButton },
   calendar: { desc: 'Upcoming movie and episode releases, 4K instances included.', title: 'Calendar', Body: CalendarBody, Count: CalendarCount, Settings: CalendarSettings },
   indexers: { desc: 'Prowlarr indexer health and grab counts.', title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: FitOnlySettings, HeaderAction: IndexersTestButton },
