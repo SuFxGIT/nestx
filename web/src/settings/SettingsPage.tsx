@@ -350,13 +350,13 @@ function tabFromHash(): string {
 
 // Which NestX this is: package version, the commit the image was built from,
 // and the build date, stamped in by the image workflow.
-function About() {
-  const about = useStore((s) => (s.config as any).about)
+function About({ className }: { className?: string }) {
+  const about = useStore((s) => s.about)
   if (!about) return null
   const built = about.builtAt ? new Date(about.builtAt).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : null
   return (
-    <p className="text-muted-foreground mt-2 font-mono text-[11px]">
-      NestX {about.version} · build {about.build}{built ? ` · ${built}` : ''}
+    <p className={'text-muted-foreground font-mono text-[11px] leading-snug ' + (className || '')} title="Version, build commit, build date">
+      NestX {about.version}<br />build {about.build}{built ? <><br />{built}</> : null}
     </p>
   )
 }
@@ -405,6 +405,8 @@ export function SettingsPage() {
               {n.label}
             </Button>
           ))}
+          {/* sits under the section list on wide screens; phones get it under the content */}
+          <About className="mt-4 hidden px-3 md:block" />
         </nav>
         <div className="flex w-full max-w-7xl flex-col gap-4 pb-24">
           {tab === 'general' && <GeneralTab />}
@@ -414,7 +416,7 @@ export function SettingsPage() {
           {tab === 'widgets' && <WidgetsTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
           {tab === 'tasks' && <TasksTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
           {tab === 'appearance' && <AppearanceTab />}
-          <About />
+          <About className="md:hidden" />
         </div>
       </div>
       {dirty && (

@@ -657,24 +657,28 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 }
 .ap-preview-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
 
-/* a few crisp shapes behind the sample card, so the transparency and the blur
-   have something to act on even over a flat background color */
+/* what sits behind a card on the dashboard: a row of poster-like tiles, drawn
+   under the sample card so the transparency and the blur have something to act
+   on even over a flat background color. The card covers the whole preview, so
+   these only ever show through it. */
 .ap-preview-art {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(circle at 14% 28%, color-mix(in srgb, var(--nx-accent) 70%, transparent) 0 30px, transparent 31px),
-    radial-gradient(circle at 62% 78%, color-mix(in srgb, var(--nx-info) 65%, transparent) 0 38px, transparent 39px),
-    radial-gradient(circle at 40% 18%, color-mix(in srgb, var(--nx-ok) 60%, transparent) 0 18px, transparent 19px),
-    radial-gradient(circle at 88% 30%, color-mix(in srgb, var(--nx-err) 55%, transparent) 0 26px, transparent 27px),
-    repeating-linear-gradient(135deg, transparent 0 12px, color-mix(in srgb, var(--nx-text) 14%, transparent) 12px 14px);
+  background-repeat: no-repeat;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--nx-accent) 55%, transparent), color-mix(in srgb, var(--nx-accent) 55%, transparent)),
+    linear-gradient(color-mix(in srgb, var(--nx-info) 50%, transparent), color-mix(in srgb, var(--nx-info) 50%, transparent)),
+    linear-gradient(color-mix(in srgb, var(--nx-ok) 45%, transparent), color-mix(in srgb, var(--nx-ok) 45%, transparent)),
+    linear-gradient(color-mix(in srgb, var(--nx-text) 35%, transparent), color-mix(in srgb, var(--nx-text) 35%, transparent)),
+    linear-gradient(color-mix(in srgb, var(--nx-err) 45%, transparent), color-mix(in srgb, var(--nx-err) 45%, transparent));
+  background-size: 46px 68px, 46px 68px, 46px 68px, 46px 68px, 46px 68px;
+  background-position: 6% 40%, 28% 70%, 50% 30%, 72% 65%, 94% 35%;
 }
 .ap-card {
   position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  max-width: 300px;
   background: color-mix(in srgb, var(--nx-surface) calc(var(--nx-card-alpha) * 100%), transparent);
   border: 1px solid var(--nx-line-soft);
   border-radius: var(--nx-radius);

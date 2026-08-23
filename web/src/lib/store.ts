@@ -150,6 +150,8 @@ type State = {
   // with the theme it belongs to, so a half-adjusted color cannot bleed into
   // another theme when the picker is switched mid-drag.
   appearancePreview: { theme: string; background?: any; topbar?: any; card?: any } | null
+  // version, build commit, build date: reported by the server, never part of the saved config
+  about: { version: string; build: string; builtAt: number | null } | null
 }
 
 const state: State = {
@@ -161,6 +163,7 @@ const state: State = {
   booted: false,
   dataFailed: false,
   appearancePreview: null,
+  about: null,
 }
 
 const listeners = new Set<() => void>()
@@ -616,16 +619,17 @@ export async function refreshData() {
 // dynamic background it just fetched) and applies the look.
 export async function reloadConfig(): Promise<void> {
   try {
-    const cfg = await getConfig()
-    setState({ config: cfg })
+    const { about, ...cfg } = await getConfig()
+    setState({ config: cfg, about: about || state.about })
     applyAppearanceSideEffects()
   } catch {}
 }
 
 export async function boot() {
   try {
-    const cfg = await getConfig()
+    const { about, ...cfg } = await getConfig()
     state.config = cfg
+    state.about = about || null
   } catch {}
   state.activeDashId = safeGet('nestx-dash')
   applyAppearanceSideEffects()
