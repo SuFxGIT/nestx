@@ -393,7 +393,7 @@ export function SettingsPage() {
   return (
     <main className="view">
       <div className="flex flex-col gap-6 md:flex-row md:gap-8">
-        <nav aria-label="Settings sections" className="flex gap-1 overflow-x-auto md:w-40 md:shrink-0 md:flex-col md:overflow-visible">
+        <nav aria-label="Settings sections" className="settings-nav flex gap-1 overflow-x-auto md:w-40 md:shrink-0 md:flex-col md:self-start md:overflow-visible">
           {NAV.map((n) => (
             <Button
               key={n.id}

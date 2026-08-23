@@ -1381,6 +1381,15 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   border: 1px solid var(--nx-line-soft);
 }
 
+/* the settings section list is the same panel as the dashboard's tab strip */
+.settings-nav {
+  padding: 4px;
+  border: 1px solid var(--nx-line-soft);
+  border-radius: var(--nx-radius);
+  background: color-mix(in srgb, var(--nx-surface) calc(var(--nx-card-alpha) * 100%), transparent);
+}
+
+html.card-blur .settings-nav,
 html.card-blur .dash-tabs {
   -webkit-backdrop-filter: blur(var(--nx-card-blur, 0px));
   backdrop-filter: blur(var(--nx-card-blur, 0px));
