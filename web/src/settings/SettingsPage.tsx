@@ -14,6 +14,7 @@ import { WidgetsTab } from './WidgetsTab'
 import { DashboardTab } from './DashboardTab'
 import { AppearanceTab } from './AppearanceTab'
 import { runTask, resetTaskStats } from '@/lib/api'
+import { Info } from 'lucide-react'
 import {
   useStore, getState, notify, refreshData, saveDraftSections, saveGeneral, saveAppearance,
   currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout,
@@ -228,6 +229,8 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
   const successPct = runs ? (failures ? Math.floor(((runs - failures) / runs) * 1000) / 10 : 100) : 0
 
   const intervalItems = Object.fromEntries(INTERVAL_PRESETS.map((p) => [String(p.value), p.label]))
+  // the (i) beside a task name toggles its limits and recommendation
+  const [hintOpen, setHintOpen] = useState<Record<string, boolean>>({})
 
   return (
     <Card size="sm" className="max-w-3xl">
@@ -288,8 +291,16 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
                   <div className="flex items-center gap-2 text-[13px] font-medium">
                     {t.label}
                     <Badge variant="outline">{t.sourceName}</Badge>
+                    {t.hint ? (
+                      <button type="button" className="text-muted-foreground hover:text-foreground inline-flex" title="Limits and recommended interval"
+                        aria-label="Limits and recommended interval" aria-expanded={!!hintOpen[t.id]}
+                        onClick={() => setHintOpen((h) => ({ ...h, [t.id]: !h[t.id] }))}>
+                        <Info className="size-3.5" />
+                      </button>
+                    ) : null}
                   </div>
                   <p className="text-muted-foreground text-xs">{t.desc}</p>
+                  {t.hint && hintOpen[t.id] ? <p className="text-xs" style={{ color: 'var(--nx-accent)' }}>{t.hint}</p> : null}
                   {detail ? <p className="text-muted-foreground/70 font-mono text-[11px]">{detail}</p> : null}
                   {lastError ? <p className="text-destructive font-mono text-[11px]">{lastError}</p> : null}
                 </div>
