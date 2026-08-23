@@ -1,4 +1,7 @@
-<img src="logo.png" alt="NestX logo" width="96">
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="logo-light.png">
+  <img src="logo.png" alt="Nest X" width="240">
+</picture>
 
 # NestX
 

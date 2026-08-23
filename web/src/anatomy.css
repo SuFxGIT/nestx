@@ -270,25 +270,10 @@ a { color: inherit; text-decoration: none; }
   pointer-events: none;
 }
 
-.wordmark {
-  font-family: var(--nx-mono);
-  font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -0.5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
+.wordmark { display: inline-flex; align-items: center; color: var(--nx-text); }
 
-.wordmark-nest { display: inline-flex; }
-
-.wordmark-nest svg { width: 30px; height: auto; }
-
-.wordmark-x {
-  color: var(--nx-accent);
-  font-style: italic;
-  margin-left: 1px;
-}
+/* the wordmark is one SVG: "Nest" in the ink color, the X in accent over muted */
+.wordmark svg { height: 19px; width: auto; display: block; }
 
 /* topbar widgets: search sits dead-center; weather + clock group on the right */
 
