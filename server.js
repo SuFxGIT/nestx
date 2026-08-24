@@ -1,9 +1,13 @@
 const express = require('express');
 const dns = require('node:dns');
+const net = require('node:net');
 // Docker bridge networks resolve IPv6 addresses they cannot route; Node tries
 // IPv6 first and sometimes fails the whole connect in ~250ms (ETIMEDOUT)
-// instead of falling back, which made Open-Meteo look flaky. IPv4 first.
+// instead of falling back, which made Open-Meteo look flaky. IPv4 first, and
+// the multi-attempt connector off: its 250ms-per-address timer aggregates to
+// ETIMEDOUT on slow cold handshakes; a plain connect gets the real timeout.
 dns.setDefaultResultOrder('ipv4first');
+net.setDefaultAutoSelectFamily(false);
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
