@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
-import { Globe, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Globe, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { uploadBookmarkIcon } from '@/lib/api'
 import {
   useStore, getState, currentDashboards, saveDashboards, placeInLayout, uid,
@@ -364,6 +364,17 @@ export function DashboardTab() {
         <CardContent className="flex flex-col gap-2">
           {dashboards.map((d, index) => (
             <div key={d.id} className="flex items-center gap-2">
+              {/* order is the strip order; the first tab is the default one */}
+              <div className="flex flex-col">
+                <Button variant="ghost" size="icon-sm" className="h-5" aria-label={`Move ${d.name} up`} title="Move up" disabled={index === 0}
+                  onClick={() => { const next = [...dashboards]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; saveDashboards(next) }}>
+                  <ChevronUp />
+                </Button>
+                <Button variant="ghost" size="icon-sm" className="h-5" aria-label={`Move ${d.name} down`} title="Move down" disabled={index === dashboards.length - 1}
+                  onClick={() => { const next = [...dashboards]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; saveDashboards(next) }}>
+                  <ChevronDown />
+                </Button>
+              </div>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium">{d.name}</div>
                 {index === 0 ? <div className="text-muted-foreground text-xs">Default tab, cannot be deleted</div> : null}

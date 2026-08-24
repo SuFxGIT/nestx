@@ -46,8 +46,8 @@ Current cards:
   cycling between them with the watch progress overlaid. Rotation speed (5–60s) and
   transition (fade / slide / zoom) are per-card settings. Starts hidden, add it from
   Settings → Cards.
-- **Indexers** (Prowlarr), one line per indexer with protocol and OK/Failing/Disabled
-  status; a Test button runs Prowlarr's test-all and pulls the results straight in.
+- **Indexers** (Prowlarr), one line per indexer with protocol, OK/Failing/Disabled status,
+  and the VIP expiry of private trackers (a card setting toggles it); a Test button runs Prowlarr's test-all and pulls the results straight in.
   The Speed tests card has a matching Run test button that triggers a real speed test in
   Speedtest Tracker and shows the result as soon as it finishes.
 - **Seerr requests** (Seerr), recent Jellyseerr/Overseerr requests with poster, title,

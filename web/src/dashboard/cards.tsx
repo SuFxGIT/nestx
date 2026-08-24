@@ -617,8 +617,34 @@ function IndexersCount() {
   )
 }
 
+// "expires in 12d" from a VIP expiration date, toned by how close it is
+function expiryChip(ts: number | null) {
+  if (!ts) return null
+  const days = Math.ceil((ts - Date.now()) / 86400000)
+  const when = new Date(ts).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })
+  if (days < 0) return <Chip tone="bad" title={`VIP expired ${when}`}>expired</Chip>
+  if (days === 0) return <Chip tone="bad" title={`VIP expires ${when}`}>expires today</Chip>
+  return <Chip tone={days <= 30 ? 'warn' : ''} title={`VIP expires ${when}`}>{days}d left</Chip>
+}
+
+function IndexersSettings() {
+  const cardId = useCardId()
+  const showExpiry = useStore((s) => cardSetting(cardId, 'showExpiry', true) !== false)
+  return (
+    <FieldGroup>
+      <Field orientation="horizontal">
+        <FieldLabel htmlFor="ix-expiry">Show VIP expiry</FieldLabel>
+        <Switch id="ix-expiry" checked={showExpiry} onCheckedChange={(v: boolean) => saveCardSettings(cardId, { showExpiry: v })} />
+      </Field>
+      <FitField cardId={cardId} />
+    </FieldGroup>
+  )
+}
+
 function IndexersBody() {
+  const cardId = useCardId()
   const entry = useEntry('indexers')
+  const showExpiry = useStore((s) => cardSetting(cardId, 'showExpiry', true) !== false)
   const gate = CardStates({ entry, connectText: 'Connect Prowlarr to watch indexer health.' })
   if (gate) return gate
   const items = entry.data.items as any[]
@@ -633,6 +659,7 @@ function IndexersBody() {
           primaryTitle={i.privacy || ''}
           center={<span className="wh-flex" />}
           badges={<>
+            {showExpiry ? expiryChip(i.vipExpires) : null}
             {i.grabs != null ? <Chip title={i.queries != null ? `${i.queries} queries` : ''}>{i.grabs} grabs</Chip> : null}
             {i.protocol ? <Chip>{i.protocol}</Chip> : null}
             {!i.enabled ? <Chip>Disabled</Chip> : i.failing ? <Chip tone="bad">Failing</Chip> : <Chip tone="good">OK</Chip>}
@@ -1291,7 +1318,9 @@ function TmdbBody({ emptyText }: { emptyText: string }) {
   const base = baseCardId(cardId) || cardId
   const entry = useEntry(base)
   const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'posters'))
-  const items = (entry?.ok ? entry.data.items : []) as any[]
+  const filter = useStore((s) => cardSetting(cardId, 'mediaFilter', 'all'))
+  // trending mixes films and series; each card can keep one kind
+  const items = ((entry?.ok ? entry.data.items : []) as any[]).filter((i) => filter === 'all' || i.mediaType === filter)
   const gate = CardStates({ entry, connectText: 'Connect TMDB to see what is out.' })
   if (gate) return gate
   if (!items.length) return <EmptyNest text={emptyText} />
@@ -1338,11 +1367,22 @@ function IntegrationNote({ service, what }: { service: string; what: string }) {
 function TmdbSettings() {
   const cardId = useCardId()
   const base = baseCardId(cardId) || cardId
+  const filter = useStore((s) => cardSetting(cardId, 'mediaFilter', 'all'))
   return (
     <FieldGroup>
       <ViewModeField cardId={cardId} fallback="posters"
         modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }]}
         hint="Posters is a strip you can drag sideways. List shows poster, title, rating, and date." />
+      {base === 'tmdbTrending' ? (
+        <Field>
+          <FieldLabel>Show</FieldLabel>
+          <ToggleGroup variant="outline" size="sm" value={[filter]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { mediaFilter: v[0] }) }}>
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+            <ToggleGroupItem value="movie">Movies</ToggleGroupItem>
+            <ToggleGroupItem value="tv">Series</ToggleGroupItem>
+          </ToggleGroup>
+        </Field>
+      ) : null}
       <FitField cardId={cardId} />
       <IntegrationNote service="tmdb" what={base === 'tmdbTrending' ? 'What trends, and over which window,' : 'The release region'} />
     </FieldGroup>
@@ -2055,7 +2095,7 @@ export const CARDS: Record<string, {
   downloads: { desc: 'The SABnzbd queue with progress and time left.', title: 'Downloads', Body: DownloadsBody, Count: DownloadsCount, Settings: ListCompactSettings, HeaderAction: DownloadsPauseButton },
   speedtests: { desc: 'Latest download and upload speeds from Speedtest Tracker.', title: 'Speed tests', Body: SpeedtestsBody, Count: SpeedtestsCount, Settings: ListCompactSettings, HeaderAction: SpeedtestRunButton },
   calendar: { desc: 'Upcoming movie and episode releases, 4K instances included.', title: 'Calendar', Body: CalendarBody, Count: CalendarCount, Settings: CalendarSettings },
-  indexers: { desc: 'Prowlarr indexer health and grab counts.', title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: FitOnlySettings, HeaderAction: IndexersTestButton },
+  indexers: { desc: 'Prowlarr indexer health, grab counts, and VIP expiry.', title: 'Indexers', Body: IndexersBody, Count: IndexersCount, Settings: IndexersSettings, HeaderAction: IndexersTestButton },
   docker: { desc: 'Your containers, with start, stop, and restart controls.', title: 'Docker', Body: DockerBody, Count: DockerCount, Settings: FitOnlySettings },
   showcase: { desc: 'A rotating full-poster spotlight of upcoming releases or active streams.', title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
   search: { desc: 'A search box that opens results in a new tab, set the engine in its settings.', title: 'Search', Body: SearchBody, Count: null, Settings: SearchSettings, noRefresh: true },

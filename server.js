@@ -555,7 +555,7 @@ const CARD_SETTINGS = {
   downloads: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30], lookBehind: [0, 3, 5, 7], showCinema: [true, false], showDigital: [true, false], showPhysical: [true, false] },
-  indexers: { fitContent: [true, false] },
+  indexers: { fitContent: [true, false], showExpiry: [true, false] },
   userStats: { sortBy: ['plays', 'duration', 'name'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   libraryStats: { typeFilter: ['all', 'movie', 'show', 'artist'], sortBy: ['name', 'count'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   docker: { fitContent: [true, false] },
@@ -564,7 +564,7 @@ const CARD_SETTINGS = {
   search: { url: sanitizeCardUrl, placeholder: sanitizeCardText(60), fitContent: [true, false] },
   tmdbReleased: { viewMode: ['posters', 'list'], fitContent: [true, false] },
   tmdbUpcoming: { viewMode: ['posters', 'list'], fitContent: [true, false] },
-  tmdbTrending: { viewMode: ['posters', 'list'], fitContent: [true, false] },
+  tmdbTrending: { viewMode: ['posters', 'list'], fitContent: [true, false], mediaFilter: ['all', 'movie', 'tv'] },
   system: {
     viewMode: ['graphs', 'ticker', 'list', 'compact'], fitContent: [true, false],
     tickerSpeed: ['slow', 'normal', 'fast'], containerCount: [3, 5, 8],
@@ -1661,11 +1661,18 @@ const TASKS = {
       for (const s of Array.isArray(statRows) ? statRows : []) {
         byId[s.indexerId] = { grabs: Number(s.numberOfGrabs) || 0, queries: Number(s.numberOfQueries) || 0 };
       }
+      // private trackers carry a "VIP Expiration" date in their fields
+      const vipExpires = (i) => {
+        const f = (Array.isArray(i.fields) ? i.fields : []).find((x) => x && /vipExpiration/i.test(String(x.name || '')));
+        const ts = f && f.value ? Date.parse(String(f.value)) : NaN;
+        return Number.isFinite(ts) ? ts : null;
+      };
       const items = list.json.map((i) => ({
         id: i.id,
         name: i.name,
         protocol: i.protocol || null,
         privacy: i.privacy || null,
+        vipExpires: vipExpires(i),
         enabled: !!i.enable,
         failing: failing.has(i.id),
         grabs: byId[i.id] ? byId[i.id].grabs : null,
