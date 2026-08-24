@@ -494,6 +494,15 @@ function sanitizeMountList(v) {
   return parts.join(', ');
 }
 
+// which storage groups are expanded to their disks: "array,cache" names
+function sanitizeExpandList(v) {
+  if (v === '') return '';
+  if (typeof v !== 'string') return undefined;
+  const parts = v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (!parts.length || parts.length > 20 || parts.some((x) => !/^[a-z0-9_.-]{1,40}$/.test(x))) return undefined;
+  return parts.join(',');
+}
+
 function sanitizeIfaceName(v) {
   if (v === '') return '';
   return typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,32}$/.test(v) ? v : undefined;
@@ -550,7 +559,8 @@ const CARD_SETTINGS = {
   system: {
     viewMode: ['graphs', 'ticker', 'list', 'compact'], fitContent: [true, false],
     tickerSpeed: ['slow', 'normal', 'fast'], containerCount: [3, 5, 8],
-    graphOpacity: sanitizePercent, fsMounts: sanitizeMountList, netInterface: sanitizeIfaceName,
+    graphOpacity: sanitizePercent, netInterface: sanitizeIfaceName,
+    fsExpand: sanitizeExpandList, showParity: [true, false],
     showCpu: [true, false], showTemp: [true, false], showMem: [true, false], showStorage: [true, false],
     showDiskio: [true, false], showNetwork: [true, false], showContainers: [true, false], showUptime: [true, false],
   },
@@ -591,12 +601,13 @@ function normalizeUrl(raw) {
   return url;
 }
 
-async function request(url, { headers = {}, timeoutMs = FETCH_TIMEOUT_MS, method = 'GET' } = {}) {
+async function request(url, { headers = {}, timeoutMs = FETCH_TIMEOUT_MS, method = 'GET', body } = {}) {
   const started = Date.now();
   try {
     const res = await fetch(url, {
       method,
       headers: { Accept: 'application/json', ...headers },
+      body,
       signal: AbortSignal.timeout(timeoutMs),
       redirect: 'follow',
     });
@@ -932,6 +943,37 @@ const TESTERS = {
     await glancesGet({ url, apiKey, username }, 'cpu', TEST_TIMEOUT_MS);
     return { version: json.version, detail: username || apiKey ? 'password accepted' : null };
   },
+};
+
+// ---- Unraid ----
+// The Unraid API: GraphQL at /graphql, x-api-key auth, built into 7.2+ and on
+// 6.12-7.1 via the Connect plugin. Keys are made under Settings, Management
+// Access, API Keys; the read-only Viewer role covers everything asked here.
+const UNRAID_INFO_QUERY = '{ info { os { distro release } versions { core { unraid api } } } }';
+
+async function unraidGraphql(i, query, timeoutMs) {
+  return request(`${normalizeUrl(i.url)}/graphql`, {
+    method: 'POST',
+    headers: { 'x-api-key': i.apiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query }),
+    timeoutMs,
+  });
+}
+
+function unraidForbidden(json) {
+  return !!(json && Array.isArray(json.errors) && json.errors.some((e) => e && e.extensions && e.extensions.code === 'FORBIDDEN'));
+}
+
+TESTERS.unraid = async ({ url, apiKey }) => {
+  if (!apiKey) fail('Enter an API key (Settings → Management Access → API Keys, Viewer role)');
+  const { res, json } = await unraidGraphql({ url, apiKey }, UNRAID_INFO_QUERY, TEST_TIMEOUT_MS);
+  if (res.status === 401) fail('The API key was rejected');
+  if (res.status === 403 || unraidForbidden(json)) fail('The key lacks permission, create it with the Viewer role (needs Unraid API 4.24.1 or newer)');
+  if (res.status === 404) fail('The Unraid API is not running, needs Unraid 7.2+, or the Unraid Connect plugin on 6.12+');
+  const info = json && json.data && json.data.info;
+  if (!res.ok || !info) fail('Reached the host, but it does not answer like the Unraid API');
+  const core = (info.versions && info.versions.core) || {};
+  return { version: core.unraid || (info.os && info.os.release) || null, detail: core.api ? `api ${core.api}` : null };
 };
 
 // The 4K instances are the same apps, so they share the base testers.
@@ -1645,6 +1687,89 @@ const TASKS = {
         ? a.name.localeCompare(b.name)
         : a.state === 'running' ? -1 : 1));
       return { items };
+    },
+  },
+
+  // The array as Unraid itself sees it: every device with temp and status,
+  // per-disk filesystem usage, pools with their member devices, and the
+  // parity check. fs figures arrive in decimal KB, device sizes in KiB.
+  unraidArray: {
+    label: 'Unraid array',
+    defaultInterval: 60,
+    ready(cfg) {
+      const i = cfg.integrations.unraid;
+      return !!(i && i.url && i.apiKey);
+    },
+    async run(cfg) {
+      const i = cfg.integrations.unraid;
+      const DISK = 'name device size status temp isSpinning numErrors fsSize fsFree fsUsed';
+      const PAR = 'name device size status temp isSpinning numErrors';
+      const query = (withParity) => `{ array { state capacity { kilobytes { free used total } } parities { ${PAR} } disks { ${DISK} } caches { ${DISK} } ${withParity ? 'parityCheckStatus { status progress running paused correcting speed date duration errors }' : ''} } }`;
+      let { res, json } = await unraidGraphql(i, query(true));
+      if (json && Array.isArray(json.errors) && JSON.stringify(json.errors).includes('parityCheckStatus')) {
+        // api before 4.16 has no parityCheckStatus; ask again without it
+        ({ res, json } = await unraidGraphql(i, query(false)));
+      }
+      if (res.status === 401) fail('The API key was rejected');
+      if (res.status === 403 || unraidForbidden(json)) fail('The key lacks permission, create it with the Viewer role');
+      if (res.status === 404) fail('The Unraid API is not running, needs Unraid 7.2+, or the Unraid Connect plugin on 6.12+');
+      const arr = json && json.data && json.data.array;
+      if (!res.ok || !arr) {
+        const msg = json && Array.isArray(json.errors) && json.errors[0] && json.errors[0].message;
+        fail(msg ? `Unraid answered: ${String(msg).slice(0, 120)}` : `Unraid answered HTTP ${res.status}`);
+      }
+      const kb = (v) => (Number(v) || 0) * 1000;
+      const kib = (v) => (Number(v) || 0) * 1024;
+      const fsOf = (d) => (d.fsSize != null && Number(d.fsSize) > 0
+        ? { size: kb(d.fsSize), used: kb(d.fsUsed), free: kb(d.fsFree), percent: Math.min(100, Math.max(0, (Number(d.fsUsed) / Number(d.fsSize)) * 100)) }
+        : null);
+      const device = (d) => ({
+        name: String(d.name || ''),
+        device: String(d.device || ''),
+        size: kib(d.size),
+        temp: Number.isFinite(Number(d.temp)) ? Number(d.temp) : null,
+        status: String(d.status || ''),
+        ok: d.status === 'DISK_OK',
+        spinning: d.isSpinning !== false,
+        errors: Number(d.numErrors) || 0,
+      });
+      const present = (d) => d && d.status !== 'DISK_NP';
+      const disks = (Array.isArray(arr.disks) ? arr.disks : []).filter(present).map((d) => {
+        const m = /^disk(\d+)$/.exec(String(d.name || ''));
+        return { ...device(d), label: m ? `Disk ${m[1]}` : String(d.name || 'Disk'), fs: fsOf(d) };
+      });
+      const parities = (Array.isArray(arr.parities) ? arr.parities : []).filter(present).map((d, idx) => ({
+        ...device(d), label: idx ? `Parity ${idx + 1}` : 'Parity',
+      }));
+      // pools arrive one entry per member slot (cache, cache2, ...); the
+      // mounted member carries the pool's filesystem figures
+      const groups = new Map();
+      for (const c of Array.isArray(arr.caches) ? arr.caches : []) {
+        if (!present(c)) continue;
+        const base = String(c.name || '').replace(/\d+$/, '') || 'pool';
+        const g = groups.get(base) || { name: base, label: base.charAt(0).toUpperCase() + base.slice(1), fs: null, devices: [] };
+        const f = fsOf(c);
+        if (f && !g.fs) g.fs = f;
+        g.devices.push(device(c));
+        groups.set(base, g);
+      }
+      const cap = arr.capacity && arr.capacity.kilobytes;
+      const capacity = cap && Number(cap.total) > 0
+        ? { size: kb(cap.total), used: kb(cap.used), free: kb(cap.free), percent: Math.min(100, Math.max(0, (Number(cap.used) / Number(cap.total)) * 100)) }
+        : null;
+      const pc = arr.parityCheckStatus;
+      const parity = pc ? {
+        status: String(pc.status || ''),
+        progress: pc.progress != null && Number.isFinite(Number(pc.progress)) ? Number(pc.progress) : null,
+        running: !!pc.running,
+        paused: !!pc.paused,
+        correcting: !!pc.correcting,
+        speed: pc.speed != null ? String(pc.speed) : null,
+        date: Date.parse(pc.date) || null,
+        duration: Number(pc.duration) || null,
+        errors: Number(pc.errors) || 0,
+      } : null;
+      return { state: String(arr.state || ''), capacity, disks, parities, pools: [...groups.values()], parity };
     },
   },
 

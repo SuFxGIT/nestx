@@ -61,7 +61,8 @@ Current cards:
   container (`mkv → mp4` when converting), resolution, subtitle language, LAN/WAN, and
   bandwidth. The header shows total stream count and bandwidth, when the data was last
   fetched, and a refresh-now button.
-- **System** (Glances), CPU, load, CPU temperature, memory and swap, storage per mount,
+- **System** (Glances, and optionally Unraid), CPU, load, CPU temperature, memory and swap,
+  storage as the array and pools with expandable disks,
   disk I/O and network rates, top containers by CPU and by memory, and uptime. Four views:
   Graphs (tiles with a history sparkline and an adjustable fill), Ticker (a stock-crawl
   of the numbers), List, and Compact. Every metric has its own toggle, storage defaults
@@ -180,12 +181,19 @@ Settings → Integrations connects NestX to:
 | Sonarr | 8989 | `/api/v3/system/status` | version |
 | Speedtest Tracker | 2216 | `/api/healthcheck` + token check | health (its API exposes no version) |
 | Tautulli | 8181 | `/api/v2?cmd=get_tautulli_info` | version |
+| Unraid | 80 | `/graphql` info query | Unraid and API versions |
 | Glances | 61208 | `/api/4/status` + `/api/4/cpu` with the login | version (Glances 4 only) |
 | TMDB | cloud | `/3/configuration` | key validity (v3 key or v4 token) |
 
 Connection tests run from the NestX server, not your browser, so there are no CORS issues ,
 but it also means the URLs must be reachable **from the container**. Use LAN IPs
 (e.g. `http://192.168.1.10:7878`), not `localhost`.
+
+The Unraid integration (optional) feeds the System card the array as Unraid sees it: the
+array and every pool always show their totals, a per-group switch expands the member
+disks (parity included), and the parity check shows as its own metric. Create an API key
+under Settings → Management Access → API Keys with the Viewer role (Unraid 7.2+, or the
+Connect plugin on 6.12 and newer).
 
 Glances needs a little more than a URL: run it as Glances 4 in web mode (`-w`), give its
 container `network_mode: host` so it sees the host's interfaces, mount `/:/rootfs:ro` so it

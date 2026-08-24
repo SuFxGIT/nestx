@@ -84,7 +84,13 @@ Two subsystems span both files; understand them before touching cards or setting
    `BASIC_AUTH_SERVICES` so every other entry keeps its shape. Glances must be v4 in web
    mode; the task reads `*_rate_per_sec` fields (absent on Glances' first sample, shown as
    measuring), reads the containers plugin only when the card asks for containers, and
-   keeps its own 60-sample history ring on the server.
+   keeps its own 60-sample history ring on the server. The Unraid integration talks GraphQL
+   (`unraidGraphql`, POST /graphql, x-api-key, Viewer-role key); the `unraidArray` task maps
+   `array{disks,parities,caches,capacity,parityCheckStatus}` (decimal-KB fs fields ×1000,
+   KiB sizes ×1024; pools grouped from cache slots by trailing-digit-stripped name). The
+   System card storage is groups (array + pools) that always show totals; `fsExpand` names
+   the groups expanded to member devices, `showParity` gates the parity metric; Glances
+   mounts stand in when Unraid is not connected.
 
 2. **Task scheduler + data cache** (`TASKS` in server.js). Each dashboard card or data
    widget is fed by a named task polled on a per-task interval

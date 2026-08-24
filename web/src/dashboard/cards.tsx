@@ -1,7 +1,7 @@
 // All cards: header count, body (composed from the anatomy components),
 // and per-card settings dialog content. The registry at the bottom is what the
 // grid renders from.
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field'
@@ -12,7 +12,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Slider } from '@/components/ui/slider'
 import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest, SearchForm, SeerrLink } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
-import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered } from 'lucide-react'
+import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered, ShieldCheck } from 'lucide-react'
 import { artUrl, dockerAction, downloadsAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import { flushLayoutSave } from '@/lib/layout'
 import {
@@ -1479,6 +1479,7 @@ type SysRow = {
   value2?: string                 // secondary figure, the compact view's first chip column
   detail: string
   pct: number | null              // 0..100 when the metric is a usage
+  tone?: string                   // overrides the pct-derived chip tone
   series?: { key: string; color: string }[]   // history fields to chart
   max?: number                    // fixed ceiling for the chart, else the window max
   rate?: boolean                  // series are bytes per second
@@ -1487,6 +1488,7 @@ type SysRow = {
 const SYS_TOGGLES: [string, string][] = [
   ['showCpu', 'CPU'], ['showTemp', 'Temperature'], ['showMem', 'Memory'], ['showStorage', 'Storage'],
   ['showDiskio', 'Disk I/O'], ['showNetwork', 'Network'], ['showContainers', 'Top containers'], ['showUptime', 'Uptime'],
+  ['showParity', 'Parity'],
 ]
 
 function sysOn(cardId: string, key: string): boolean {
@@ -1497,11 +1499,65 @@ function sysOn(cardId: string, key: string): boolean {
 // each System card narrows that to its own settings here, so several cards
 // share one run. Mounts: a custom list wins outright, else Unraid's array and
 // cache, else every real mount on a host with neither.
-function selectMounts(all: any[], fsMounts: string): any[] {
-  const wanted = String(fsMounts || '').split(',').map((x) => x.trim()).filter(Boolean)
-  if (wanted.length) return wanted.map((w) => all.find((f) => f.mount === w)).filter(Boolean)
-  const unraid = all.filter((f) => /^\/mnt\/(user|cache|disk\d+)$/.test(f.mount))
-  return unraid.length ? unraid : all
+// Unraid's storage, grouped: the array is /mnt/user with /mnt/diskN devices,
+// each pool (/mnt/cache, /mnt/<pool>) is one mount. Boot, root, image mounts,
+// container binds, and unassigned devices (/mnt/disks, /mnt/remotes) never count.
+const NOT_A_POOL = /^\/mnt\/(disk\d+|user0|disks|remotes|addons|rootshare)$/
+function storageMounts(all: any[]) {
+  const array = all.find((f) => f.mount === '/mnt/user') || null
+  const disks = all
+    .filter((f) => /^\/mnt\/disk\d+$/.test(f.mount))
+    .sort((a, b) => Number(a.mount.replace(/\D/g, '')) - Number(b.mount.replace(/\D/g, '')))
+  const pools = all.filter((f) => /^\/mnt\/[^/]+$/.test(f.mount) && f.mount !== '/mnt/user' && !NOT_A_POOL.test(f.mount))
+  return { array, disks, pools, unraid: !!(array || disks.length || pools.length) }
+}
+
+// The storage card section: one group per thing that has a total, the array
+// and each pool, always showing used/free; expanding a group adds its member
+// devices beneath. Unraid's own picture wins when the integration is
+// connected (parity drives, pool members); Glances' mounts stand in otherwise.
+function storageGroups(glancesFs: any[], ua: any, showParity: boolean): any[] {
+  const groups: any[] = []
+  const devLine = (label: string, dev: any) => [label, dev.temp != null ? `${dev.temp}°` : null, formatBytes(dev.size),
+    dev.ok === false ? String(dev.status || '').replace(/^DISK_/, '').toLowerCase() : null].filter(Boolean).join(' · ')
+  if (ua) {
+    const members: any[] = ua.disks.filter((d: any) => d.fs).map((d: any) => ({
+      key: d.name, label: d.label, tip: [d.device, d.temp != null ? `${d.temp}°` : null, d.ok ? 'ok' : d.status].filter(Boolean).join(' · '), fs: d.fs,
+    }))
+    if (showParity) ua.parities.forEach((dev: any, i: number) => members.push({ key: `par${i}`, slim: devLine(dev.label, dev) }))
+    const sum = ua.capacity || (members.length ? {
+      size: members.reduce((a: number, m: any) => a + (m.fs ? m.fs.size : 0), 0),
+      used: members.reduce((a: number, m: any) => a + (m.fs ? m.fs.used : 0), 0),
+      free: members.reduce((a: number, m: any) => a + (m.fs ? m.fs.free : 0), 0),
+      percent: 0,
+    } : null)
+    if (sum && !ua.capacity && sum.size) sum.percent = (sum.used / sum.size) * 100
+    if (sum) groups.push({ name: 'array', label: 'Array', tip: `${ua.disks.length} disks · ${formatBytes(sum.size)}`, fs: sum, members })
+    for (const pool of ua.pools) {
+      if (!pool.fs) continue
+      groups.push({
+        name: pool.name, label: pool.label, tip: `${pool.devices.length} device${pool.devices.length === 1 ? '' : 's'}`, fs: pool.fs,
+        members: pool.devices.map((dev: any, i: number) => ({ key: `${pool.name}-${i}`, slim: devLine(dev.device || `Device ${i + 1}`, dev) })),
+      })
+    }
+    return groups
+  }
+  const m = storageMounts(glancesFs)
+  const fsOf = (f: any) => ({ size: f.size, used: f.used, free: f.free, percent: f.percent })
+  if (!m.unraid) {
+    // not Unraid: every real mount is its own group, nothing to expand
+    return glancesFs.map((f) => ({ name: (f.mount.split('/').filter(Boolean).pop() || f.mount).toLowerCase(), label: mountLabel(f.mount), tip: `${f.mount} · ${f.device} · ${f.type}`, fs: fsOf(f), members: [] }))
+  }
+  const diskMembers = m.disks.map((f: any) => ({ key: f.mount, label: mountLabel(f.mount), tip: `${f.mount} · ${f.device} · ${f.type}`, fs: fsOf(f) }))
+  const arrSum = m.array ? fsOf(m.array) : diskMembers.length ? (() => {
+    const t = diskMembers.reduce((a: any, x: any) => ({ size: a.size + x.fs.size, used: a.used + x.fs.used, free: a.free + x.fs.free }), { size: 0, used: 0, free: 0 })
+    return { ...t, percent: t.size ? (t.used / t.size) * 100 : 0 }
+  })() : null
+  if (arrSum) groups.push({ name: 'array', label: 'Array', tip: m.array ? '/mnt/user' : `${diskMembers.length} disks`, fs: arrSum, members: diskMembers })
+  for (const f of m.pools) {
+    groups.push({ name: (f.mount.split('/').filter(Boolean).pop() || f.mount).toLowerCase(), label: mountLabel(f.mount), tip: `${f.mount} · ${f.device} · ${f.type}`, fs: fsOf(f), members: [] })
+  }
+  return groups
 }
 
 // A short name for a mount: Unraid's array, cache, and numbered disks by
@@ -1516,8 +1572,8 @@ function mountLabel(mount: string): string {
   return last.charAt(0).toUpperCase() + last.slice(1)
 }
 
-function systemView(d: any, fsMounts: string, iface: string, count: number): any {
-  const view = { ...d, fs: selectMounts((d.fs || []) as any[], fsMounts) }
+function systemView(d: any, iface: string, count: number): any {
+  const view = { ...d }
   const pick = iface && d.net && (d.net.ifaces as any[]).find((n) => n.name === iface)
   if (pick) {
     view.net = { ...d.net, rx: pick.rx, tx: pick.tx, iface: pick.name }
@@ -1720,22 +1776,39 @@ function SystemBody() {
   const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'graphs'))
   const opacity = useStore((s) => cardSetting(cardId, 'graphOpacity', 35))
   const speed = useStore((s) => cardSetting(cardId, 'tickerSpeed', 'normal'))
-  const fsMounts = useStore((s) => cardSetting(cardId, 'fsMounts', ''))
+  const fsExpand = useStore((s) => String(cardSetting(cardId, 'fsExpand', '')))
   const iface = useStore((s) => cardSetting(cardId, 'netInterface', ''))
   const count = useStore((s) => Number(cardSetting(cardId, 'containerCount', 5)))
   useStore((s) => s.config.cards[cardId])
+  const ua = useEntry('unraidArray')
   const gate = CardStates({ entry, connectText: 'Connect Glances to see system stats.' })
   if (gate) return gate
-  const d = systemView(entry.data, fsMounts, iface, count)
+  const uaData = ua && ua.ok ? ua.data : null
+  const d = systemView(entry.data, iface, count)
   const rows = systemRows(cardId, d)
-  const fs = sysOn(cardId, 'showStorage') ? (d.fs as any[]) : []
+  const groups = sysOn(cardId, 'showStorage') ? storageGroups((d.fs || []) as any[], uaData, sysOn(cardId, 'showParity')) : []
+  const expanded = new Set(fsExpand.split(',').map((x) => x.trim()).filter(Boolean))
+  // the parity check as a metric of its own, from Unraid
+  if (uaData && uaData.parity && sysOn(cardId, 'showParity')) {
+    const pc = uaData.parity
+    rows.push({
+      key: 'parity', label: 'Parity', Icon: ShieldCheck,
+      value: pc.running ? `${pc.progress ?? 0}%` : pc.paused ? 'Paused' : pc.errors ? `${pc.errors} errors` : pc.status === 'NEVER_RUN' ? 'Never run' : 'Valid',
+      tone: pc.errors ? 'bad' : pc.running || pc.paused ? 'warn' : pc.status === 'NEVER_RUN' ? '' : 'good',
+      value2: pc.running ? (pc.speed || undefined) : pc.date ? formatAgo(pc.date) : undefined,
+      detail: pc.running
+        ? `checking${pc.correcting ? ', correcting' : ''}${pc.speed ? ` · ${pc.speed}` : ''}`
+        : pc.date ? `checked ${formatAgo(pc.date)}${pc.duration ? ` · ${formatUptime(pc.duration)}` : ''}${pc.speed ? ` · ${pc.speed}` : ''}` : uaData.state.toLowerCase(),
+      pct: null,
+    })
+  }
   const containers = sysOn(cardId, 'showContainers') ? d.containers : null
-  if (!rows.length && !fs.length && !containers) return <EmptyNest text="Every metric is switched off in this card's settings" />
+  if (!rows.length && !groups.length && !containers) return <EmptyNest text="Every metric is switched off in this card's settings" />
 
   if (mode === 'ticker') {
     const chips = [
-      ...rows.map((r) => ({ key: r.key, Icon: r.Icon, label: r.label, value: r.value, tone: r.pct != null ? usageTone(r.pct) : '', title: r.detail })),
-      ...fs.map((f) => ({ key: `fs-${f.mount}`, Icon: HardDrive, label: f.mount, value: `${Math.round(f.percent)}%`, tone: usageTone(f.percent), title: `${formatBytes(f.used)} of ${formatBytes(f.size)}` })),
+      ...rows.map((r) => ({ key: r.key, Icon: r.Icon, label: r.label, value: r.value, tone: r.tone ?? (r.pct != null ? usageTone(r.pct) : ''), title: r.detail })),
+      ...groups.map((g) => ({ key: `fs-${g.name}`, Icon: HardDrive, label: g.label, value: `${Math.round(g.fs.percent)}%`, tone: usageTone(g.fs.percent), title: `${formatBytes(g.fs.used)} of ${formatBytes(g.fs.size)}` })),
     ]
     return <SysTicker chips={chips} speed={speed} />
   }
@@ -1747,17 +1820,17 @@ function SystemBody() {
           <ListRow key={r.key} className="sy-row"
             lead={<div className="sy-lead"><r.Icon /></div>}
             title={r.label}
-            titleRight={<Chip tone={r.pct != null ? usageTone(r.pct) : ''} className="sy-val">{r.value}</Chip>}
+            titleRight={<Chip tone={r.tone ?? (r.pct != null ? usageTone(r.pct) : '')} className="sy-val">{r.value}</Chip>}
             subLeft={r.detail}
             subCenter={r.pct != null ? <ProgressBar progress={r.pct} slim invert title={r.value} /> : undefined} />
         ))}
-        {fs.map((f) => (
-          <ListRow key={`fs-${f.mount}`} className="sy-row"
+        {groups.map((g) => (
+          <ListRow key={`fs-${g.name}`} className="sy-row"
             lead={<div className="sy-lead"><HardDrive /></div>}
-            title={mountLabel(f.mount)}
-            titleRight={<Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip>}
-            subLeft={`${f.mount} · ${formatBytes(f.used)} of ${formatBytes(f.size)}`}
-            subCenter={<ProgressBar progress={f.percent} slim invert title={`${Math.round(f.percent)}% used`} />} />
+            title={g.label}
+            titleRight={<Chip tone={usageTone(g.fs.percent)} className="sy-val">{Math.round(g.fs.percent)}%</Chip>}
+            subLeft={`${g.tip} · ${formatBytes(g.fs.used)} of ${formatBytes(g.fs.size)}`}
+            subCenter={<ProgressBar progress={g.fs.percent} slim invert title={`${Math.round(g.fs.percent)}% used`} />} />
         ))}
         {containers ? containers.byCpu.map((c: any) => (
           <ListRow key={`c-${c.id}`} className="sy-row"
@@ -1780,12 +1853,12 @@ function SystemBody() {
         {rows.map((r) => (
           <CompactRow key={r.key} lead={<div className="sy-lead sm"><r.Icon /></div>} primary={r.label} primaryTitle={r.detail}
             center={<span className="wh-flex" />}
-            badges={<>{sub(r.value2)}<Chip tone={r.pct != null ? usageTone(r.pct) : ''} className="sy-val">{r.value}</Chip></>} />
+            badges={<>{sub(r.value2)}<Chip tone={r.tone ?? (r.pct != null ? usageTone(r.pct) : '')} className="sy-val">{r.value}</Chip></>} />
         ))}
-        {fs.map((f) => (
-          <CompactRow key={`fs-${f.mount}`} lead={<div className="sy-lead sm"><HardDrive /></div>} primary={mountLabel(f.mount)} primaryTitle={`${f.mount} · ${formatBytes(f.used)} of ${formatBytes(f.size)}`}
+        {groups.map((g) => (
+          <CompactRow key={`fs-${g.name}`} lead={<div className="sy-lead sm"><HardDrive /></div>} primary={g.label} primaryTitle={`${g.tip} · ${formatBytes(g.fs.used)} of ${formatBytes(g.fs.size)}`}
             center={<span className="wh-flex" />}
-            badges={<>{sub(formatBytesOf(f.used, f.size))}<Chip tone={usageTone(f.percent)} className="sy-val">{Math.round(f.percent)}%</Chip></>} />
+            badges={<>{sub(formatBytesOf(g.fs.used, g.fs.size))}<Chip tone={usageTone(g.fs.percent)} className="sy-val">{Math.round(g.fs.percent)}%</Chip></>} />
         ))}
         {containers ? containers.byCpu.map((c: any) => (
           <CompactRow key={`c-${c.id}`} lead={<div className="sy-lead sm"><ListOrdered /></div>} primary={c.name} primaryTitle={[c.image, c.status].filter(Boolean).join(' · ')}
@@ -1807,40 +1880,37 @@ function SystemBody() {
           <div className="sy-tile-detail" title={r.detail}>{r.detail}</div>
         </div>
       ))}
-      {fs.length ? (() => {
-        // /mnt/user is the array, the disks compose it; counting both would double the total
-        const hasArray = fs.some((f) => f.mount === '/mnt/user')
-        const counted = fs.filter((f) => !(hasArray && /^\/mnt\/disk\d+$/.test(f.mount)))
-        const total = counted.reduce((t, f) => ({ size: t.size + f.size, used: t.used + f.used, free: t.free + f.free }), { size: 0, used: 0, free: 0 })
-        const totalPct = total.size ? (total.used / total.size) * 100 : 0
-        return (
-          <div className="sy-tile wide">
-            <div className="sy-tile-head"><HardDrive />Storage</div>
-            {/* one header names the number columns, so the rows carry only figures */}
-            <div className="sy-fsrow head" aria-hidden>
-              <span className="name" /><span /><span className="num">Used</span><span className="num">Free</span><span className="num pct">%</span>
-            </div>
-            {fs.map((f) => (
-              <div key={f.mount} className="sy-fsrow">
-                <span className="name" title={`${f.mount} · ${f.device} · ${f.type}`}>{mountLabel(f.mount)}</span>
-                <ProgressBar progress={f.percent} slim invert title={`${formatBytes(f.used)} of ${formatBytes(f.size)}`} />
-                <span className="num">{formatBytes(f.used)}</span>
-                <span className="num">{formatBytes(f.free)}</span>
-                <span className="num pct">{Math.round(f.percent)}</span>
-              </div>
-            ))}
-            {fs.length > 1 ? (
-              <div className="sy-fsrow total">
-                <span className="name" title={`${formatBytes(total.size)} in all`}>Total</span>
-                <ProgressBar progress={totalPct} slim invert title={`${formatBytes(total.used)} of ${formatBytes(total.size)}`} />
-                <span className="num">{formatBytes(total.used)}</span>
-                <span className="num">{formatBytes(total.free)}</span>
-                <span className="num pct">{Math.round(totalPct)}</span>
-              </div>
-            ) : null}
+      {groups.length ? (
+        <div className="sy-tile wide" style={{ ['--sy-name' as any]: `${Math.min(16, Math.max(6, ...groups.flatMap((g) => [g.label.length, ...(expanded.has(g.name) ? g.members.filter((mm: any) => mm.fs).map((mm: any) => mm.label.length + 2) : [])])) + 1)}ch` }}>
+          <div className="sy-tile-head"><HardDrive />Storage</div>
+          {/* one header names the number columns, so the rows carry only figures */}
+          <div className="sy-fsrow head" aria-hidden>
+            <span className="name" /><span /><span className="num">Used</span><span className="num">Free</span><span className="num pct">%</span>
           </div>
-        )
-      })() : null}
+          {groups.map((g) => (
+            <Fragment key={g.name}>
+              <div className="sy-fsrow group">
+                <span className="name" title={g.tip}>{g.label}</span>
+                <ProgressBar progress={g.fs.percent} slim invert title={`${formatBytes(g.fs.used)} of ${formatBytes(g.fs.size)}`} />
+                <span className="num">{formatBytes(g.fs.used)}</span>
+                <span className="num">{formatBytes(g.fs.free)}</span>
+                <span className="num pct">{Math.round(g.fs.percent)}</span>
+              </div>
+              {expanded.has(g.name) ? g.members.map((mm: any) => mm.slim ? (
+                <div key={mm.key} className="sy-fsrow slim" title={mm.slim}>{mm.slim}</div>
+              ) : (
+                <div key={mm.key} className="sy-fsrow member">
+                  <span className="name" title={mm.tip}>{mm.label}</span>
+                  <ProgressBar progress={mm.fs.percent} slim invert title={`${formatBytes(mm.fs.used)} of ${formatBytes(mm.fs.size)}`} />
+                  <span className="num">{formatBytes(mm.fs.used)}</span>
+                  <span className="num">{formatBytes(mm.fs.free)}</span>
+                  <span className="num pct">{Math.round(mm.fs.percent)}</span>
+                </div>
+              )) : null}
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
       {containers ? (
         <div className="sy-tile wide">
           <div className="sy-tile-head"><ListOrdered />Top containers</div>
@@ -1851,12 +1921,52 @@ function SystemBody() {
   )
 }
 
+// One switch per storage group: off shows the group's total alone (the
+// default), on expands it to its individual disks, total still on top.
+// Pool devices and parity need the Unraid integration.
+function StorageField({ cardId, refetch }: { cardId: string; refetch: (patch: any) => void }) {
+  const sys = useEntry('system')
+  const ua = useEntry('unraidArray')
+  const fsExpand = useStore((s) => String(cardSetting(cardId, 'fsExpand', '')))
+  const uaData = ua && ua.ok ? ua.data : null
+  const glancesFs = ((sys && sys.ok ? sys.data.fs : []) as any[])
+  const groups = storageGroups(glancesFs, uaData, true)
+  if (!groups.length) return null
+  const expanded = new Set(fsExpand.split(',').map((x) => x.trim()).filter(Boolean))
+  const flip = (name: string) => {
+    const next = new Set(expanded)
+    if (next.has(name)) next.delete(name)
+    else next.add(name)
+    refetch({ fsExpand: [...next].join(',') })
+  }
+  return (
+    <Field>
+      <FieldLabel>Storage</FieldLabel>
+      <div className="flex flex-col gap-1.5">
+        {groups.map((g) => {
+          const can = g.members.length > 0
+          return (
+            <div key={g.name} className="flex items-center justify-between gap-4">
+              <span className="min-w-0 truncate text-[13px]" title={g.tip}>{g.label}</span>
+              <div className="flex items-center gap-2" title={can ? undefined : 'Connect Unraid to see the devices'}>
+                <span className="text-muted-foreground text-[11px]">Show disks</span>
+                <Switch checked={can && expanded.has(g.name)} disabled={!can} aria-label={`Show ${g.label} disks`}
+                  onCheckedChange={() => flip(g.name)} />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {!uaData ? <FieldDescription>Connect Unraid in Integrations for pool devices and parity</FieldDescription> : null}
+    </Field>
+  )
+}
+
 function SystemSettings() {
   const cardId = useCardId()
   const opacity = useStore((s) => cardSetting(cardId, 'graphOpacity', 35))
   const speed = useStore((s) => cardSetting(cardId, 'tickerSpeed', 'normal'))
   const count = useStore((s) => cardSetting(cardId, 'containerCount', 5))
-  const fsMounts = useStore((s) => cardSetting(cardId, 'fsMounts', ''))
   const iface = useStore((s) => cardSetting(cardId, 'netInterface', ''))
   useStore((s) => s.config.cards[cardId])
   // the slider previews locally while dragging and saves on release; a save
@@ -1901,12 +2011,7 @@ function SystemSettings() {
           {[3, 5, 8].map((n) => <ToggleGroupItem key={n} value={String(n)}>{n}</ToggleGroupItem>)}
         </ToggleGroup>
       </Field>
-      <Field>
-        <FieldLabel htmlFor="sy-mounts">Storage mounts</FieldLabel>
-        <Input id="sy-mounts" key={fsMounts} defaultValue={fsMounts} placeholder="/mnt/user, /mnt/cache" spellCheck={false}
-          onBlur={(e) => { const v = e.target.value.trim(); if (v !== fsMounts) refetch({ fsMounts: v }) }} />
-        <FieldDescription>Comma separated; empty means array, cache, and disks</FieldDescription>
-      </Field>
+      <StorageField cardId={cardId} refetch={refetch} />
       <Field>
         <FieldLabel htmlFor="sy-iface">Network interface</FieldLabel>
         <Input id="sy-iface" key={iface} defaultValue={iface} placeholder="busiest real interface" spellCheck={false}

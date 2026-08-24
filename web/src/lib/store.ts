@@ -43,6 +43,8 @@ export const SERVICES = [
       { key: 'statsRange', label: 'User stats time range', fallback: 'all', hint: 'How far back the User stats card counts plays and watch time.',
         values: [['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['all', 'All time']] },
     ] },
+  { id: 'unraid', name: 'Unraid', sub: 'Array, pools, parity', port: 80, color: '#f15a2c', keyLabel: 'API key (Viewer role)', group: 'system',
+    hint: 'Create the key under Settings → Management Access → API Keys with the Viewer role. Needs Unraid 7.2+, or the Unraid Connect plugin on 6.12 and newer.' },
   { id: 'glances', name: 'Glances', sub: 'System stats', group: 'system', port: 61208, color: '#8fbf4f', keyLabel: 'Password (optional)', basicAuth: true,
     hint: 'Needs Glances 4 in web mode (-w). Run its container with network_mode: host, mount /:/rootfs:ro and /var/run/docker.sock (for the container stats), and add [fs] allow=shfs to glances.conf so /mnt/user shows up.' },
   { id: 'tmdb', name: 'TMDB', sub: 'The Movie Database', group: 'cloud', color: '#01b4e4', keyLabel: 'API key or v4 token', fixedUrl: 'https://api.themoviedb.org/3',
@@ -71,6 +73,7 @@ export const TASK_DEFS = [
   { id: 'tmdbReleased', label: 'Recently released', sourceName: 'TMDB', desc: 'Feeds the Recently released card', defaultInterval: 21600, hint: "TMDB, free key, about 50 requests a second. Lists change daily; 6 to 24 h." },
   { id: 'tmdbUpcoming', label: 'Upcoming movies', sourceName: 'TMDB', desc: 'Feeds the Upcoming movies card', defaultInterval: 21600, hint: "TMDB, free key, about 50 requests a second. Lists change daily; 6 to 24 h." },
   { id: 'tmdbTrending', label: 'Trending', sourceName: 'TMDB', desc: 'Feeds the Trending card', defaultInterval: 21600, hint: "TMDB, free key, about 50 requests a second. Lists change daily; 6 to 24 h." },
+  { id: 'unraidArray', label: 'Unraid array', sourceName: 'Unraid', desc: 'Feeds the System card’s storage and parity', defaultInterval: 60, hint: 'Local GraphQL, one query per run. 60 s.' },
   { id: 'system', label: 'System', sourceName: 'Glances', desc: 'Feeds the System card', defaultInterval: 15, hint: "Local, about 12 plugin reads per run. 10 to 15 s for live graphs." },
 ]
 
