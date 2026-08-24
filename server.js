@@ -1,4 +1,9 @@
 const express = require('express');
+const dns = require('node:dns');
+// Docker bridge networks resolve IPv6 addresses they cannot route; Node tries
+// IPv6 first and sometimes fails the whole connect in ~250ms (ETIMEDOUT)
+// instead of falling back, which made Open-Meteo look flaky. IPv4 first.
+dns.setDefaultResultOrder('ipv4first');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -1955,6 +1960,7 @@ const TASKS = {
 
 const dataCache = {};
 const taskTimers = {};
+const taskRetryTimers = {};
 const taskStats = {}; // id -> { runs, failures, lastMs } (in-memory, resets on restart)
 
 function taskInterval(cfg, id) {
@@ -1987,6 +1993,15 @@ async function runTask(id) {
     stats.lastFailedAt = Date.now();
     // friendly errors are expected upstream conditions; the rest are network faults or bugs
     log[e.friendly ? 'warn' : 'error']({ task: id, ms: Date.now() - started, err: e }, `task failed: ${friendly}`);
+    // a transient fault heals itself: one quick retry instead of waiting out
+    // the whole interval; the regular schedule takes over after that
+    if (!taskRetryTimers[id]) {
+      taskRetryTimers[id] = setTimeout(() => {
+        delete taskRetryTimers[id];
+        runTask(id);
+      }, 45000);
+      log.debug({ task: id }, 'retry in 45s');
+    }
   }
   stats.runs++;
   stats.lastMs = Date.now() - started;
@@ -1997,6 +2012,8 @@ function scheduleTasks() {
   const cfg = loadConfig();
   for (const id of Object.keys(TASKS)) {
     clearInterval(taskTimers[id]);
+    clearTimeout(taskRetryTimers[id]);
+    delete taskRetryTimers[id];
     runTask(id);
     log.debug({ task: id, interval: taskInterval(cfg, id) }, 'task scheduled');
     taskTimers[id] = setInterval(() => runTask(id), taskInterval(cfg, id) * 1000);
