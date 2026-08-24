@@ -156,9 +156,17 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
         else snapCard(grid, elItem)
       }, 60)
     }
-    grid.on('resizestop', settle as any)
+    // while a card moves, nothing on the page may be selected: a selection
+    // sweeping under the pointer fights the drag and stutters it
+    const lockSelection = () => {
+      document.body.classList.add('nx-dragging')
+      try { window.getSelection()?.removeAllRanges() } catch {}
+    }
+    grid.on('dragstart', lockSelection as any)
+    grid.on('resizestart', lockSelection as any)
+    grid.on('resizestop', ((e: any, elItem: any) => { document.body.classList.remove('nx-dragging'); settle(e, elItem) }) as any)
     // gridstack keeps ONE handler per event name, so dragstop must do both
-    grid.on('dragstop', ((e: any, elItem: any) => { correctDrop(e, elItem); settle(e, elItem) }) as any)
+    grid.on('dragstop', ((e: any, elItem: any) => { document.body.classList.remove('nx-dragging'); correctDrop(e, elItem); settle(e, elItem) }) as any)
 
     setMounts(items)
     return () => {

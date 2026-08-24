@@ -532,6 +532,16 @@ html.card-blur .ap-card {
 .widget-head.head-hidden { display: none; }
 .view.editing .widget-head.head-hidden { display: flex; }
 
+/* edit mode is for arranging: nothing in the view is selectable, so a fast
+   drag can never start sweeping a highlight under the pointer */
+.view.editing,
+.view.editing * { user-select: none; -webkit-user-select: none; }
+
+body.nx-dragging,
+body.nx-dragging * { user-select: none !important; -webkit-user-select: none !important; }
+
+body.nx-dragging { cursor: grabbing; }
+
 .view.editing .drag-handle { cursor: grab; }
 
 .view.editing .drag-handle:active { cursor: grabbing; }
