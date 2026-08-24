@@ -1777,6 +1777,7 @@ function SystemBody() {
   const opacity = useStore((s) => cardSetting(cardId, 'graphOpacity', 35))
   const speed = useStore((s) => cardSetting(cardId, 'tickerSpeed', 'normal'))
   const fsExpand = useStore((s) => String(cardSetting(cardId, 'fsExpand', '')))
+  const fsHide = useStore((s) => String(cardSetting(cardId, 'fsHide', '')))
   const iface = useStore((s) => cardSetting(cardId, 'netInterface', ''))
   const count = useStore((s) => Number(cardSetting(cardId, 'containerCount', 5)))
   useStore((s) => s.config.cards[cardId])
@@ -1786,7 +1787,9 @@ function SystemBody() {
   const uaData = ua && ua.ok ? ua.data : null
   const d = systemView(entry.data, iface, count)
   const rows = systemRows(cardId, d)
-  const groups = sysOn(cardId, 'showStorage') ? storageGroups((d.fs || []) as any[], uaData, sysOn(cardId, 'showParity')) : []
+  const hidden = new Set(fsHide.split(',').map((x) => x.trim()).filter(Boolean))
+  const groups = (sysOn(cardId, 'showStorage') ? storageGroups((d.fs || []) as any[], uaData, sysOn(cardId, 'showParity')) : [])
+    .filter((g) => !hidden.has(g.name))
   const expanded = new Set(fsExpand.split(',').map((x) => x.trim()).filter(Boolean))
   // the parity check as a metric of its own, from Unraid
   if (uaData && uaData.parity && sysOn(cardId, 'showParity')) {
@@ -1928,30 +1931,38 @@ function StorageField({ cardId, refetch }: { cardId: string; refetch: (patch: an
   const sys = useEntry('system')
   const ua = useEntry('unraidArray')
   const fsExpand = useStore((s) => String(cardSetting(cardId, 'fsExpand', '')))
+  const fsHide = useStore((s) => String(cardSetting(cardId, 'fsHide', '')))
   const uaData = ua && ua.ok ? ua.data : null
   const glancesFs = ((sys && sys.ok ? sys.data.fs : []) as any[])
   const groups = storageGroups(glancesFs, uaData, true)
   if (!groups.length) return null
-  const expanded = new Set(fsExpand.split(',').map((x) => x.trim()).filter(Boolean))
-  const flip = (name: string) => {
-    const next = new Set(expanded)
+  const toSet = (v: string) => new Set(v.split(',').map((x) => x.trim()).filter(Boolean))
+  const expanded = toSet(fsExpand)
+  const hidden = toSet(fsHide)
+  const flip = (key: 'fsExpand' | 'fsHide', set: Set<string>, name: string) => {
+    const next = new Set(set)
     if (next.has(name)) next.delete(name)
     else next.add(name)
-    refetch({ fsExpand: [...next].join(',') })
+    refetch({ [key]: [...next].join(',') })
   }
   return (
     <Field>
       <FieldLabel>Storage</FieldLabel>
       <div className="flex flex-col gap-1.5">
         {groups.map((g) => {
+          const shown = !hidden.has(g.name)
           const can = g.members.length > 0
           return (
             <div key={g.name} className="flex items-center justify-between gap-4">
-              <span className="min-w-0 truncate text-[13px]" title={g.tip}>{g.label}</span>
+              <div className={'flex min-w-0 items-center gap-2' + (shown ? '' : ' opacity-50')}>
+                <Switch checked={shown} aria-label={`Show ${g.label}`}
+                  onCheckedChange={() => flip('fsHide', hidden, g.name)} />
+                <span className="min-w-0 truncate text-[13px]" title={g.tip}>{g.label}</span>
+              </div>
               <div className="flex items-center gap-2" title={can ? undefined : 'Connect Unraid to see the devices'}>
                 <span className="text-muted-foreground text-[11px]">Show disks</span>
-                <Switch checked={can && expanded.has(g.name)} disabled={!can} aria-label={`Show ${g.label} disks`}
-                  onCheckedChange={() => flip(g.name)} />
+                <Switch checked={can && shown && expanded.has(g.name)} disabled={!can || !shown} aria-label={`Show ${g.label} disks`}
+                  onCheckedChange={() => flip('fsExpand', expanded, g.name)} />
               </div>
             </div>
           )

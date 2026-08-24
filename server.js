@@ -560,7 +560,7 @@ const CARD_SETTINGS = {
     viewMode: ['graphs', 'ticker', 'list', 'compact'], fitContent: [true, false],
     tickerSpeed: ['slow', 'normal', 'fast'], containerCount: [3, 5, 8],
     graphOpacity: sanitizePercent, netInterface: sanitizeIfaceName,
-    fsExpand: sanitizeExpandList, showParity: [true, false],
+    fsExpand: sanitizeExpandList, fsHide: sanitizeExpandList, showParity: [true, false],
     showCpu: [true, false], showTemp: [true, false], showMem: [true, false], showStorage: [true, false],
     showDiskio: [true, false], showNetwork: [true, false], showContainers: [true, false], showUptime: [true, false],
   },
