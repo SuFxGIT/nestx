@@ -1459,9 +1459,9 @@ html.card-blur .dash-tabs {
   border-radius: var(--nx-radius);
 }
 
-.grid-stack-item > .ui-resizable-se { opacity: 0.35; }
-
-.grid-stack-item:hover > .ui-resizable-se { opacity: 0.8; }
+/* edit mode is the only time handles exist; they stay visible throughout,
+   not only under the pointer */
+.grid-stack-item > .ui-resizable-se { opacity: 0.9; }
 
 .grid-stack.grid-stack-static .ui-resizable-handle { display: none !important; }
 
@@ -1469,11 +1469,7 @@ html.card-blur .dash-tabs {
 
 .grid-stack-item > .ui-resizable-sw,
 .grid-stack-item > .ui-resizable-ne,
-.grid-stack-item > .ui-resizable-nw { opacity: 0.35; }
-
-.grid-stack-item:hover > .ui-resizable-sw,
-.grid-stack-item:hover > .ui-resizable-ne,
-.grid-stack-item:hover > .ui-resizable-nw { opacity: 0.8; }
+.grid-stack-item > .ui-resizable-nw { opacity: 0.9; }
 
 /* fit-to-content: with 1px grid rows the cell matches content exactly,
    so the card stays a full surface and gaps remain uniform */

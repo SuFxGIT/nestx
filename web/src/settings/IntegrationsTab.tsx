@@ -99,7 +99,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
               <h3 className="text-[11px] font-semibold tracking-wider uppercase" style={{ color: 'var(--nx-faint)' }}>{g.label}</h3>
               <span className="text-muted-foreground text-[11px]">{g.hint}</span>
             </div>
-            <div className="grid items-start gap-2.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <div className="grid items-start gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
               {list.map((service) => {
                 const d = draft.integrations[service.id]
                 const res = results[service.id]
@@ -190,7 +190,7 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                       ))}
                       {service.options ? service.options.map((o: any) => {
                         const value = (d.options && d.options[o.key]) || o.fallback
-                        return field(o.label, o.select ? (
+                        return o.select ? field(o.label, (
                           <Select items={Object.fromEntries(o.values.map(([v]: [string, string]) => [v, REGION_NAMES.of(v) || v]))} value={value}
                             onValueChange={(v: any) => { if (v) updateOption(service.id, o.key, v) }}>
                             <SelectTrigger size="sm" className="w-full" aria-label={o.label} title={o.hint}><SelectValue /></SelectTrigger>
@@ -200,11 +200,16 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                               </SelectGroup>
                             </SelectContent>
                           </Select>
-                        ) : (
-                          <ToggleGroup variant="outline" size="sm" value={[value]} title={o.hint} onValueChange={(v: any[]) => { if (v[0]) updateOption(service.id, o.key, v[0]) }}>
-                            {o.values.map(([v, label]: [string, string]) => <ToggleGroupItem key={v} value={v} className="text-[11px]">{label}</ToggleGroupItem>)}
-                          </ToggleGroup>
-                        ), o.key)
+                        ), o.key) : (
+                          // pills get the full card width under their label; a
+                          // squeezed 1fr column pushed the last pill to the edge
+                          <div key={o.key} className="flex flex-col gap-1">
+                            <span className="text-muted-foreground text-[11px]" title={o.hint}>{o.label}</span>
+                            <ToggleGroup variant="outline" size="sm" className="flex-wrap" value={[value]} onValueChange={(v: any[]) => { if (v[0]) updateOption(service.id, o.key, v[0]) }}>
+                              {o.values.map(([v, label]: [string, string]) => <ToggleGroupItem key={v} value={v} className="text-[11px]">{label}</ToggleGroupItem>)}
+                            </ToggleGroup>
+                          </div>
+                        )
                       }) : null}
                       {service.hint ? <p className="text-muted-foreground text-[11px] leading-snug">{service.hint}</p> : null}
                     </div>
