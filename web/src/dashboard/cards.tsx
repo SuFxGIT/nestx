@@ -1373,16 +1373,14 @@ function TmdbSettings() {
       <ViewModeField cardId={cardId} fallback="posters"
         modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }]}
         hint="Posters is a strip you can drag sideways. List shows poster, title, rating, and date." />
-      {(
-        <Field>
-          <FieldLabel>Show</FieldLabel>
+      <Field>
+        <FieldLabel>Show</FieldLabel>
           <ToggleGroup variant="outline" size="sm" value={[filter]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { mediaFilter: v[0] }) }}>
             <ToggleGroupItem value="all">All</ToggleGroupItem>
             <ToggleGroupItem value="movie">Movies</ToggleGroupItem>
             <ToggleGroupItem value="tv">Series</ToggleGroupItem>
           </ToggleGroup>
-        </Field>
-      ) : null}
+      </Field>
       <FitField cardId={cardId} />
       <IntegrationNote service="tmdb" what={base === 'tmdbTrending' ? 'The trending window' : 'The release region'} />
     </FieldGroup>
