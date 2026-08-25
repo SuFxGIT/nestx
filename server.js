@@ -115,7 +115,6 @@ function migrateIntegrationOptions(cfg) {
   const moves = {
     tmdb: {
       region: (cards.tmdbReleased && cards.tmdbReleased.region) || (cards.tmdbUpcoming && cards.tmdbUpcoming.region),
-      trendingType: cards.tmdbTrending && cards.tmdbTrending.mediaType,
       trendingWindow: cards.tmdbTrending && cards.tmdbTrending.window,
     },
     tautulli: { statsRange: cards.userStats && cards.userStats.timeRange },
@@ -525,7 +524,7 @@ const TMDB_REGIONS = ['US', 'GB', 'CA', 'AU', 'IE', 'DE', 'FR', 'ES', 'IT', 'NL'
 // card fed by that service shares them. Enum values only; mirrored in the
 // client's SERVICES entries.
 const INTEGRATION_OPTIONS = {
-  tmdb: { region: TMDB_REGIONS, trendingType: ['all', 'movie', 'tv'], trendingWindow: ['day', 'week'] },
+  tmdb: { region: TMDB_REGIONS, trendingWindow: ['day', 'week'] },
   tautulli: { statsRange: ['all', '7', '30', '90'] },
 };
 
@@ -562,8 +561,8 @@ const CARD_SETTINGS = {
   showcase: { rotate: [5, 10, 20, 30, 60], transition: ['fade', 'slide', 'zoom'], pinStreams: [true, false], posterFit: ['blur', 'plain', 'fill'] },
   iframe: { url: sanitizeCardUrl },
   search: { url: sanitizeCardUrl, placeholder: sanitizeCardText(60), fitContent: [true, false] },
-  tmdbReleased: { viewMode: ['posters', 'list'], fitContent: [true, false] },
-  tmdbUpcoming: { viewMode: ['posters', 'list'], fitContent: [true, false] },
+  tmdbReleased: { viewMode: ['posters', 'list'], fitContent: [true, false], mediaFilter: ['all', 'movie', 'tv'] },
+  tmdbUpcoming: { viewMode: ['posters', 'list'], fitContent: [true, false], mediaFilter: ['all', 'movie', 'tv'] },
   tmdbTrending: { viewMode: ['posters', 'list'], fitContent: [true, false], mediaFilter: ['all', 'movie', 'tv'] },
   system: {
     viewMode: ['graphs', 'ticker', 'list', 'compact'], fitContent: [true, false],
@@ -721,6 +720,11 @@ function mapTmdbItem(r, mediaType) {
     rating: Math.round((Number(r.vote_average) || 0) * 10) / 10,
     votes: Number(r.vote_count) || 0,
   };
+}
+
+// a calendar date N days from today, as TMDB's discover filters want it
+function tmdbDay(offset) {
+  return new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 }
 
 function tmdbReady(cfg) {
@@ -1849,35 +1853,54 @@ const TASKS = {
   // Both release lists are filtered to match their names: TMDB pads now_playing
   // with films still weeks out and upcoming with films already showing. The
   // window opens at midnight so a release today counts on both sides.
+  // Films and series both, always; each card filters to what it wants.
+  // Series come from discover by first air date, the premiere being the
+  // series' "release".
   tmdbReleased: {
     label: 'Recently released',
     defaultInterval: 21600,
     ready: tmdbReady,
     async run(cfg) {
       const region = integrationOption(cfg, 'tmdb', 'region', 'US');
-      const json = await tmdbFetch(cfg, '/movie/now_playing', { language: 'en-US', page: '1', region });
       const endOfToday = new Date().setHours(23, 59, 59, 999);
-      const items = (Array.isArray(json.results) ? json.results : [])
-        .map((r) => mapTmdbItem(r, 'movie'))
+      const [movies, series] = await Promise.all([
+        tmdbFetch(cfg, '/movie/now_playing', { language: 'en-US', page: '1', region }),
+        tmdbFetch(cfg, '/discover/tv', {
+          language: 'en-US', page: '1', sort_by: 'popularity.desc',
+          'first_air_date.gte': tmdbDay(-30), 'first_air_date.lte': tmdbDay(0),
+        }).catch(() => ({ results: [] })),
+      ]);
+      const items = [
+        ...(Array.isArray(movies.results) ? movies.results : []).map((r) => mapTmdbItem(r, 'movie')),
+        ...(Array.isArray(series.results) ? series.results : []).map((r) => mapTmdbItem(r, 'tv')),
+      ]
         .filter((m) => m.releaseDate && m.releaseDate <= endOfToday)
         .sort((a, b) => b.releaseDate - a.releaseDate);
-      return { items: items.slice(0, 20) };
+      return { items: items.slice(0, 40) };
     },
   },
 
   tmdbUpcoming: {
-    label: 'Upcoming movies',
+    label: 'Upcoming',
     defaultInterval: 21600,
     ready: tmdbReady,
     async run(cfg) {
       const region = integrationOption(cfg, 'tmdb', 'region', 'US');
-      const json = await tmdbFetch(cfg, '/movie/upcoming', { language: 'en-US', page: '1', region });
       const startOfToday = new Date().setHours(0, 0, 0, 0);
-      const items = (Array.isArray(json.results) ? json.results : [])
-        .map((r) => mapTmdbItem(r, 'movie'))
+      const [movies, series] = await Promise.all([
+        tmdbFetch(cfg, '/movie/upcoming', { language: 'en-US', page: '1', region }),
+        tmdbFetch(cfg, '/discover/tv', {
+          language: 'en-US', page: '1', sort_by: 'popularity.desc',
+          'first_air_date.gte': tmdbDay(0), 'first_air_date.lte': tmdbDay(60),
+        }).catch(() => ({ results: [] })),
+      ]);
+      const items = [
+        ...(Array.isArray(movies.results) ? movies.results : []).map((r) => mapTmdbItem(r, 'movie')),
+        ...(Array.isArray(series.results) ? series.results : []).map((r) => mapTmdbItem(r, 'tv')),
+      ]
         .filter((m) => m.releaseDate && m.releaseDate >= startOfToday)
         .sort((a, b) => a.releaseDate - b.releaseDate);
-      return { items: items.slice(0, 20) };
+      return { items: items.slice(0, 40) };
     },
   },
 
@@ -1888,12 +1911,11 @@ const TASKS = {
     defaultInterval: 21600,
     ready: tmdbReady,
     async run(cfg) {
-      const mediaType = integrationOption(cfg, 'tmdb', 'trendingType', 'all');
       const window = integrationOption(cfg, 'tmdb', 'trendingWindow', 'day');
-      const json = await tmdbFetch(cfg, `/trending/${mediaType}/${window}`, { language: 'en-US' });
+      const json = await tmdbFetch(cfg, `/trending/all/${window}`, { language: 'en-US' });
       const items = (Array.isArray(json.results) ? json.results : [])
         .filter((r) => r.media_type !== 'person')
-        .map((r) => mapTmdbItem(r, mediaType === 'tv' ? 'tv' : 'movie'));
+        .map((r) => mapTmdbItem(r, r.media_type === 'tv' ? 'tv' : 'movie'));
       return { items: items.slice(0, 20) };
     },
   },

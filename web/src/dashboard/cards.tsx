@@ -1373,7 +1373,7 @@ function TmdbSettings() {
       <ViewModeField cardId={cardId} fallback="posters"
         modes={[{ value: 'posters', label: 'Posters' }, { value: 'list', label: 'List' }]}
         hint="Posters is a strip you can drag sideways. List shows poster, title, rating, and date." />
-      {base === 'tmdbTrending' ? (
+      {(
         <Field>
           <FieldLabel>Show</FieldLabel>
           <ToggleGroup variant="outline" size="sm" value={[filter]} onValueChange={(v: any[]) => { if (v[0]) saveCardSettings(cardId, { mediaFilter: v[0] }) }}>
@@ -1384,7 +1384,7 @@ function TmdbSettings() {
         </Field>
       ) : null}
       <FitField cardId={cardId} />
-      <IntegrationNote service="tmdb" what={base === 'tmdbTrending' ? 'What trends, and over which window,' : 'The release region'} />
+      <IntegrationNote service="tmdb" what={base === 'tmdbTrending' ? 'The trending window' : 'The release region'} />
     </FieldGroup>
   )
 }
@@ -2100,8 +2100,8 @@ export const CARDS: Record<string, {
   showcase: { desc: 'A rotating full-poster spotlight of upcoming releases or active streams.', title: 'Poster showcase', Body: ShowcaseBody, Count: null, Settings: ShowcaseSettings, refreshTask: 'calendar' },
   search: { desc: 'A search box that opens results in a new tab, set the engine in its settings.', title: 'Search', Body: SearchBody, Count: null, Settings: SearchSettings, noRefresh: true },
   iframe: { desc: 'Any web page embedded in a card, set the URL in its settings.', title: 'Web page', Body: IframeBody, Count: null, Settings: IframeSettings, noRefresh: true },
-  tmdbReleased: { desc: 'Films in cinemas now, from TMDB, whatever is in your library.', title: 'Recently released', Body: () => <TmdbBody emptyText="Nothing out right now" />, Count: null, Settings: TmdbSettings },
-  tmdbUpcoming: { desc: 'Films due out soon, from TMDB, whatever is in your library.', title: 'Upcoming movies', Body: () => <TmdbBody emptyText="Nothing on the horizon" />, Count: null, Settings: TmdbSettings },
+  tmdbReleased: { desc: 'Films in cinemas and series that just premiered, from TMDB.', title: 'Recently released', Body: () => <TmdbBody emptyText="Nothing out right now" />, Count: null, Settings: TmdbSettings },
+  tmdbUpcoming: { desc: 'Films and series due out soon, from TMDB.', title: 'Upcoming', Body: () => <TmdbBody emptyText="Nothing on the horizon" />, Count: null, Settings: TmdbSettings },
   tmdbTrending: { desc: 'What the world is watching today or this week, from TMDB.', title: 'Trending', Body: () => <TmdbBody emptyText="Nothing trending yet" />, Count: null, Settings: TmdbSettings },
   system: { desc: 'CPU, memory, storage, network, disk I/O, top containers, and uptime from Glances.', title: 'System', Body: SystemBody, Count: SystemCount, Settings: SystemSettings },
 }

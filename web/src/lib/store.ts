@@ -51,7 +51,6 @@ export const SERVICES = [
     options: [
       { key: 'region', label: 'Region', fallback: 'US', select: true, hint: 'Films open on different dates in different countries; this picks whose dates the Recently released and Upcoming cards use.',
         values: TMDB_REGIONS.map((c) => [c, c]) },
-      { key: 'trendingType', label: 'Trending shows', fallback: 'all', values: [['all', 'Movies and series'], ['movie', 'Movies'], ['tv', 'Series']] },
       { key: 'trendingWindow', label: 'Trending over', fallback: 'day', values: [['day', 'Today'], ['week', 'This week']] },
     ] },
 ] as any[]
@@ -71,7 +70,7 @@ export const TASK_DEFS = [
   { id: 'weather', label: 'Weather', sourceName: 'Open-Meteo', desc: 'Feeds the weather widget in the top bar', defaultInterval: 900, hint: "Open-Meteo, free, about 10,000 calls a day. Updates hourly upstream; 15 min." },
   { id: 'dynamicBackground', label: 'Background picture', sourceName: 'Bing / Wallhaven / Picsum', desc: 'Replaces the picked background picture, for every theme that has one', defaultInterval: 86400, hint: "Bing: one picture a day, no stated limit.\nWallhaven: 45 requests a minute.\nLorem Picsum: no stated limit.\nEach run downloads 1 to 10 MB; hourly or slower." },
   { id: 'tmdbReleased', label: 'Recently released', sourceName: 'TMDB', desc: 'Feeds the Recently released card', defaultInterval: 21600, hint: "TMDB, free key, about 50 requests a second. Lists change daily; 6 to 24 h." },
-  { id: 'tmdbUpcoming', label: 'Upcoming movies', sourceName: 'TMDB', desc: 'Feeds the Upcoming movies card', defaultInterval: 21600, hint: "TMDB, free key, about 50 requests a second. Lists change daily; 6 to 24 h." },
+  { id: 'tmdbUpcoming', label: 'Upcoming', sourceName: 'TMDB', desc: 'Feeds the Upcoming card', defaultInterval: 21600, hint: "TMDB, free key, about 50 requests a second. Lists change daily; 6 to 24 h." },
   { id: 'tmdbTrending', label: 'Trending', sourceName: 'TMDB', desc: 'Feeds the Trending card', defaultInterval: 21600, hint: "TMDB, free key, about 50 requests a second. Lists change daily; 6 to 24 h." },
   { id: 'unraidArray', label: 'Unraid array', sourceName: 'Unraid', desc: 'Feeds the System card’s storage and parity', defaultInterval: 60, hint: 'Local GraphQL, one query per run. 60 s.' },
   { id: 'system', label: 'System', sourceName: 'Glances', desc: 'Feeds the System card', defaultInterval: 15, hint: "Local, about 12 plugin reads per run. 10 to 15 s for live graphs." },
