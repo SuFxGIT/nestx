@@ -610,10 +610,22 @@ export function weatherEmoji(code: number, isDay: boolean): string {
 
 let pollTimer: any = null
 
+// the last background-picture stamp per theme seen in the data poll; a new
+// one means the server swapped the file, and the config (which holds the
+// versioned URL) has to be re-read for the page to show it
+let dynamicStamps = ''
+
 export async function refreshData() {
   try {
     const data = await getData()
     setState({ data, dataFailed: false })
+    const themes = data?.dynamicBackground?.data?.themes
+    const stamps = themes ? Object.values(themes).map((t: any) => t.fetchedAt || 0).join(',') : ''
+    if (stamps !== dynamicStamps) {
+      const first = dynamicStamps === ''
+      dynamicStamps = stamps
+      if (!first) reloadConfig()
+    }
   } catch {
     setState({ data: null, dataFailed: true })
   }

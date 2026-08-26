@@ -2213,7 +2213,10 @@ async function refreshDynamicBackground(themeId, force) {
     const cur = state[themeId] || {};
     // the picture is replaced on the Background picture task's schedule
     const period = taskInterval(cfg, 'dynamicBackground') * 1000;
-    const due = force || cur.key !== key || !cur.fetchedAt || Date.now() - cur.fetchedAt >= period || !dynamicFile(themeId);
+    // due once the picture is at least half an interval old: the task tick
+    // never lands exactly on the age, so a full-interval test would skip every
+    // other tick and double the cadence; a restart still keeps a fresh picture
+    const due = force || cur.key !== key || !cur.fetchedAt || Date.now() - cur.fetchedAt >= period / 2 || !dynamicFile(themeId);
     if (!due) return cur;
     try {
       const pick = await DYNAMIC_PICKERS[bg.dynamic.source](bg.dynamic.category);
