@@ -553,7 +553,7 @@ const CARD_SETTINGS = {
   jellyRequests: { viewMode: ['list', 'posters'], fitContent: [true, false] },
   downloads: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
-  calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30], lookBehind: [0, 3, 5, 7], showCinema: [true, false], showDigital: [true, false], showPhysical: [true, false] },
+  calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30], lookBehind: [0, 3, 5, 7], mediaFilter: ['all', 'movie', 'series'], showCinema: [true, false], showDigital: [true, false], showPhysical: [true, false] },
   indexers: { fitContent: [true, false], showExpiry: [true, false] },
   userStats: { sortBy: ['plays', 'duration', 'name'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   libraryStats: { typeFilter: ['all', 'movie', 'show', 'artist'], sortBy: ['name', 'count'], viewMode: ['list', 'compact'], fitContent: [true, false] },
@@ -1613,6 +1613,12 @@ const TASKS = {
             const code = eps.length > 1
               ? `S${season}E${pad2(first.episodeNumber || 0)}-E${pad2(last.episodeNumber || 0)}`
               : `S${season}E${pad2(first.episodeNumber || 0)}`;
+            // Episode 1 of a season is a premiere the card badges; specials (season 0)
+            // never are, and a season-drop group qualifies through its lowest episode.
+            const seasonNo = first.seasonNumber || 0;
+            const premiere = seasonNo > 0 && first.episodeNumber === 1
+              ? (seasonNo === 1 ? 'series' : 'season')
+              : undefined;
             items.push({
               id: `${id}-s${first.id}`,
               mediaType: 'series',
@@ -1621,6 +1627,7 @@ const TASKS = {
               info: eps.length > 1 ? `${code} · ${eps.length} episodes` : `${code} · ${first.title}`,
               when: g.when,
               poster: this.pickPoster(first.series && first.series.images),
+              ...(premiere ? { premiere } : {}),
             });
           }
         } catch (e) {

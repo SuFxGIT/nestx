@@ -12,7 +12,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Slider } from '@/components/ui/slider'
 import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest, SearchForm, SeerrLink } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
-import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered, ShieldCheck } from 'lucide-react'
+import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Sparkles, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered, ShieldCheck } from 'lucide-react'
 import { artUrl, dockerAction, downloadsAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
 import { flushLayoutSave } from '@/lib/layout'
 import {
@@ -492,6 +492,16 @@ function releaseChip(item: any) {
   if (!r) return null
   return <Chip icon={<r.Icon />} title={r.label}>{''}</Chip>
 }
+
+// The server flags episode 1 of a season; the first season of all reads as a new
+// show. List rows spell it out, compact rows keep the icon and tooltip only.
+const PREMIERE_LABELS: Record<string, string> = { season: 'New season', series: 'New show' }
+
+function premiereChip(item: any, iconOnly = false) {
+  const label = item.premiere ? PREMIERE_LABELS[item.premiere] : null
+  if (!label) return null
+  return <Chip tone="good" icon={<Sparkles />} title={label}>{iconOnly ? '' : label}</Chip>
+}
 const CAL_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 
 // Intl.RelativeTimeFormat with numeric:'auto' produces the words themselves:
@@ -518,16 +528,20 @@ function useCalendarItems(cardId: string, entry: any): any[] {
   const showCinema = useStore((s) => cardSetting(cardId, 'showCinema', true) !== false)
   const showDigital = useStore((s) => cardSetting(cardId, 'showDigital', true) !== false)
   const showPhysical = useStore((s) => cardSetting(cardId, 'showPhysical', true) !== false)
+  const mediaFilter = useStore((s) => cardSetting(cardId, 'mediaFilter', 'all'))
   const all = (entry?.ok ? entry.data.items : []) as any[]
   return useMemo(() => {
     const DAY = 86400000
     const start = new Date().setHours(0, 0, 0, 0) - lookBehind * DAY
     const end = Date.now() + lookAhead * DAY
     const show: Record<string, boolean> = { cinema: showCinema, digital: showDigital, physical: showPhysical }
-    return all.filter((i) => i.mediaType === 'movie'
-      ? show[i.release] !== false && i.when >= start - DAY && i.when <= end
-      : i.when >= start && i.when <= end).slice(0, 25)
-  }, [all, lookAhead, lookBehind, showCinema, showDigital, showPhysical])
+    return all.filter((i) => {
+      if (mediaFilter !== 'all' && i.mediaType !== mediaFilter) return false
+      return i.mediaType === 'movie'
+        ? show[i.release] !== false && i.when >= start - DAY && i.when <= end
+        : i.when >= start && i.when <= end
+    }).slice(0, 25)
+  }, [all, lookAhead, lookBehind, showCinema, showDigital, showPhysical, mediaFilter])
 }
 
 function CalendarCount() {
@@ -558,6 +572,7 @@ function CalendarBody() {
             <CompactRow key={i.id} primary={i.title} primaryTitle={i.info || ''}
               lead={<Chip tone={i.mediaType === 'movie' ? 'film' : 'tv'} icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
               badges={<>
+                {premiereChip(i, true)}
                 {releaseChip(i)}
                 {i.is4k ? <Chip tone="gold">4K</Chip> : null}
                 {Math.abs(diff) <= 1
@@ -587,6 +602,7 @@ function CalendarBody() {
             }
             title={i.title}
             titleRight={<>
+              {premiereChip(i)}
               {releaseChip(i)}
               {i.is4k ? <Chip tone="gold">4K</Chip> : null}
               <Chip tone={i.mediaType === 'movie' ? 'film' : 'tv'} icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>
@@ -949,7 +965,7 @@ function buildShowcaseSlides(data: any, pin: boolean): any[] | null {
     key: i.id,
     poster: i.poster,
     title: i.title,
-    sub: `${i.info} · ${new Date(i.when).toLocaleDateString([], { month: 'short', day: 'numeric' })}`,
+    sub: `${i.premiere ? `${PREMIERE_LABELS[i.premiere]} · ` : ''}${i.info} · ${new Date(i.when).toLocaleDateString([], { month: 'short', day: 'numeric' })}`,
     progress: null,
   }))
 }
@@ -1427,11 +1443,20 @@ function CalendarSettings() {
   const showCinema = useStore((s) => cardSetting(cardId, 'showCinema', true) !== false)
   const showDigital = useStore((s) => cardSetting(cardId, 'showDigital', true) !== false)
   const showPhysical = useStore((s) => cardSetting(cardId, 'showPhysical', true) !== false)
+  const mediaFilter = useStore((s) => cardSetting(cardId, 'mediaFilter', 'all'))
   // every one of these is a browser-side filter over the task's widest fetch
   const saveAndRefetch = (patch: any) => saveCardSettings(cardId, patch)
   return (
     <FieldGroup>
       <CalendarViewField />
+      <Field>
+        <FieldLabel>Show</FieldLabel>
+        <ToggleGroup variant="outline" size="sm" value={[mediaFilter]} onValueChange={(v: any[]) => { if (v[0]) saveAndRefetch({ mediaFilter: v[0] }) }}>
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
+          <ToggleGroupItem value="movie">Movies</ToggleGroupItem>
+          <ToggleGroupItem value="series">Series</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
       <Field>
         <FieldLabel>How far to look ahead</FieldLabel>
         <ToggleGroup variant="outline" size="sm" value={[String(lookAhead)]} onValueChange={(v: any[]) => { if (v[0]) saveAndRefetch({ lookAhead: Number(v[0]) }) }}>
@@ -1450,17 +1475,19 @@ function CalendarSettings() {
           <ToggleGroupItem value="7">1 week</ToggleGroupItem>
         </ToggleGroup>
       </Field>
-      <Field>
-        <FieldLabel>Movie releases to show</FieldLabel>
-        <div className="flex flex-col gap-2">
-          {([['showCinema', 'In cinemas', showCinema], ['showDigital', 'Digital release', showDigital], ['showPhysical', 'Physical release', showPhysical]] as [string, string, boolean][]).map(([key, label, on]) => (
-            <div key={key} className="flex items-center justify-between gap-4">
-              <span className="text-[13px]">{label}</span>
-              <Switch checked={on} aria-label={label} onCheckedChange={(v: boolean) => saveAndRefetch({ [key]: v })} />
-            </div>
-          ))}
-        </div>
-      </Field>
+      {mediaFilter !== 'series' ? (
+        <Field>
+          <FieldLabel>Movie releases to show</FieldLabel>
+          <div className="flex flex-col gap-2">
+            {([['showCinema', 'In cinemas', showCinema], ['showDigital', 'Digital release', showDigital], ['showPhysical', 'Physical release', showPhysical]] as [string, string, boolean][]).map(([key, label, on]) => (
+              <div key={key} className="flex items-center justify-between gap-4">
+                <span className="text-[13px]">{label}</span>
+                <Switch checked={on} aria-label={label} onCheckedChange={(v: boolean) => saveAndRefetch({ [key]: v })} />
+              </div>
+            ))}
+          </div>
+        </Field>
+      ) : null}
       <FitField cardId={cardId} />
     </FieldGroup>
   )
