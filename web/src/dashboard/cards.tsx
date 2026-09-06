@@ -540,7 +540,7 @@ function useCalendarItems(cardId: string, entry: any): any[] {
       return i.mediaType === 'movie'
         ? show[i.release] !== false && i.when >= start - DAY && i.when <= end
         : i.when >= start && i.when <= end
-    }).slice(0, 25)
+    }).slice(0, 60)
   }, [all, lookAhead, lookBehind, showCinema, showDigital, showPhysical, mediaFilter])
 }
 
@@ -1464,6 +1464,7 @@ function CalendarSettings() {
           <ToggleGroupItem value="7">1 week</ToggleGroupItem>
           <ToggleGroupItem value="14">2 weeks</ToggleGroupItem>
           <ToggleGroupItem value="30">1 month</ToggleGroupItem>
+          <ToggleGroupItem value="90">3 months</ToggleGroupItem>
         </ToggleGroup>
       </Field>
       <Field>

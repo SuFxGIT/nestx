@@ -553,7 +553,7 @@ const CARD_SETTINGS = {
   jellyRequests: { viewMode: ['list', 'posters'], fitContent: [true, false] },
   downloads: { viewMode: ['list', 'compact'], fitContent: [true, false] },
   speedtests: { viewMode: ['list', 'compact'], fitContent: [true, false] },
-  calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30], lookBehind: [0, 3, 5, 7], mediaFilter: ['all', 'movie', 'series'], showCinema: [true, false], showDigital: [true, false], showPhysical: [true, false] },
+  calendar: { viewMode: ['list', 'compact'], fitContent: [true, false], lookAhead: [3, 7, 14, 30, 90], lookBehind: [0, 3, 5, 7], mediaFilter: ['all', 'movie', 'series'], showCinema: [true, false], showDigital: [true, false], showPhysical: [true, false] },
   indexers: { fitContent: [true, false], showExpiry: [true, false] },
   userStats: { sortBy: ['plays', 'duration', 'name'], viewMode: ['list', 'compact'], fitContent: [true, false] },
   libraryStats: { typeFilter: ['all', 'movie', 'show', 'artist'], sortBy: ['name', 'count'], viewMode: ['list', 'compact'], fitContent: [true, false] },
@@ -872,7 +872,7 @@ const SYSTEM_HISTORY_SIZE = 60;
 const systemHistory = { url: '', samples: [] };
 
 // the largest look-ahead and look-behind presets in CARD_SETTINGS.calendar
-const CALENDAR_MAX_AHEAD = 30;
+const CALENDAR_MAX_AHEAD = 90;
 const CALENDAR_MAX_BEHIND = 7;
 
 const TESTERS = {
@@ -1639,7 +1639,7 @@ const TASKS = {
       if (!items.length && errors.length) fail(errors.join(' · '));
       items.sort((a, b) => a.when - b.when);
       // generous: the per-card row budget is applied after the card's own filter
-      return { items: items.slice(0, 150) };
+      return { items: items.slice(0, 400) };
     },
   },
 
