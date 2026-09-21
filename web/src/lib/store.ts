@@ -496,6 +496,8 @@ export function intervalLabel(secs: number): string {
 }
 
 export function formatSizeMb(mb: number): string {
+  if (mb >= 1048576) return `${(mb / 1048576).toFixed(1)} TB`
+  if (mb >= 102400) return `${Math.round(mb / 1024)} GB`
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`
 }
 

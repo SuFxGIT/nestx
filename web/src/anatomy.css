@@ -270,10 +270,13 @@ a { color: inherit; text-decoration: none; }
   pointer-events: none;
 }
 
-.wordmark { display: inline-flex; align-items: center; color: var(--nx-text); }
+/* the wordmark: "Nest" in the UI face, the X mark in accent over muted; a fixed
+   box, so the greeting beside it never drifts */
+.wordmark { display: inline-flex; align-items: center; gap: 5px; color: var(--nx-text); text-decoration: none; }
 
-/* the wordmark is one SVG: "Nest" in the ink color, the X in accent over muted */
-.wordmark svg { height: 19px; width: auto; display: block; }
+.wordmark-text { font: 600 17px/1 var(--font-sans); letter-spacing: -0.01em; }
+
+.wordmark svg { width: 13px; height: 13px; display: block; flex: none; }
 
 /* topbar widgets: search sits dead-center; weather + clock group on the right */
 

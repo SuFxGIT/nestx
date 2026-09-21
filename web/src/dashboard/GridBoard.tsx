@@ -223,9 +223,10 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     if (!itemEl) return
     // never resize anything while an interaction is live, it displaces the placeholder
     if (hostRef.current?.querySelector('.ui-draggable-dragging, .ui-resizable-resizing')) return
-    const head = itemEl.querySelector('.widget-head') as HTMLElement
+    // a hidden header is not in the DOM at all outside edit mode
+    const head = itemEl.querySelector('.widget-head') as HTMLElement | null
     const body = itemEl.querySelector('.widget-body') as HTMLElement
-    if (!head || !body) return
+    if (!body) return
     const prevHeight = body.style.height
     const prevFlex = body.style.flex
     body.style.height = '0px'
@@ -233,7 +234,7 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     const intrinsic = body.scrollHeight
     body.style.height = prevHeight
     body.style.flex = prevFlex
-    const needed = head.offsetHeight + intrinsic + 2
+    const needed = (head ? head.offsetHeight : 0) + intrinsic + 2
     // fitted cards may shrink below the normal 95-row floor, all the way down to
     // just the header when the body is empty; minH follows so gridstack won't clamp
     const rows = Math.ceil((needed + GRID_MARGIN * 2) / GRID_CELL)
@@ -320,6 +321,11 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
   else if (mode === 'posters') bodyClass.push('ra-mode')
   else if (mode === 'ticker') bodyClass.push('ticker')
   if (fit) bodyClass.push('fit')
+  // a hidden header leaves the DOM entirely outside edit mode, so nothing of it
+  // (title, count, action button, edit buttons) can paint; editing brings it
+  // back as the drag handle and the way into the settings
+  const headerShown = !hideHeader || editMode
+  if (!headerShown) bodyClass.push('headless')
 
   // fit-to-content re-measures whenever data, mode, settings, or the toggle
   // change, and on edit mode, which brings a hidden header back
@@ -332,7 +338,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
 
   return (
     <CardIdContext.Provider value={cardId}>
-      <div className={'widget-head drag-handle' + (hideHeader ? ' head-hidden' : '')}>
+      {headerShown ? <div className={'widget-head drag-handle' + (hideHeader ? ' head-hidden' : '')}>
         <span className="widget-title">{title}</span>
         <span className="widget-count">{card.Count ? <card.Count /> : null}</span>
         <span className="widget-spacer" />
@@ -354,7 +360,7 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
           onClick={() => { board.removeItem(cardId); notify(base === cardId ? 'Card removed, bring it back in Settings → Cards' : 'Card removed') }}>
           <X />
         </button>
-      </div>
+      </div> : null}
       <div className={bodyClass.join(' ')} data-widget-body={cardId}>
         <card.Body />
       </div>

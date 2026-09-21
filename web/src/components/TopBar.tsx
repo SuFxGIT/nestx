@@ -10,7 +10,7 @@ import {
 } from '@/lib/store'
 import { CARDS, MANAGED_CARDS, baseCardId, placeCard } from '@/dashboard/cards'
 import { SearchForm } from '@/components/anatomy'
-import { WordmarkSvg } from '@/lib/icons'
+import { Wordmark } from '@/lib/icons'
 
 // The + button beside Edit dashboard: pick a card, it lands on the current tab.
 // A card already on the tab can be added again: the copy gets its own id and
@@ -180,7 +180,7 @@ export function TopBar() {
   return (
     <header className={'topbar' + (peek ? ' peek' : '') + (editing ? ' editing' : '')} style={style}>
       <div className="topbar-left">
-        <a className="wordmark" href="#/" aria-label="Nest X dashboard"><WordmarkSvg /></a>
+        <a className="wordmark" href="#/" aria-label="Nest X dashboard"><Wordmark /></a>
         <Greeting />
       </div>
       <div className="topwidgets-center" id="tw-center">

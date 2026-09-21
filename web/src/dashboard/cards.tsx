@@ -371,9 +371,14 @@ function DownloadsCount() {
   const entry = useEntry('downloads')
   if (!entry || !entry.ok || !entry.data.items.length) return null
   const { items, speedKbps, paused } = entry.data
+  // queue totals come from SABnzbd itself; an older server hands only the slots
+  const count: number = entry.data.count || items.length
+  const leftMb: number = entry.data.leftMb ?? items.reduce((sum: number, i: any) => sum + (i.leftMb || 0), 0)
+  const totalMb: number = entry.data.totalMb ?? items.reduce((sum: number, i: any) => sum + (i.sizeMb || 0), 0)
   return (
     <>
-      {items.length} in queue
+      {count} in queue
+      {leftMb > 0 ? <Chip title={`${formatSizeMb(leftMb)} of ${formatSizeMb(totalMb)} still to download`}>{formatSizeMb(leftMb)} left</Chip> : null}
       {paused ? <Chip tone="warn">Paused</Chip> : speedKbps ? <Chip tone="good">{(speedKbps / 1024).toFixed(1)} MB/s</Chip> : null}
     </>
   )

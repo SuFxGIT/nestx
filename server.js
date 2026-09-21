@@ -1483,6 +1483,10 @@ const TASKS = {
           timeleft: s.timeleft || null,
           category: s.cat && s.cat !== '*' ? s.cat : null,
         })),
+        // queue-level totals: the header sums the whole queue, not just the slots
+        count: Number(q.noofslots_total) || (q.slots || []).length,
+        leftMb: Number(q.mbleft) || 0,
+        totalMb: Number(q.mb) || 0,
         speedKbps: Number(q.kbpersec) || 0,
         paused: !!q.paused,
       };
