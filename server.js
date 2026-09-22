@@ -92,6 +92,7 @@ function loadConfig() {
   }
   migrateThemeAppearance(cfg);
   if (!cfg.appearance.grid) cfg.appearance.grid = sanitizeGridPrefs(null);
+  if (!cfg.appearance.progress) cfg.appearance.progress = sanitizeProgressLook(null);
   if (!Array.isArray(cfg.dashboards) || !cfg.dashboards.length) {
     // legacy single-dashboard configs: normalize the flat layout before wrapping it
     if (!Array.isArray(cfg.layout)) cfg.layout = [];
@@ -402,6 +403,28 @@ function themeDefaults(themeId) {
 
 function isHexColor(v) {
   return typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v);
+}
+
+// How every progress bar on every card looks. Global, not per theme, like the
+// grid prefs: bars are theme-independent by design. Mirrored in
+// web/src/lib/store.ts, keep the two in sync.
+const PROGRESS_STYLES = ['pill', 'rect', 'dashed', 'fill'];
+const PROGRESS_THICKNESS = ['thin', 'regular', 'thick'];
+const PROGRESS_COLORS = ['vibrant', 'greens', 'blues', 'accent', 'neutral', 'custom'];
+const DEFAULT_PROGRESS_LOOK = { style: 'pill', thickness: 'regular', color: 'vibrant', customColor: '#6ea8f7', opacity: 100, glow: false };
+
+function sanitizeProgressLook(p) {
+  if (!p || typeof p !== 'object') p = {};
+  const d = DEFAULT_PROGRESS_LOOK;
+  const opacity = Math.round(Number(p.opacity));
+  return {
+    style: PROGRESS_STYLES.includes(p.style) ? p.style : d.style,
+    thickness: PROGRESS_THICKNESS.includes(p.thickness) ? p.thickness : d.thickness,
+    color: PROGRESS_COLORS.includes(p.color) ? p.color : d.color,
+    customColor: isHexColor(p.customColor) ? p.customColor : d.customColor,
+    opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(10, opacity)) : d.opacity,
+    glow: p.glow === true,
+  };
 }
 
 function sanitizeBackground(b, themeId) {
@@ -2467,6 +2490,10 @@ app.post('/api/config', async (req, res) => {
       byTheme: sanitizeThemeAppearance(byTheme, cfg.appearance.byTheme),
       grid: sanitizeGridPrefs(
         body.appearance.grid !== undefined ? body.appearance.grid : cfg.appearance.grid
+      ),
+      // same fallback: a writer that never heard of the bar look keeps what is stored
+      progress: sanitizeProgressLook(
+        body.appearance.progress !== undefined ? body.appearance.progress : cfg.appearance.progress
       ),
     };
     rescaleDashboards(cfg, prevColumns, cfg.appearance.grid.columns);

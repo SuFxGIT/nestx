@@ -729,19 +729,23 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 }
 
 /* Big progress bar; the fill's color is set inline per-stream, driven by progress.
-   The track uses the page ground so it stays visible on row surfaces. */
+   The track uses the page ground so it stays visible on row surfaces.
+   Height, radius and fill opacity are the --nx-pb-* variables applyProgressLook()
+   sets from Settings, Appearance, Progress bars; the fallbacks are the stock look. */
 .progressbar {
+  --pb-track: var(--nx-bg);
   position: relative;
-  height: 16px;
-  border-radius: 999px;
-  background: var(--nx-bg);
+  height: var(--nx-pb-h, 16px);
+  border-radius: var(--nx-pb-radius, 999px);
+  background: var(--pb-track);
   box-shadow: inset 0 0 0 1px var(--nx-line-soft);
   overflow: hidden;
 }
 
 .progressbar .fill {
   height: 100%;
-  border-radius: 999px;
+  border-radius: inherit;
+  opacity: var(--nx-pb-alpha, 1);
   transition: width 0.6s ease, background-color 0.6s ease;
 }
 
@@ -757,7 +761,46 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   color: var(--nx-muted);
 }
 
-.paused .progressbar .fill { opacity: 0.4; box-shadow: none !important; }
+.paused .progressbar .fill { opacity: calc(var(--nx-pb-alpha, 1) * 0.4); box-shadow: none !important; }
+
+/* Dashed style: the track and the fill are cut into segments by the same mask,
+   so the gaps show the row surface through; the percent label is left whole. */
+:root[data-pb-style="dashed"] .progressbar { background: transparent; box-shadow: none; }
+:root[data-pb-style="dashed"] .progressbar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--pb-track);
+}
+:root[data-pb-style="dashed"] .progressbar .fill { position: relative; }
+:root[data-pb-style="dashed"] .progressbar::before,
+:root[data-pb-style="dashed"] .progressbar .fill {
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 11px);
+  mask: repeating-linear-gradient(90deg, #000 0 8px, transparent 8px 11px);
+}
+
+/* Fill style: the bar leaves the flow and paints across the whole row, under
+   its text and chips. Each row becomes its own stacking context so the bar's
+   negative z-index lands above the row surface, not behind it. Only surface
+   rows take part: the showcase overlay and the storage table keep a plain bar,
+   a band behind poster art or a borderless table row would look wrong. */
+:root[data-pb-style="fill"] :is(.wh-row, .stream, .widget-body > .c-row) { position: relative; isolation: isolate; }
+:root[data-pb-style="fill"] :is(.wh-row, .stream, .widget-body > .c-row) .progressbar {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  height: auto;
+  border-radius: inherit;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-pb-style="fill"] :is(.wh-row, .stream, .widget-body > .c-row) .progressbar .pct { display: none; }
+/* with the bar out of the sub line, its right-hand detail keeps its side */
+:root[data-pb-style="fill"] .wh-sub { justify-content: space-between; }
+:root[data-pb-style="fill"] .sy-row .wh-sub { display: flex; }
+
+/* Settings, Appearance, Progress bars: the color strip on each preset button */
+.ap-pb-swatch { display: block; height: 6px; width: 100%; border-radius: var(--nx-pb-radius, 999px); }
 
 .chips { display: flex; flex-wrap: nowrap; gap: 5px; justify-content: flex-end; overflow: hidden; flex: none; max-width: 70%; }
 
@@ -875,7 +918,7 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   white-space: nowrap;
 }
 
-.progressbar.slim { height: 6px; box-shadow: none; }
+.progressbar.slim { height: var(--nx-pb-h-slim, 6px); box-shadow: none; }
 
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 
@@ -1361,7 +1404,7 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   white-space: nowrap;
 }
 
-.sc-progress { margin-top: 3px; background: rgba(255, 255, 255, 0.22); box-shadow: none; }
+.sc-progress { margin-top: 3px; --pb-track: rgba(255, 255, 255, 0.22); box-shadow: none; }
 
 /* dashboard tab strip */
 

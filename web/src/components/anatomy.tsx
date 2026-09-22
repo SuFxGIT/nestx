@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import { NestSvg, SeerrIcon } from '@/lib/icons'
-import { progressColor, progressGlow, useStore, currentGeneral, getState, searchTarget } from '@/lib/store'
+import { progressFill, currentProgressLook, useStore, currentGeneral, getState, searchTarget } from '@/lib/store'
 
 export function Chip({ tone = '', icon, title, children, className }: { tone?: string; icon?: ReactNode; title?: string; children?: ReactNode; className?: string }) {
   return (
@@ -18,17 +18,21 @@ export function Chip({ tone = '', icon, title, children, className }: { tone?: s
 }
 
 // invert flips the color scale for usage bars, where a full bar is the bad end.
+// Shape, thickness and opacity come from the root variables applyProgressLook()
+// sets (Settings, Appearance, Progress bars); the color preset is read here since
+// it depends on this bar's own progress.
 export function ProgressBar({ progress, slim = false, glow = false, pct = false, invert = false, extraClass = '', title }: {
   progress: number; slim?: boolean; glow?: boolean; pct?: boolean; invert?: boolean; extraClass?: string; title?: string
 }) {
+  const look = useStore((s) => { s.config.appearance; s.appearancePreview; return currentProgressLook() })
   const p = Math.min(100, Math.max(0, progress))
-  const hueAt = invert ? 100 - p : p
+  const fill = progressFill(p, invert, look)
   return (
     <div
       className={'progressbar' + (slim ? ' slim' : '') + (extraClass ? ` ${extraClass}` : '')}
       role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} title={title}
     >
-      <div className="fill" style={{ width: `${p}%`, background: progressColor(hueAt), boxShadow: glow ? progressGlow(hueAt) : undefined }} />
+      <div className="fill" style={{ width: `${p}%`, background: fill.color, boxShadow: glow || look.glow ? fill.glow : undefined }} />
       {pct ? <span className="pct">{Math.round(p)}%</span> : null}
     </div>
   )

@@ -134,6 +134,30 @@ export const MEDIA_TYPE_LABELS: Record<string, string> = {
 }
 
 export const DEFAULT_GRID_PREFS = { compaction: 'vertical', resize: 'one', columns: GRID_COLUMNS, rowSnap: SNAP_STEP }
+
+// How every progress bar on every card looks. Global like the grid prefs: bars
+// are theme-independent by design. Mirrors DEFAULT_PROGRESS_LOOK in server.js.
+export const DEFAULT_PROGRESS_LOOK = { style: 'pill', thickness: 'regular', color: 'vibrant', customColor: '#6ea8f7', opacity: 100, glow: false }
+export const PROGRESS_STYLES = [
+  { id: 'pill', name: 'Pill' },
+  { id: 'rect', name: 'Rectangle' },
+  { id: 'dashed', name: 'Dashed' },
+  { id: 'fill', name: 'Fill' },
+]
+export const PROGRESS_THICKNESS = [
+  { id: 'thin', name: 'Thin' },
+  { id: 'regular', name: 'Regular' },
+  { id: 'thick', name: 'Thick' },
+]
+// swatch: the colors a preset runs through from empty to full, for the picker
+export const PROGRESS_COLORS = [
+  { id: 'vibrant', name: 'Vibrant', desc: 'Red through amber to green as it fills', swatch: ['hsl(8 85% 55%)', 'hsl(75 85% 55%)', 'hsl(142 85% 55%)'] },
+  { id: 'greens', name: 'Green shades', desc: 'Deep to bright green', swatch: ['hsl(142 45% 32%)', 'hsl(142 85% 54%)'] },
+  { id: 'blues', name: 'Blue shades', desc: 'Deep to bright blue', swatch: ['hsl(212 55% 40%)', 'hsl(212 85% 58%)'] },
+  { id: 'accent', name: 'Accent', desc: 'The theme accent', swatch: ['var(--nx-accent)', 'var(--nx-accent)'] },
+  { id: 'neutral', name: 'Neutral', desc: 'Quiet, matches the text', swatch: ['var(--nx-muted)', 'var(--nx-muted)'] },
+  { id: 'custom', name: 'Custom', desc: 'One color of your own', swatch: [] },
+]
 export const GRID_COLUMN_CHOICES = [10, 12, 14, 16, 20, 24]
 export const GRID_ROW_CHOICES = [10, 20, 40, 80]
 
@@ -153,7 +177,7 @@ type State = {
   // page can follow a slider drag or an open color picker before commit. Stamped
   // with the theme it belongs to, so a half-adjusted color cannot bleed into
   // another theme when the picker is switched mid-drag.
-  appearancePreview: { theme: string; background?: any; topbar?: any; card?: any } | null
+  appearancePreview: { theme: string; background?: any; topbar?: any; card?: any; progress?: any } | null
   // version, build commit, build date: reported by the server, never part of the saved config
   about: { version: string; build: string; builtAt: number | null } | null
 }
@@ -268,9 +292,13 @@ export function themeAppearance(theme?: string): { background: any; topbar: any;
   }
 }
 
-function livePreview(): { background?: any; topbar?: any; card?: any } {
+function livePreview(): { background?: any; topbar?: any; card?: any; progress?: any } {
   const preview = state.appearancePreview
   return preview && preview.theme === currentTheme() ? preview : {}
+}
+
+export function currentProgressLook(): any {
+  return { ...DEFAULT_PROGRESS_LOOK, ...(state.config.appearance.progress || {}), ...(livePreview().progress || {}) }
 }
 
 export function currentBackground(): any {
@@ -288,7 +316,7 @@ export function currentCardLook(): any {
 // Live preview while adjusting in Settings, Appearance: the patch wins over the
 // saved config everywhere (page background, topbar) until it is cleared by a
 // commit or by leaving the page. Pass null to drop the preview.
-export function previewAppearance(patch: { background?: any; topbar?: any; card?: any } | null) {
+export function previewAppearance(patch: { background?: any; topbar?: any; card?: any; progress?: any } | null) {
   if (patch === null) {
     if (!state.appearancePreview) return
     setState({ appearancePreview: null })
@@ -297,6 +325,7 @@ export function previewAppearance(patch: { background?: any; topbar?: any; card?
   }
   applyBackground()
   applyCardLook()
+  applyProgressLook()
 }
 
 export function currentGridPrefs(): any {
@@ -377,10 +406,27 @@ export function applyCardLook() {
   root.classList.toggle('card-blur', blur > 0)
 }
 
+// Same idea for the bars: shape, thickness and opacity are root variables plus
+// a data attribute the CSS branches on, so a setting change restyles every bar
+// at once. Color depends on each bar's own progress, so ProgressBar computes it.
+const PROGRESS_HEIGHTS: Record<string, [number, number]> = { thin: [12, 4], regular: [16, 6], thick: [20, 8] }
+
+export function applyProgressLook() {
+  const look = currentProgressLook()
+  const root = document.documentElement
+  const [big, slim] = PROGRESS_HEIGHTS[look.thickness] || PROGRESS_HEIGHTS.regular
+  root.style.setProperty('--nx-pb-alpha', String((Number(look.opacity) || 100) / 100))
+  root.style.setProperty('--nx-pb-h', `${big}px`)
+  root.style.setProperty('--nx-pb-h-slim', `${slim}px`)
+  root.style.setProperty('--nx-pb-radius', look.style === 'rect' || look.style === 'dashed' ? '0px' : '999px')
+  root.dataset.pbStyle = look.style
+}
+
 export function applyAppearanceSideEffects() {
   applyTheme(currentTheme())
   applyBackground()
   applyCardLook()
+  applyProgressLook()
   applyGeneral()
 }
 
@@ -403,6 +449,10 @@ async function saveSections(sections: Record<string, any>): Promise<boolean> {
 // key, so a grid tweak from a stale tab can never overwrite a background.
 export function saveAppearance(patch: any): Promise<boolean> {
   return saveSections({ appearance: patch })
+}
+
+export function saveProgressLook(patch: any): Promise<boolean> {
+  return saveAppearance({ progress: { ...currentProgressLook(), ...patch } })
 }
 
 // Scoped to the theme in view; the server keeps every other theme as stored.
@@ -575,6 +625,23 @@ export function progressColor(p: number): string {
 
 export function progressGlow(p: number): string {
   return `0 0 14px hsl(${progressHue(p)} 85% 55% / 0.35)`
+}
+
+// The fill color of one bar under the chosen preset. Only the vibrant scale
+// honors invert (a full usage bar reads red); a single-hue scale always brightens
+// as it fills, since a dim bar for high usage would read as low.
+export function progressFill(p: number, invert: boolean, look: any): { color: string; glow: string } {
+  const t = Math.min(100, Math.max(0, p)) / 100
+  let color: string
+  switch (look.color) {
+    case 'greens': color = `hsl(142 ${Math.round(45 + 40 * t)}% ${Math.round(32 + 22 * t)}%)`; break
+    case 'blues': color = `hsl(212 ${Math.round(55 + 30 * t)}% ${Math.round(40 + 18 * t)}%)`; break
+    case 'accent': color = 'var(--nx-accent)'; break
+    case 'neutral': color = 'var(--nx-muted)'; break
+    case 'custom': color = look.customColor || DEFAULT_PROGRESS_LOOK.customColor; break
+    default: color = progressColor(invert ? 100 - p : p)
+  }
+  return { color, glow: `0 0 14px color-mix(in srgb, ${color} 35%, transparent)` }
 }
 
 // Where a poster opens in Seerr: the media page when the TMDB id is known,

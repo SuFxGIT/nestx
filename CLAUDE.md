@@ -114,7 +114,13 @@ Two subsystems span both files; understand them before touching cards or setting
    `appearance.theme` and `appearance.grid` stay global, and one uploaded image file is
    shared by every theme. Clients post only the keys they changed: `saveThemeAppearance()`
    writes just the active theme's slot and the server merges per theme id, so a stale tab
-   saving grid prefs can never wipe a background.
+   saving grid prefs can never wipe a background. The progress bar look
+   (`appearance.progress`: style pill | rect | dashed | fill, thickness, color preset,
+   custom color, opacity, glow) is global like `grid`, sanitized by `sanitizeProgressLook`
+   with the same keep-what-is-stored fallback, and applied by `applyProgressLook()` through
+   `--nx-pb-*` root variables plus a `data-pb-style` root attribute the CSS branches on;
+   `ProgressBar` reads the color preset itself via `progressFill()`. Fill mode paints the
+   bar across the surface rows only (`.wh-row`, `.stream`, `.widget-body > .c-row`).
    A background's `dynamic` block (`enabled`, `source` bing | wallhaven | picsum, `category`
    for Wallhaven) makes the server fetch a picture into
    `data/dynamic-bg/<theme>.<ext>` (`refreshDynamicBackground`, run by the `dynamicBackground` task on its

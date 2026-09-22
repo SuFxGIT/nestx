@@ -13,7 +13,9 @@ import { Button } from '@/components/ui/button'
 import {
   useStore, setTheme, saveThemeAppearance, currentTheme, currentBackground, currentTopbar, currentCardLook,
   resolveBackground, previewAppearance, themeAppearance, themeBgDefaults, THEMES, DYNAMIC_SOURCES, WALLHAVEN_CATEGORIES, reloadConfig, notify,
+  currentProgressLook, saveProgressLook, PROGRESS_STYLES, PROGRESS_THICKNESS, PROGRESS_COLORS,
 } from '@/lib/store'
+import { Chip, CompactRow, ListRow, ProgressBar } from '@/components/anatomy'
 
 function ThemeSection() {
   const active = useStore((s) => { s.config.appearance; return currentTheme() })
@@ -399,6 +401,106 @@ function CardsSection() {
   )
 }
 
+// Real rows with real bars, so every knob (including Fill, which restyles the
+// row itself) shows on a page that has no cards of its own. One big bar with
+// its percent, one slim bar, and one usage bar so the vibrant scale's direction
+// reads.
+function ProgressPreview() {
+  return (
+    <div className="ap-preview" aria-hidden>
+      <div className="ap-card">
+        <div className="ap-card-body">
+          <ListRow fallbackChar="S" title="Severance · S02E03" subLeft="alice"
+            subCenter={<ProgressBar progress={62} pct />}
+            subRight={<span className="stream-time">36:12 / 58:20</span>} />
+          <ListRow fallbackChar="D" title="Dune: Part Two" titleRight={<Chip>Downloading</Chip>} subLeft="9.4 GB of 41 GB"
+            subCenter={<ProgressBar progress={24} slim />}
+            subRight={<Chip>12m</Chip>} />
+          <div className="stream compact">
+            <CompactRow primary="Memory" badges={<span className="c-pct">91%</span>} />
+            <ProgressBar progress={91} slim invert />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function progressSwatch(preset: { id: string; swatch: string[] }, look: any): string {
+  if (preset.id === 'custom') return look.customColor
+  return `linear-gradient(90deg, ${preset.swatch.join(', ')})`
+}
+
+function ProgressSection() {
+  const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentProgressLook() })
+  const commit = (patch: any) => saveProgressLook(patch)
+
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle>Progress bars</CardTitle>
+        <CardDescription>One look for every bar on every card.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap gap-6">
+          <Field className="w-fit">
+            <FieldLabel>Style</FieldLabel>
+            <ToggleGroup variant="outline" size="sm" value={[cur.style]} onValueChange={(v: any[]) => { if (v[0]) commit({ style: v[0] }) }}>
+              {PROGRESS_STYLES.map((s) => <ToggleGroupItem key={s.id} value={s.id}>{s.name}</ToggleGroupItem>)}
+            </ToggleGroup>
+          </Field>
+          <Field className="w-fit">
+            <FieldLabel>Thickness</FieldLabel>
+            <ToggleGroup variant="outline" size="sm" value={[cur.thickness]} onValueChange={(v: any[]) => { if (v[0]) commit({ thickness: v[0] }) }}>
+              {PROGRESS_THICKNESS.map((t) => <ToggleGroupItem key={t.id} value={t.id}>{t.name}</ToggleGroupItem>)}
+            </ToggleGroup>
+          </Field>
+        </div>
+        <Field>
+          <FieldLabel>Color</FieldLabel>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+            {PROGRESS_COLORS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={c.id === cur.color}
+                className={cn(
+                  'flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors',
+                  c.id === cur.color ? 'border-primary ring-primary/30 ring-2' : 'hover:border-input',
+                )}
+                onClick={() => commit({ color: c.id })}
+              >
+                <div className="text-[13px] font-medium">{c.name}</div>
+                <div className="text-muted-foreground text-xs">{c.desc}</div>
+                <span className="ap-pb-swatch" style={{ background: progressSwatch(c, cur) }} />
+              </button>
+            ))}
+          </div>
+        </Field>
+        {cur.color === 'custom' && (
+          <ColorSwatchInput id="pb-color" label="Custom color" value={cur.customColor} onCommit={(v) => commit({ customColor: v })}
+            onPreview={(v) => previewAppearance({ progress: { ...cur, customColor: v } })} />
+        )}
+        <Field>
+          <FieldLabel>Opacity <span className="text-muted-foreground font-mono text-xs">{num(cur.opacity, 100)}%</span></FieldLabel>
+          <Slider min={10} max={100} step={1} value={num(cur.opacity, 100)}
+            onValueChange={(v: any) => previewAppearance({ progress: { ...cur, opacity: scalar(v) } })}
+            onValueCommitted={(v: any) => commit({ opacity: scalar(v) })} />
+          <FieldDescription>Fill reads best around 25 to 40%</FieldDescription>
+        </Field>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="text-[13px] font-medium">Glow</div>
+            <div className="text-muted-foreground text-xs">A soft halo in the bar's own color</div>
+          </div>
+          <Switch checked={!!cur.glow} onCheckedChange={(v: boolean) => commit({ glow: v })} />
+        </div>
+        <ProgressPreview />
+      </CardContent>
+    </Card>
+  )
+}
+
 export function AppearanceTab() {
   // leaving the tab drops any half-adjusted preview back to the saved look
   useEffect(() => () => previewAppearance(null), [])
@@ -410,6 +512,7 @@ export function AppearanceTab() {
         <div className="flex flex-col gap-4">
           <TopbarSection />
           <CardsSection />
+          <ProgressSection />
         </div>
       </div>
     </>
