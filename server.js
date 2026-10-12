@@ -773,20 +773,65 @@ function glancesHeaders(i) {
   return { Authorization: 'Basic ' + Buffer.from(`${user || 'glances'}:${pass}`).toString('base64') };
 }
 
-// One GET against a Glances 4 plugin. A 400 means the plugin is disabled in
-// Glances, which is a null here rather than a failure; 404 is Glances 3.
-async function glancesGet(i, plugin, timeoutMs) {
-  const { res, json } = await request(`${glancesBase(i.url)}/api/4/${plugin}`, { headers: glancesHeaders(i), timeoutMs });
+// Glances 4 serves /api/4. Glances 5 moved to /api/5, swapped /status for
+// /version, wraps list plugins in { data }, and puts the per-second rates back
+// on the base field names (bytes_recv, read_bytes). The API is probed once per
+// base URL and the v5 answers are reshaped to the v4 form the pollers read.
+const glancesApis = new Map();
+
+async function glancesApi(i, timeoutMs) {
+  const base = glancesBase(i.url);
+  if (glancesApis.has(base)) return glancesApis.get(base);
+  const headers = glancesHeaders(i);
+  // a 401 still proves the route exists; glancesGet reports the bad login
+  const probe = async (path) => {
+    const { res, json } = await request(`${base}${path}`, { headers, timeoutMs });
+    return res.status === 404 ? null : { res, json };
+  };
+  let api = null;
+  const v4 = await probe('/api/4/status');
+  if (v4) api = { base, v: 4, res: v4.res, version: v4.json && v4.json.version };
+  else {
+    const v5 = await probe('/api/5/version');
+    if (v5) api = { base, v: 5, res: v5.res, version: v5.json && v5.json.version };
+    else if (await probe('/api/3/status')) fail('Glances 3 detected, NestX needs Glances 4 or newer, update the container');
+    else fail('Reached the host, but it does not answer like Glances (check the port)');
+  }
+  if (api.res.ok) glancesApis.set(base, api);
+  return api;
+}
+
+function glancesFromV5(plugin, json) {
+  const out = json && typeof json === 'object' && Array.isArray(json.data) ? json.data : json;
+  if (!Array.isArray(out)) return out;
+  if (plugin === 'network') {
+    return out.map((n) => ({ ...n, bytes_recv_rate_per_sec: n.bytes_recv, bytes_sent_rate_per_sec: n.bytes_sent, speed: (Number(n.bytes_speed_rate_per_sec) || 0) * 8 }));
+  }
+  if (plugin === 'diskio') {
+    return out.map((d) => ({ ...d, read_bytes_rate_per_sec: d.read_bytes, write_bytes_rate_per_sec: d.write_bytes }));
+  }
+  return out;
+}
+
+// One GET against a Glances plugin. A 400 means the plugin is disabled in
+// Glances, which is a null here rather than a failure.
+async function glancesGet(i, plugin, timeoutMs, retried) {
+  const api = await glancesApi(i, timeoutMs);
+  const { res, json } = await request(`${api.base}/api/${api.v}/${plugin}`, { headers: glancesHeaders(i), timeoutMs });
   if (res.status === 401) {
     fail(i.username || i.apiKey
       ? 'The username or password was rejected'
       : 'Glances asks for a login, enter the username (default glances) and password');
   }
-  if (res.status === 404) fail('Glances 3 detected, NestX needs Glances 4, update the container');
-  if (res.status === 400) return null;
+  // the container changed major version under us: probe again once
+  if (res.status === 404 && !retried) {
+    glancesApis.delete(api.base);
+    return glancesGet(i, plugin, timeoutMs, true);
+  }
+  if (res.status === 400 || res.status === 404) return null;
   if (!res.ok) fail(`Glances answered HTTP ${res.status}`);
   if (json === null) fail('Reached the host, but it does not answer like Glances (check the port)');
-  return json;
+  return api.v >= 5 ? glancesFromV5(plugin, json) : json;
 }
 
 // "Unraid OS 7.3.2" rather than "Unraid OS 7.3.2 64bit / Linux 6.18.38-Unraid".
@@ -971,13 +1016,13 @@ const TESTERS = {
   },
 
   glances: async ({ url, apiKey, username }) => {
-    const { res, json } = await request(`${glancesBase(url)}/api/4/status`, { timeoutMs: TEST_TIMEOUT_MS });
-    if (res.status === 404) fail('Glances 3 detected, NestX needs Glances 4, update the container');
-    if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
-    if (!json || !json.version) fail('Reached the host, but it does not answer like Glances (check the port)');
-    // /status stays open even with a password set, so credentials are proven on a plugin
-    await glancesGet({ url, apiKey, username }, 'cpu', TEST_TIMEOUT_MS);
-    return { version: json.version, detail: username || apiKey ? 'password accepted' : null };
+    const i = { url, apiKey, username };
+    glancesApis.delete(glancesBase(url));
+    const api = await glancesApi(i, TEST_TIMEOUT_MS);
+    // /status and /version stay open even with a password set, so credentials are proven on a plugin
+    await glancesGet(i, 'cpu', TEST_TIMEOUT_MS);
+    if (!api.version) fail('Reached the host, but it does not answer like Glances (check the port)');
+    return { version: api.version, detail: username || apiKey ? 'password accepted' : null };
   },
 };
 

@@ -182,7 +182,7 @@ Settings → Integrations connects NestX to:
 | Speedtest Tracker | 2216 | `/api/healthcheck` + token check | health (its API exposes no version) |
 | Tautulli | 8181 | `/api/v2?cmd=get_tautulli_info` | version |
 | Unraid | 80 | `/graphql` info query | Unraid and API versions |
-| Glances | 61208 | `/api/4/status` + `/api/4/cpu` with the login | version (Glances 4 only) |
+| Glances | 61208 | `/api/4/status` or `/api/5/version`, then `cpu` with the login | version (Glances 4 or 5) |
 | TMDB | cloud | `/3/configuration` | key validity (v3 key or v4 token) |
 
 Connection tests run from the NestX server, not your browser, so there are no CORS issues ,
@@ -195,7 +195,7 @@ disks (parity included), and the parity check shows as its own metric. Create an
 under Settings → Management Access → API Keys with the Viewer role (Unraid 7.2+, or the
 Connect plugin on 6.12 and newer).
 
-Glances needs a little more than a URL: run it as Glances 4 in web mode (`-w`), give its
+Glances needs a little more than a URL: run it as Glances 4 or 5 in web mode (`-w`), give its
 container `network_mode: host` so it sees the host's interfaces, mount `/:/rootfs:ro` so it
 sees the host's disks and `/var/run/docker.sock` so it can report on containers, and add `[fs] allow=shfs` to
 `glances.conf`, without which Unraid's `/mnt/user` is hidden. A username and password are

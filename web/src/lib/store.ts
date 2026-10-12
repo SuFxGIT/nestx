@@ -46,7 +46,7 @@ export const SERVICES = [
   { id: 'unraid', name: 'Unraid', sub: 'Array, pools, parity', port: 80, color: '#f15a2c', keyLabel: 'API key (Viewer role)', group: 'system',
     hint: 'Create the key under Settings → Management Access → API Keys with the Viewer role. Needs Unraid 7.2+, or the Unraid Connect plugin on 6.12 and newer.' },
   { id: 'glances', name: 'Glances', sub: 'System stats', group: 'system', port: 61208, color: '#8fbf4f', keyLabel: 'Password (optional)', basicAuth: true,
-    hint: 'Needs Glances 4 in web mode (-w). Run its container with network_mode: host, mount /:/rootfs:ro and /var/run/docker.sock (for the container stats), and add [fs] allow=shfs to glances.conf so /mnt/user shows up.' },
+    hint: 'Needs Glances 4 or 5 in web mode (-w). Run its container with network_mode: host, mount /:/rootfs:ro and /var/run/docker.sock (for the container stats), and add [fs] allow=shfs to glances.conf so /mnt/user shows up.' },
   { id: 'tmdb', name: 'TMDB', sub: 'The Movie Database', group: 'cloud', color: '#01b4e4', keyLabel: 'API key or v4 token', fixedUrl: 'https://api.themoviedb.org/3',
     options: [
       { key: 'region', label: 'Region', fallback: 'US', select: true, hint: 'Films open on different dates in different countries; this picks whose dates the Recently released and Upcoming cards use.',
