@@ -1,4 +1,4 @@
-FROM node:20-alpine AS webbuild
+FROM node:24-alpine AS webbuild
 
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
@@ -6,7 +6,7 @@ RUN npm ci
 COPY web ./
 RUN npm run build
 
-FROM node:20-alpine
+FROM node:24-alpine
 
 WORKDIR /app
 
