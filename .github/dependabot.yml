@@ -13,6 +13,10 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    ignore:
+      # type definitions follow the Node major the image runs (node:24-alpine)
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
