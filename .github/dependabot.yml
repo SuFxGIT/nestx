@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # the root copy only serves the frozen legacy frontend in public/, which
+      # uses the gridstack 13 API (float); the real frontend's copy is in /web
+      - dependency-name: gridstack
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /web
     schedule:

@@ -129,7 +129,9 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       margin: GRID_MARGIN,
       column: columns,
       animate: true,
-      float: prefs.compaction === 'none',
+      // gridstack 14 replaced `float` with `mode`: 'float' leaves cards where they
+      // are dropped, 'top' packs them upward (vertical compaction)
+      mode: prefs.compaction === 'none' ? 'float' : 'top',
       resizable: { handles: prefs.resize === 'all' ? 'se,sw,ne,nw' : 'se' },
       staticGrid: !editMode,
       handle: '.drag-handle',
