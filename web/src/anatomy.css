@@ -551,8 +551,14 @@ body.nx-dragging { cursor: grabbing; }
 
 .widget-title { font-weight: 600; font-size: 13.5px; white-space: nowrap; }
 
+/* like .chips: whole chips that do not fit wrap onto a clipped second line */
 .widget-count {
   display: inline-flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  min-width: 0;
+  max-height: 21px;
+  overflow: hidden;
   align-items: center;
   gap: 5px;
   font-family: var(--nx-mono);
@@ -802,7 +808,13 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
 /* Settings, Appearance, Progress bars: the color strip on each preset button */
 .ap-pb-swatch { display: block; height: 6px; width: 100%; border-radius: var(--nx-pb-radius, 999px); }
 
-.chips { display: flex; flex-wrap: nowrap; gap: 5px; justify-content: flex-end; overflow: hidden; flex: none; max-width: 70%; }
+/* Chips that do not fit wrap onto a second line that is clipped away, so a
+   narrow card drops whole chips from the end instead of slicing the first one
+   (the play decision) at the left edge. The height is one chip line. */
+.chips {
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; justify-content: flex-end;
+  overflow: hidden; flex: 0 1 auto; min-width: 0; max-width: 70%; max-height: 21px;
+}
 
 .chip {
   font-family: var(--nx-mono);
