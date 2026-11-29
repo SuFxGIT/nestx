@@ -10,7 +10,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "express": "^4.22.3",
+    "express": "^5.3.0",
     "gridstack": "^13.0.2",
     "pino": "^10.3.1",
     "pino-pretty": "^13.1.3"
