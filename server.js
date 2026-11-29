@@ -109,8 +109,8 @@ app.use('/api', (req, res, next) => {
 
 app.use(express.json({ limit: '2mb' })); // bookmark icons travel as base64 data URIs
 
-// Express 4 does not catch a rejected promise from a route; every async
-// handler goes through this so a throw still answers with JSON.
+// Express 5 forwards a rejected promise from a route to the error handler on
+// its own; safe() stays so every async handler takes the same explicit path.
 function safe(handler) {
   return (req, res, next) => Promise.resolve().then(() => handler(req, res, next)).catch(next);
 }
@@ -2451,6 +2451,11 @@ function sniffImageExt(buf) {
   return null;
 }
 
+// Files NestX wrote itself under DATA_DIR. Express 5's send ignores a path
+// with any dotted segment by default (Express 4 only a dotted file name), so a
+// data dir such as ~/.config/nestx would otherwise answer 404.
+const SEND_OPTS = { dotfiles: 'allow' };
+
 const UPLOADED_BG_URL_RE = /^\/api\/background(\?v=\d+)?$/;
 
 app.post('/api/background', express.raw({ type: () => true, limit: '15mb' }), (req, res) => {
@@ -2493,7 +2498,7 @@ app.get('/api/background', (req, res) => {
     if (fs.existsSync(p)) {
       res.set('Content-Type', mime);
       res.set('Cache-Control', 'public, max-age=31536000, immutable');
-      return res.sendFile(p);
+      return res.sendFile(p, SEND_OPTS);
     }
   }
   res.status(404).json({ ok: false, error: 'No background image has been uploaded yet, upload one in Settings, Appearance' });
@@ -2653,7 +2658,7 @@ app.get('/api/background/dynamic/:theme', (req, res) => {
   if (!f) return res.status(404).json({ ok: false, error: 'No picture has been fetched for this theme yet, use New picture now' });
   res.set('Content-Type', f.mime);
   res.set('Cache-Control', 'public, max-age=31536000, immutable');
-  res.sendFile(f.file);
+  res.sendFile(f.file, SEND_OPTS);
 });
 
 app.post('/api/background/dynamic/refresh', safe(async (req, res) => {
@@ -2703,7 +2708,7 @@ app.get('/api/bookmark-icon/:id', (req, res) => {
     if (fs.existsSync(p)) {
       res.set('Content-Type', mime);
       res.set('Cache-Control', 'public, max-age=31536000, immutable');
-      return res.sendFile(p);
+      return res.sendFile(p, SEND_OPTS);
     }
   }
   res.status(404).json({ error: 'No icon uploaded for this bookmark, upload one in Settings, Dashboard' });
@@ -3162,7 +3167,13 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: err.friendly ? err.message : 'NestX hit an unexpected error, check the container logs' });
 });
 
-app.listen(PORT, () => {
+// Express 5 hands a listen error (EADDRINUSE, EACCES) to this callback
+// instead of throwing it, so fail loudly rather than log "up" on a dead port.
+app.listen(PORT, (err) => {
+  if (err) {
+    log.fatal({ err, port: Number(PORT) }, 'could not listen');
+    process.exit(1);
+  }
   log.info({ version: pkg.version, build: ABOUT.build, port: Number(PORT), dataDir: DATA_DIR, level: LOG_LEVEL, allowedHosts: ALLOWED_HOSTS.length ? ALLOWED_HOSTS : undefined }, 'NestX up');
   scheduleTasks();
 });
