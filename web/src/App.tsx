@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { TopBar } from '@/components/TopBar'
+import { BootState, StatusStrip } from '@/components/StatusStrip'
 import { DashboardPage } from '@/dashboard/DashboardPage'
 import { SettingsPage } from '@/settings/SettingsPage'
 import { registerBeacon } from '@/lib/layout'
@@ -18,10 +19,13 @@ export default function App() {
     registerBeacon()
   }, [])
 
+  if (!booted) return <BootState />
+
   return (
     <>
       <TopBar />
-      {booted ? (route === 'settings' ? <SettingsPage /> : <DashboardPage />) : null}
+      <StatusStrip />
+      {route === 'settings' ? <SettingsPage /> : <DashboardPage />}
     </>
   )
 }

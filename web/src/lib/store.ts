@@ -1,10 +1,5 @@
-import { useSyncExternalStore } from 'react'
-import { getConfig, getData, postConfig } from './api'
-
-// Toasts are deliberately not used, feedback stays inline in the UI.
-export function notify(message: string) {
-  console.info('[nestx]', message)
-}
+import { useLayoutEffect, useReducer, useRef, useSyncExternalStore } from 'react'
+import { ApiError, getConfig, getData, postConfig, runTask as runTaskApi } from './api'
 
 // ---------- constants (must match server.js) ----------
 
@@ -163,16 +158,25 @@ export const GRID_ROW_CHOICES = [10, 20, 40, 80]
 
 // ---------- reactive state ----------
 
+export type StatusTone = 'info' | 'ok' | 'error'
+
 type State = {
   config: any
+  // the task map from /api/data; each entry keeps its object identity across
+  // polls while its content is unchanged, so selectors can compare by Object.is
   data: any
   editMode: boolean
   route: 'dashboard' | 'settings'
   activeDashId: string | null
+  // true once a real config has been loaded; nothing saves before that
   booted: boolean
+  // the first config load failed and is being retried
+  bootFailed: boolean
   // true only after a /api/data fetch has actually failed; a null data map by
   // itself just means the first poll hasn't answered yet
   dataFailed: boolean
+  // when the data on screen last arrived, for the stale indicator
+  dataAt: number | null
   // transient, never saved: appearance values being adjusted right now, so the
   // page can follow a slider drag or an open color picker before commit. Stamped
   // with the theme it belongs to, so a half-adjusted color cannot bleed into
@@ -180,25 +184,34 @@ type State = {
   appearancePreview: { theme: string; background?: any; topbar?: any; card?: any; progress?: any } | null
   // version, build commit, build date: reported by the server, never part of the saved config
   about: { version: string; build: string; builtAt: number | null } | null
+  // the one inline status line under the top bar (aria-live)
+  status: { id: number; message: string; tone: StatusTone } | null
+  // bumped when the saved layout must be redrawn from the config (a failed save)
+  layoutEpoch: number
+  // a hash the user tried to leave Settings for while the save bar was dirty
+  leaveTarget: string | null
 }
 
 const state: State = {
-  config: { integrations: {}, tasks: {}, dashboards: [], bookmarks: [], cards: {}, widgets: {}, general: {}, appearance: {} },
+  config: { integrations: {}, tasks: {}, dashboards: [], bookmarks: [], cards: {}, widgets: {}, general: {}, appearance: {}, revs: {} },
   data: null,
   editMode: false,
   route: location.hash.startsWith('#/settings') ? 'settings' : 'dashboard',
   activeDashId: safeGet('nestx-dash'),
   booted: false,
+  bootFailed: false,
   dataFailed: false,
+  dataAt: null,
   appearancePreview: null,
   about: null,
+  status: null,
+  layoutEpoch: 0,
+  leaveTarget: null,
 }
 
 const listeners = new Set<() => void>()
-let version = 0
 
 function emit() {
-  version++
   for (const fn of listeners) fn()
 }
 
@@ -216,11 +229,58 @@ const subscribe = (cb: () => void) => {
   return () => { listeners.delete(cb) }
 }
 
-// The snapshot is a version counter (a stable primitive), so selectors are free
-// to return derived objects without tripping useSyncExternalStore's loop guard.
-export function useStore<T>(selector: (s: State) => T): T {
-  useSyncExternalStore(subscribe, () => version)
-  return selector(state)
+export function shallowEqual(a: any, b: any): boolean {
+  if (Object.is(a, b)) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  const ka = Object.keys(a)
+  if (ka.length !== Object.keys(b).length) return false
+  for (const k of ka) if (!Object.is(a[k], b[k])) return false
+  return true
+}
+
+// Selector hook: a component re-renders only when what it selects changes
+// (Object.is by default, or the given comparison), so a poll that touches one
+// task re-renders only the cards that read that task. Selectors may return
+// derived values; pass shallowEqual for small derived objects.
+export function useStore<T>(selector: (s: State) => T, isEqual: (a: T, b: T) => boolean = Object.is): T {
+  const [, force] = useReducer((c: number) => c + 1, 0)
+  const selected = selector(state)
+  const latest = useRef({ selector, selected, isEqual })
+  useLayoutEffect(() => {
+    latest.current = { selector, selected, isEqual }
+  })
+  useLayoutEffect(() => {
+    const check = () => {
+      const cur = latest.current
+      let next: T
+      try { next = cur.selector(state) } catch { force(); return }
+      if (!cur.isEqual(next, cur.selected)) force()
+    }
+    const unsub = subscribe(check)
+    // anything that changed between render and subscribe
+    check()
+    return unsub
+  }, [])
+  return selected
+}
+
+// Inline feedback, toasts are deliberately not used: one status line under
+// the top bar, read out by screen readers. Errors stay until replaced or
+// dismissed, everything else clears itself.
+let statusSeq = 0
+let statusTimer: any = null
+export function notify(message: string, tone: StatusTone = 'info') {
+  clearTimeout(statusTimer)
+  const id = ++statusSeq
+  setState({ status: { id, message, tone } })
+  if (tone !== 'error') {
+    statusTimer = setTimeout(() => { if (state.status?.id === id) setState({ status: null }) }, 6000)
+  }
+}
+
+export function clearStatus() {
+  clearTimeout(statusTimer)
+  if (state.status) setState({ status: null })
 }
 
 function safeGet(key: string): string | null {
@@ -432,17 +492,70 @@ export function applyAppearanceSideEffects() {
 
 // ---------- saves ----------
 
-async function saveSections(sections: Record<string, any>): Promise<boolean> {
-  try {
-    const cfg = await postConfig(sections)
-    // the saved config takes over from any in-flight appearance preview
-    setState({ config: cfg, appearancePreview: null })
-    applyAppearanceSideEffects()
-    return true
-  } catch {
-    notify('Could not save, is the NestX server running?')
-    return false
+// Saves run one at a time, so each one is sent with the revisions the
+// previous answer handed back (C4), and a payload builder runs at send time,
+// on the config as the previous save left it.
+let saveChain: Promise<unknown> = Promise.resolve()
+let savesInFlight = 0
+
+export function saveInFlight(): boolean {
+  return savesInFlight > 0
+}
+
+type Sections = Record<string, any>
+
+function baseRevsFor(sections: Sections): Record<string, number> {
+  const revs = state.config.revs || {}
+  const out: Record<string, number> = {}
+  for (const key of Object.keys(sections)) if (typeof revs[key] === 'number') out[key] = revs[key]
+  return out
+}
+
+// The server never sends a key back (C3), and the about block is not config.
+function adoptConfig(raw: any) {
+  const { about, ...cfg } = raw || {}
+  if (!cfg.revs) cfg.revs = {}
+  return { cfg, about: about || null }
+}
+
+// Posts the sections and answers { ok, error }. On a conflict the latest
+// config is loaded first, so the screen shows what is really saved.
+export function commitSections(sections: Sections | (() => Sections)): Promise<{ ok: boolean; error?: string; conflict?: boolean }> {
+  savesInFlight++
+  const run = async () => {
+    try {
+      if (!state.booted) {
+        const error = 'Not saved, the settings have not loaded yet, wait a moment and try again'
+        notify(error, 'error')
+        return { ok: false, error }
+      }
+      const body = typeof sections === 'function' ? sections() : sections
+      const raw = await postConfig(body, baseRevsFor(body))
+      const { cfg } = adoptConfig(raw)
+      // the saved config takes over from any in-flight appearance preview
+      setState({ config: cfg, appearancePreview: null })
+      applyAppearanceSideEffects()
+      return { ok: true }
+    } catch (e) {
+      const err = e instanceof ApiError ? e : new ApiError('Not saved, reload the page and try again', 0)
+      if (err.status === 409) {
+        await reloadConfig()
+        notify(err.message, 'error')
+        return { ok: false, error: err.message, conflict: true }
+      }
+      notify(err.message, 'error')
+      return { ok: false, error: err.message }
+    } finally {
+      savesInFlight--
+    }
   }
+  const p = saveChain.then(run, run)
+  saveChain = p
+  return p
+}
+
+async function saveSections(sections: Sections | (() => Sections)): Promise<boolean> {
+  return (await commitSections(sections)).ok
 }
 
 // Only the keys being changed go over the wire: the server merges appearance per
@@ -452,12 +565,12 @@ export function saveAppearance(patch: any): Promise<boolean> {
 }
 
 export function saveProgressLook(patch: any): Promise<boolean> {
-  return saveAppearance({ progress: { ...currentProgressLook(), ...patch } })
+  return saveSections(() => ({ appearance: { progress: { ...currentProgressLook(), ...patch } } }))
 }
 
 // Scoped to the theme in view; the server keeps every other theme as stored.
 export function saveThemeAppearance(patch: any): Promise<boolean> {
-  return saveSections({ appearance: { byTheme: { [currentTheme()]: { ...themeAppearance(), ...patch } } } })
+  return saveSections(() => ({ appearance: { byTheme: { [currentTheme()]: { ...themeAppearance(), ...patch } } } }))
 }
 
 // The theme swap is applied locally first so the background, top bar and card
@@ -465,10 +578,11 @@ export function saveThemeAppearance(patch: any): Promise<boolean> {
 export async function setTheme(id: string): Promise<boolean> {
   const previous = currentTheme()
   if (id === previous) return true
+  if (!state.booted) return false
   setState({ config: { ...state.config, appearance: { ...state.config.appearance, theme: id } }, appearancePreview: null })
   applyAppearanceSideEffects()
   const ok = await saveAppearance({ theme: id })
-  if (!ok) {
+  if (!ok && currentTheme() === id) {
     setState({ config: { ...state.config, appearance: { ...state.config.appearance, theme: previous } } })
     applyAppearanceSideEffects()
   }
@@ -476,20 +590,22 @@ export async function setTheme(id: string): Promise<boolean> {
 }
 
 export function saveGeneral(patch: any): Promise<boolean> {
-  return saveSections({ general: { ...currentGeneral(), ...patch } })
+  return saveSections(() => ({ general: { ...currentGeneral(), ...patch } }))
 }
 
 export function saveCardSettings(cardId: string, patch: any): Promise<boolean> {
-  return saveSections({
+  return saveSections(() => ({
     cards: { ...state.config.cards, [cardId]: { ...(state.config.cards[cardId] || {}), ...patch } },
-  })
+  }))
 }
 
 // Deleting an instanced card (web pages) also drops its settings entry.
 export function deleteCardSettings(cardId: string): Promise<boolean> {
-  const cards = { ...state.config.cards }
-  delete cards[cardId]
-  return saveSections({ cards })
+  return saveSections(() => {
+    const cards = { ...state.config.cards }
+    delete cards[cardId]
+    return { cards }
+  })
 }
 
 export function saveDashboards(dashboards: any[], bookmarks?: any[]): Promise<boolean> {
@@ -500,6 +616,19 @@ export function saveDashboards(dashboards: any[], bookmarks?: any[]): Promise<bo
 
 export function saveDraftSections(sections: Record<string, any>): Promise<boolean> {
   return saveSections(sections)
+}
+
+// Some non-config endpoints (background upload, dynamic refresh) change the
+// config themselves and answer with the new revisions; adopting them keeps
+// the next save from claiming a stale revision.
+export function adoptRevs(revs: any) {
+  if (!revs || typeof revs !== 'object') return
+  setState({ config: { ...state.config, revs: { ...(state.config.revs || {}), ...revs } } })
+}
+
+// The revisions a pagehide save should claim, for layout.ts.
+export function currentRevsFor(keys: string[]): Record<string, number> {
+  return baseRevsFor(Object.fromEntries(keys.map((k) => [k, true])))
 }
 
 // ---------- layout placement ----------
@@ -530,13 +659,40 @@ export function formatClock(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`
 }
 
-export function formatAgo(ts: number): string {
-  if (!ts) return ''
-  const secs = Math.max(0, Math.round((Date.now() - ts) / 1000))
-  if (secs < 60) return `${secs}s ago`
-  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
-  if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`
-  return `${Math.floor(secs / 86400)}d ago`
+// Date-only values (C6) arrive as YYYY-MM-DD and mean that calendar day where
+// the viewer is, so they are read as local midnight, never through Date.parse
+// (which reads them as UTC and can land on the previous day).
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
+
+export function toTime(v: any): number {
+  if (v == null || v === '') return 0
+  if (typeof v === 'number') return v
+  const s = String(v)
+  const m = DATE_ONLY.exec(s)
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime()
+  const t = Date.parse(s)
+  return Number.isNaN(t) ? 0 : t
+}
+
+export function isDateOnly(v: any): boolean {
+  return typeof v === 'string' && DATE_ONLY.test(v)
+}
+
+export function formatAgo(ts: number | string): string {
+  const t = toTime(ts)
+  if (!t) return ''
+  const diff = Math.round((Date.now() - t) / 1000)
+  if (diff < 0) {
+    const ahead = -diff
+    if (ahead < 60) return 'just now'
+    if (ahead < 3600) return `in ${Math.floor(ahead / 60)}m`
+    if (ahead < 86400) return `in ${Math.floor(ahead / 3600)}h`
+    return `in ${Math.floor(ahead / 86400)}d`
+  }
+  if (diff < 60) return `${diff}s ago`
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
+  return `${Math.floor(diff / 86400)}d ago`
 }
 
 export function intervalLabel(secs: number): string {
@@ -555,6 +711,7 @@ export function formatWatchTime(seconds: number): string {
   const h = Math.floor(seconds / 3600)
   if (h >= 48) return `${Math.floor(h / 24)}d ${h % 24}h`
   if (h >= 1) return `${h}h ${Math.floor((seconds % 3600) / 60)}m`
+  if (!(seconds > 0)) return '0m'
   return `${Math.max(1, Math.floor(seconds / 60))}m`
 }
 
@@ -675,57 +832,241 @@ export function weatherEmoji(code: number, isDay: boolean): string {
   return '🌡️'
 }
 
+// ---------- one-column (phone) layout ----------
+
+// gridstack drops to one column at this window width (GridBoard breakpoints);
+// layouts are never edited or saved in that squashed view
+export const ONE_COLUMN_MAX = 720
+const narrowQuery = typeof matchMedia === 'function' ? matchMedia(`(max-width: ${ONE_COLUMN_MAX}px)`) : null
+
+export function isNarrow(): boolean {
+  return !!narrowQuery?.matches
+}
+
+export function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      if (!narrowQuery) return () => {}
+      narrowQuery.addEventListener('change', cb)
+      return () => narrowQuery.removeEventListener('change', cb)
+    },
+    isNarrow,
+  )
+}
+
+narrowQuery?.addEventListener('change', () => {
+  if (isNarrow() && state.editMode) {
+    setState({ editMode: false })
+    notify('Layout edits need a wider window')
+  }
+})
+
+// ---------- task data ----------
+
+// Per task, the JSON last seen and the entry object it produced; an entry
+// whose JSON did not change keeps its old object, so nothing that reads it
+// re-renders. The data block is shared on its own too, so a new run with the
+// same result (only fetchedAt and stats moved) leaves card bodies alone.
+const taskJson: Record<string, string> = {}
+const taskDataJson: Record<string, string> = {}
+
+function shareEntry(id: string, next: any, prev: any): any {
+  if (!next || typeof next !== 'object') return next
+  const json = JSON.stringify(next)
+  if (prev && taskJson[id] === json) return prev
+  taskJson[id] = json
+  const dataJson = JSON.stringify([next.ok, next.error ?? null, next.data ?? null])
+  if (prev && taskDataJson[id] === dataJson && 'data' in prev) {
+    taskDataJson[id] = dataJson
+    return { ...next, data: prev.data }
+  }
+  taskDataJson[id] = dataJson
+  return next
+}
+
+function mergeTasks(incoming: Record<string, any>): any {
+  const prev = state.data || {}
+  let changed = !state.data
+  const out: Record<string, any> = {}
+  for (const [id, entry] of Object.entries(incoming || {})) {
+    const old = prev[id]
+    // a result written locally (a refresh button, an action) is newer than
+    // what a poll that started earlier can bring back
+    if (old && entry && old.fetchedAt && entry.fetchedAt && entry.fetchedAt < old.fetchedAt) {
+      out[id] = old
+      continue
+    }
+    out[id] = shareEntry(id, entry, old)
+    if (out[id] !== old) changed = true
+  }
+  if (!changed && Object.keys(prev).length !== Object.keys(out).length) changed = true
+  return changed ? out : state.data
+}
+
+// Writes one task's fresh result (from a run or an action response) into the
+// data map, keeping the schedule fields the result does not carry.
+export function setTaskEntry(id: string, entry: any) {
+  if (!entry || typeof entry !== 'object') return
+  const prev = state.data?.[id]
+  const merged = { ...(prev || {}), ...entry }
+  const shared = shareEntry(id, merged, prev)
+  if (shared !== prev) setState({ data: { ...(state.data || {}), [id]: shared } })
+}
+
+// Runs a task now and shows its result at once.
+export async function runTaskNow(id: string): Promise<any> {
+  const r = await runTaskApi(id)
+  if (r && r.fetchedAt !== undefined) setTaskEntry(id, r)
+  refreshData()
+  return r
+}
+
 // ---------- boot & polling ----------
 
+const POLL_MS = 10000
 let pollTimer: any = null
+let polling = false
+let pollAgain = false
 
 // the last background-picture stamp per theme seen in the data poll; a new
 // one means the server swapped the file, and the config (which holds the
-// versioned URL) has to be re-read for the page to show it
+// versioned URL) has to be re-read for the page to show it. Only used with
+// a server that does not report revisions.
 let dynamicStamps = ''
 
-export async function refreshData() {
+function revsDiffer(remote: Record<string, number> | undefined): boolean {
+  if (!remote) return false
+  const local = state.config.revs || {}
+  return Object.keys(remote).some((k) => remote[k] !== local[k])
+}
+
+function schedulePoll(delay = POLL_MS) {
+  clearTimeout(pollTimer)
+  pollTimer = null
+  if (document.hidden) return
+  pollTimer = setTimeout(refreshData, delay)
+}
+
+// One poll at a time; asking while one is out queues exactly one more, so a
+// refresh after a run always sees the run's result.
+export async function refreshData(): Promise<void> {
+  if (polling) { pollAgain = true; return }
+  polling = true
+  clearTimeout(pollTimer)
   try {
-    const data = await getData()
-    setState({ data, dataFailed: false })
-    const themes = data?.dynamicBackground?.data?.themes
-    const stamps = themes ? Object.values(themes).map((t: any) => t.fetchedAt || 0).join(',') : ''
-    if (stamps !== dynamicStamps) {
-      const first = dynamicStamps === ''
-      dynamicStamps = stamps
-      if (!first) reloadConfig()
+    const raw = await getData()
+    const legacy = !(raw && raw.tasks && raw.revs)
+    const tasks = legacy ? raw : raw.tasks
+    const data = mergeTasks(tasks)
+    setState(data !== state.data || state.dataFailed || !state.dataAt
+      ? { data, dataFailed: false, dataAt: Date.now() }
+      : { dataAt: Date.now() })
+    if (!legacy) {
+      if (revsDiffer(raw.revs) && !saveInFlight()) reloadConfig()
+    } else {
+      const themes = tasks?.dynamicBackground?.data?.themes
+      const stamps = themes ? Object.values(themes).map((t: any) => t.fetchedAt || 0).join(',') : ''
+      if (stamps !== dynamicStamps) {
+        const first = dynamicStamps === ''
+        dynamicStamps = stamps
+        if (!first) reloadConfig()
+      }
     }
   } catch {
-    setState({ data: null, dataFailed: true })
+    // the last good data stays on screen, marked stale by the status strip
+    if (!state.dataFailed) setState({ dataFailed: true })
+  } finally {
+    polling = false
+    if (pollAgain) { pollAgain = false; refreshData() } else schedulePoll()
   }
 }
 
-// Re-reads the saved config, for changes the server made on its own (a
-// dynamic background it just fetched) and applies the look.
-export async function reloadConfig(): Promise<void> {
-  try {
-    const { about, ...cfg } = await getConfig()
-    setState({ config: cfg, about: about || state.about })
-    applyAppearanceSideEffects()
-  } catch {}
+let reloading: Promise<void> | null = null
+
+// Re-reads the saved config, for changes made somewhere else (another tab,
+// another device, the server itself) and applies the look.
+export function reloadConfig(): Promise<void> {
+  if (reloading) return reloading
+  reloading = (async () => {
+    try {
+      const { cfg, about } = adoptConfig(await getConfig())
+      setState({ config: cfg, about: about || state.about })
+      applyAppearanceSideEffects()
+    } catch {
+      // the poll marks the server unreachable; the config on screen stays
+    } finally {
+      reloading = null
+    }
+  })()
+  return reloading
 }
 
+// After a failed layout save: load what is really saved and redraw the grid from it.
+export async function resyncLayout() {
+  await reloadConfig()
+  setState({ layoutEpoch: state.layoutEpoch + 1 })
+}
+
+// ---------- leaving Settings with unsaved changes ----------
+
+let leaveGuard: (() => boolean) | null = null
+
+export function setLeaveGuard(fn: (() => boolean) | null) {
+  leaveGuard = fn
+}
+
+export function leaveSettings(target: string) {
+  leaveGuard = null
+  setState({ leaveTarget: null })
+  location.hash = target
+}
+
+function onHashChange(e: HashChangeEvent) {
+  const toSettings = location.hash.startsWith('#/settings')
+  if (state.route === 'settings' && !toSettings && leaveGuard && leaveGuard()) {
+    const target = location.hash || '#/'
+    history.replaceState(null, '', e.oldURL)
+    setState({ leaveTarget: target, editMode: false })
+    return
+  }
+  setState({
+    route: toSettings ? 'settings' : 'dashboard',
+    editMode: toSettings ? false : state.editMode,
+  })
+}
+
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+let bootStarted = false
+
+// Nothing is shown, and nothing can save, until a real config has loaded;
+// until then the page says so and keeps retrying with backoff.
 export async function boot() {
-  try {
-    const { about, ...cfg } = await getConfig()
-    state.config = cfg
-    state.about = about || null
-  } catch {}
+  if (bootStarted) return
+  bootStarted = true
+  window.addEventListener('hashchange', onHashChange)
+  document.addEventListener('visibilitychange', () => {
+    if (!state.booted) return
+    if (document.hidden) { clearTimeout(pollTimer); pollTimer = null }
+    else refreshData()
+  })
+  let delay = 1000
+  for (;;) {
+    try {
+      const { cfg, about } = adoptConfig(await getConfig())
+      state.config = cfg
+      state.about = about
+      break
+    } catch {
+      if (!state.bootFailed) setState({ bootFailed: true })
+      await sleep(delay)
+      delay = Math.min(delay * 2, 30000)
+    }
+  }
   state.activeDashId = safeGet('nestx-dash')
   applyAppearanceSideEffects()
-  setState({ booted: true })
+  setState({ booted: true, bootFailed: false })
   refreshData()
-  clearInterval(pollTimer)
-  pollTimer = setInterval(refreshData, 10000)
-  window.addEventListener('hashchange', () => {
-    setState({
-      route: location.hash.startsWith('#/settings') ? 'settings' : 'dashboard',
-      editMode: location.hash.startsWith('#/settings') ? false : state.editMode,
-    })
-  })
 }

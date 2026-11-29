@@ -7,18 +7,17 @@ import { Input } from '@/components/ui/input'
 import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Slider } from '@/components/ui/slider'
 import { AnimatedList, Chip, CompactRow, ListRow, PosterStrip, ProgressBar, CardStates, EmptyNest, SearchForm, SeerrLink } from '@/components/anatomy'
 import { AudioIcon, CcIcon, VideoIcon, PLATFORM_ICONS, platformKey } from '@/lib/icons'
 import { Film, Tv, Play, Pause, LoaderCircle, Music, Image as ImageIcon, Radio, Library as LibraryIcon, Star, Clapperboard, MonitorPlay, Disc3, Sparkles, Cpu, Thermometer, MemoryStick, HardDrive, Activity, Network, Clock, ListOrdered, ShieldCheck } from 'lucide-react'
-import { artUrl, dockerAction, downloadsAction, requestAction, runSpeedtest, runTask, testAllIndexers } from '@/lib/api'
+import { artUrl, dockerAction, downloadsAction, requestAction, runSpeedtest, testAllIndexers } from '@/lib/api'
 import { flushLayoutSave } from '@/lib/layout'
 import {
-  useStore, cardSetting, saveCardSettings, notify, refreshData, setState, getState,
+  useStore, cardSetting, saveCardSettings, notify, refreshData, setTaskEntry, toTime, isDateOnly, getState,
   formatAgo, formatWatchTime, formatClock, formatMbps, formatResolution, formatSizeMb, MEDIA_TYPE_LABELS, SERVICES,
-  formatBytes, formatBytesOf, formatRate, formatUptime, usageColor, usageTone, searchTarget, seerrLink,
+  formatBytes, formatBytesOf, formatRate, formatUptime, usageColor, usageTone, seerrLink,
   currentDashboards, saveDashboards, placeInLayout, uid, DEFAULT_CARD_SIZE,
 } from '@/lib/store'
 
@@ -144,7 +143,7 @@ function ActiveStreamsBody() {
                 <span className="c-pct">{Math.round(s.progress)}%</span>
               </>}
             />
-            <ProgressBar progress={s.progress} slim />
+            <ProgressBar progress={s.progress} slim label={`${s.title}, ${s.user}`} />
           </div>
         ))}
       </AnimatedList>
@@ -160,7 +159,7 @@ function ActiveStreamsBody() {
           title={s.mediaType === 'movie' && s.year ? `${s.title} (${s.year})` : s.title}
           titleRight={<div className="chips">{streamBadges(s)}</div>}
           subLeft={<>{s.user}<PlatformIcon s={s} /></>}
-          subCenter={<ProgressBar progress={s.progress} glow pct />}
+          subCenter={<ProgressBar progress={s.progress} glow pct label={`${s.title}, ${s.user}`} />}
           subRight={<span className="stream-time">{formatClock(s.viewOffsetMs)} / {formatClock(s.durationMs)}</span>}
         />
       ))}
@@ -174,7 +173,7 @@ function PosterTile({ thumb, title, sub, when, seerr, className }: { thumb: stri
   return (
     <div className={'ra-poster' + (className ? ` ${className}` : '')} title={`${title}${sub ? ' · ' + sub : ''}`}>
       {thumb
-        ? <img src={artUrl(thumb, 240, 360)} alt="" loading="lazy" draggable={false} />
+        ? <img src={artUrl(thumb, 240, 360)} alt={`${title}${sub ? `, ${sub}` : ''}, ${formatAgo(when)}`} loading="lazy" draggable={false} />
         : <div className="ra-noart">{(title || '?')[0]}</div>}
       <span className="ra-when">{formatAgo(when)}</span>
       <SeerrLink href={seerr || null} />
@@ -253,7 +252,7 @@ function WatchHistoryBody() {
           title={i.title}
           titleRight={decisionChip(i.transcodeDecision)}
           subLeft={i.user}
-          subCenter={<ProgressBar progress={i.percent} slim title={`${Math.round(i.percent)}% watched`} />}
+          subCenter={<ProgressBar progress={i.percent} slim title={`${Math.round(i.percent)}% watched`} label={`${i.title} watched`} />}
           subRight={agoChip(i.watchedAt)}
         />
       ))}
@@ -280,12 +279,13 @@ function RequestActions({ item }: { item: any }) {
     try {
       const resp = await requestAction(item.id, action)
       if (resp.ok) {
-        const s = getState()
-        if (s.data) setState({ data: { ...s.data, jellyRequests: { ...resp.task, interval: s.data.jellyRequests?.interval } } })
-        notify(action === 'approve' ? 'Request approved' : 'Request rejected')
+        setTaskEntry('jellyRequests', resp.task)
+        notify(action === 'approve' ? `${item.title} approved` : `${item.title} rejected`, 'ok')
       } else {
-        notify(resp.error || 'Could not update the request')
+        notify(`${item.title} not updated: ${resp.error || 'Seerr did not answer, check it in Settings → Integrations'}`, 'error')
       }
+    } catch {
+      notify(`${item.title} not updated, reload the page and try again`, 'error')
     } finally {
       setBusy(false)
     }
@@ -310,12 +310,27 @@ function JellyRequestsCount() {
   return <Chip tone="warn">{pending} pending</Chip>
 }
 
+// Touch screens have no hover: the first tap on a pending poster reveals its
+// approve/reject pair, a tap anywhere else hides it again.
+const NO_HOVER = typeof matchMedia === 'function' ? matchMedia('(hover: none)') : null
+
 function RequestPosterTile({ item, className }: { item: any; className?: string }) {
   const [tone, label] = REQUEST_BADGES[item.status] || REQUEST_BADGES.pending
+  const [revealed, setRevealed] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const pending = item.status === 'pending'
+  useEffect(() => {
+    if (!revealed) return
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setRevealed(false) }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [revealed])
+  const name = item.year ? `${item.title} (${item.year})` : item.title
   return (
-    <div className={'ra-poster' + (className ? ` ${className}` : '')} title={`${item.year ? `${item.title} (${item.year})` : item.title}${item.is4k ? ' · 4K' : ''} · ${item.user}`}>
+    <div ref={ref} className={'ra-poster' + (revealed ? ' revealed' : '') + (className ? ` ${className}` : '')} title={`${name}${item.is4k ? ' · 4K' : ''} · ${item.user}`}
+      onClick={() => { if (pending && NO_HOVER?.matches && !revealed) setRevealed(true) }}>
       {item.posterPath
-        ? <img src={`https://image.tmdb.org/t/p/w342${item.posterPath}`} alt="" loading="lazy" draggable={false} />
+        ? <img src={`https://image.tmdb.org/t/p/w342${item.posterPath}`} alt={`${name}${item.is4k ? ', 4K' : ''}, requested by ${item.user}, ${label}`} loading="lazy" draggable={false} />
         : <div className="ra-noart">{(item.title || '?')[0]}</div>}
       {item.is4k ? <span className="ra-4k">4K</span> : null}
       <span className={'ra-when' + (tone ? ` ${tone}` : '')}>{label}</span>
@@ -401,7 +416,7 @@ function DownloadsBody() {
             key={i.id}
             primary={i.name}
             primaryTitle={i.name}
-            center={<ProgressBar progress={i.percent} slim extraClass="dl-bar" title={`${Math.round(i.percent)}%`} />}
+            center={<ProgressBar progress={i.percent} slim extraClass="dl-bar" title={`${Math.round(i.percent)}%`} label={i.name} />}
             badges={<>
               <span className="c-pct">{Math.round(i.percent)}%</span>
               {i.timeleft ? <Chip>{i.timeleft}</Chip> : null}
@@ -419,7 +434,7 @@ function DownloadsBody() {
           title={i.name}
           titleRight={<Chip tone={DOWNLOAD_STATUS_TONE[i.status] || ''}>{i.status}</Chip>}
           subLeft={`${formatSizeMb(i.sizeMb - i.leftMb)} of ${formatSizeMb(i.sizeMb)}${i.category ? ` · ${i.category}` : ''}`}
-          subCenter={<ProgressBar progress={i.percent} slim title={`${Math.round(i.percent)}%`} />}
+          subCenter={<ProgressBar progress={i.percent} slim title={`${Math.round(i.percent)}%`} label={i.name} />}
           subRight={i.timeleft ? <Chip>{i.timeleft}</Chip> : null}
         />
       ))}
@@ -542,37 +557,57 @@ function useCalendarItems(cardId: string, entry: any): any[] {
     const show: Record<string, boolean> = { cinema: showCinema, digital: showDigital, physical: showPhysical }
     return all.filter((i) => {
       if (mediaFilter !== 'all' && i.mediaType !== mediaFilter) return false
+      const when = toTime(i.when)
+      // a date-only release (C6) is local midnight already, so it needs no slack
+      const slack = i.mediaType === 'movie' && !i.allDay ? DAY : 0
       return i.mediaType === 'movie'
-        ? show[i.release] !== false && i.when >= start - DAY && i.when <= end
-        : i.when >= start && i.when <= end
+        ? show[i.release] !== false && when >= start - slack && when <= end
+        : when >= start && when <= end
     }).slice(0, 60)
   }, [all, lookAhead, lookBehind, showCinema, showDigital, showPhysical, mediaFilter])
+}
+
+// "next 14 days", or "3 days back, 14 ahead" while look-behind is on
+function calendarRange(lookAhead: number, lookBehind: number): string {
+  return lookBehind > 0 ? `${lookBehind} days back, ${lookAhead} ahead` : `next ${lookAhead} days`
 }
 
 function CalendarCount() {
   const cardId = useCardId()
   const entry = useEntry('calendar')
-  const lookAhead = useStore((s) => cardSetting(cardId, 'lookAhead', 14))
+  const lookAhead = useStore(() => Number(cardSetting(cardId, 'lookAhead', 14)))
+  const lookBehind = useStore(() => Number(cardSetting(cardId, 'lookBehind', 0)))
   const items = useCalendarItems(cardId, entry)
   if (!entry || !entry.ok || !items.length) return null
-  return <>next {lookAhead} days</>
+  return <>{calendarRange(lookAhead, lookBehind)}</>
+}
+
+function timeChip(i: any, d: Date) {
+  // a date-only release has no time of day worth showing
+  if (i.allDay || isDateOnly(i.when)) return null
+  return <Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>
 }
 
 function CalendarBody() {
   const cardId = useCardId()
   const entry = useEntry('calendar')
-  const lookAhead = useStore((s) => cardSetting(cardId, 'lookAhead', 14))
+  const lookAhead = useStore(() => Number(cardSetting(cardId, 'lookAhead', 14)))
+  const lookBehind = useStore(() => Number(cardSetting(cardId, 'lookBehind', 0)))
   const mode = useStore((s) => cardSetting(cardId, 'viewMode', 'list'))
   const items = useCalendarItems(cardId, entry)
   const gate = CardStates({ entry, connectText: 'Connect Radarr or Sonarr to see upcoming releases.' })
   if (gate) return gate
-  if (!items.length) return <EmptyNest text={`Nothing scheduled in the next ${lookAhead} days`} />
+  if (!items.length) {
+    return <EmptyNest text={lookBehind > 0
+      ? `Nothing scheduled from ${lookBehind} days ago to ${lookAhead} days ahead`
+      : `Nothing scheduled in the next ${lookAhead} days`} />
+  }
   if (mode === 'compact') {
     return (
       <AnimatedList>
         {items.map((i) => {
-          const d = new Date(i.when)
-          const diff = calDayDiff(i.when)
+          const d = new Date(toTime(i.when))
+          const diff = calDayDiff(d.getTime())
           return (
             <CompactRow key={i.id} primary={i.title} primaryTitle={i.info || ''}
               lead={<Chip tone={i.mediaType === 'movie' ? 'film' : 'tv'} icon={i.mediaType === 'movie' ? <Film /> : <Tv />} title={i.mediaType === 'movie' ? 'Movie' : 'Series'}>{''}</Chip>}
@@ -583,7 +618,7 @@ function CalendarBody() {
                 {Math.abs(diff) <= 1
                   ? <Chip tone={diff === 0 ? 'warn' : ''}>{relDayLabel(diff)}</Chip>
                   : <Chip>{CAL_MONTHS[d.getMonth()]} {d.getDate()}</Chip>}
-                <Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>
+                {timeChip(i, d)}
               </>} />
           )
         })}
@@ -593,8 +628,8 @@ function CalendarBody() {
   return (
     <AnimatedList>
       {items.map((i) => {
-        const d = new Date(i.when)
-        const diff = calDayDiff(i.when)
+        const d = new Date(toTime(i.when))
+        const diff = calDayDiff(d.getTime())
         return (
           <ListRow
             key={i.id}
@@ -615,7 +650,7 @@ function CalendarBody() {
             subLeft={i.info}
             subRight={<>
               {Math.abs(diff) <= 1 ? <Chip tone={diff === 0 ? 'warn' : ''}>{relDayLabel(diff)}</Chip> : null}
-              <Chip>{d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</Chip>
+              {timeChip(i, d)}
             </>}
           />
         )
@@ -639,7 +674,8 @@ function IndexersCount() {
 }
 
 // "expires in 12d" from a VIP expiration date, toned by how close it is
-function expiryChip(ts: number | null) {
+function expiryChip(value: number | string | null) {
+  const ts = toTime(value)
   if (!ts) return null
   const days = Math.ceil((ts - Date.now()) / 86400000)
   const when = new Date(ts).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })
@@ -702,12 +738,13 @@ function DockerActions({ item }: { item: any }) {
     try {
       const resp = await dockerAction(item.id, action)
       if (resp.ok) {
-        const s = getState()
-        if (s.data) setState({ data: { ...s.data, docker: { ...resp.task, interval: s.data.docker?.interval } } })
-        notify(`${item.name}: ${action} sent`)
+        setTaskEntry('docker', resp.task)
+        notify(`${item.name}: ${action} sent`, 'ok')
       } else {
-        notify(resp.error || `Could not ${action} ${item.name}`)
+        notify(`${item.name} did not ${action}: ${resp.error || 'Docker did not answer, check the socket mount'}`, 'error')
       }
+    } catch {
+      notify(`${item.name} did not ${action}, reload the page and try again`, 'error')
     } finally {
       setBusy(false)
     }
@@ -770,9 +807,9 @@ function DockerBody() {
 // ---------- user stats ----------
 
 const USER_SORTS: Record<string, (a: any, b: any) => number> = {
-  plays: (a, b) => b.plays - a.plays,
-  duration: (a, b) => b.seconds - a.seconds,
-  name: (a, b) => a.name.localeCompare(b.name),
+  plays: (a, b) => (Number(b.plays) || 0) - (Number(a.plays) || 0),
+  duration: (a, b) => (Number(b.seconds) || 0) - (Number(a.seconds) || 0),
+  name: (a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')),
 }
 
 function UserStatsBody() {
@@ -873,8 +910,8 @@ function LibraryCells({ item }: { item: any }) {
 }
 
 const LIBRARY_SORTS: Record<string, (a: any, b: any) => number> = {
-  name: (a, b) => a.name.localeCompare(b.name),
-  count: (a, b) => b.count - a.count,
+  name: (a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')),
+  count: (a, b) => (Number(b.count) || 0) - (Number(a.count) || 0),
 }
 
 function LibraryStatsBody() {
@@ -949,8 +986,8 @@ function LibraryStatsSettings() {
 
 // ---------- poster showcase ----------
 
-function buildShowcaseSlides(data: any, pin: boolean): any[] | null {
-  if (pin && data?.activeStreams?.ok) {
+function buildShowcaseSlides(data: { activeStreams: any; calendar: any }, pin: boolean): any[] | null {
+  if (pin && data.activeStreams?.ok) {
     const sessions = data.activeStreams.data.sessions.filter((s: any) => s.thumb)
     if (sessions.length) {
       return sessions.map((s: any) => ({
@@ -962,15 +999,15 @@ function buildShowcaseSlides(data: any, pin: boolean): any[] | null {
       }))
     }
   }
-  const cal = data?.calendar
+  const cal = data.calendar
   if (!cal || !cal.ok) return null
   // the showcase spotlights what's coming; look-behind items stay on the calendar card
   const todayStart = new Date().setHours(0, 0, 0, 0)
-  return cal.data.items.filter((i: any) => i.poster && i.when >= todayStart).slice(0, 15).map((i: any) => ({
+  return cal.data.items.filter((i: any) => i.poster && toTime(i.when) >= todayStart).slice(0, 15).map((i: any) => ({
     key: i.id,
     poster: i.poster,
     title: i.title,
-    sub: `${i.premiere ? `${PREMIERE_LABELS[i.premiere]} · ` : ''}${i.info} · ${new Date(i.when).toLocaleDateString([], { month: 'short', day: 'numeric' })}`,
+    sub: `${i.premiere ? `${PREMIERE_LABELS[i.premiere]} · ` : ''}${i.info} · ${new Date(toTime(i.when)).toLocaleDateString([], { month: 'short', day: 'numeric' })}`,
     progress: null,
   }))
 }
@@ -986,7 +1023,7 @@ function Slide({ slide, anim, posterFit }: { slide: any; anim?: string; posterFi
       <div className="sc-info">
         <div className="sc-title">{slide.title}</div>
         <div className="sc-sub">{slide.sub}</div>
-        {slide.progress != null ? <ProgressBar progress={slide.progress} slim extraClass="sc-progress" /> : null}
+        {slide.progress != null ? <ProgressBar progress={slide.progress} slim extraClass="sc-progress" label={slide.title} /> : null}
       </div>
     </div>
   )
@@ -994,13 +1031,15 @@ function Slide({ slide, anim, posterFit }: { slide: any; anim?: string; posterFi
 
 function ShowcaseBody() {
   const cardId = useCardId()
-  const data = useStore((s) => s.data)
+  // only the two feeds the showcase reads, so other tasks' polls leave it alone
+  const streams = useEntry('activeStreams')
+  const calendar = useEntry('calendar')
   const pin = useStore((s) => cardSetting(cardId, 'pinStreams', true) === true)
   const rotate = useStore((s) => cardSetting(cardId, 'rotate', 10))
   const transition = useStore((s) => cardSetting(cardId, 'transition', 'fade'))
   const posterFit = useStore((s) => cardSetting(cardId, 'posterFit', 'blur'))
 
-  const slides = useMemo(() => buildShowcaseSlides(data, pin), [data, pin])
+  const slides = useMemo(() => buildShowcaseSlides({ activeStreams: streams, calendar }, pin), [streams, calendar, pin])
   const slidesKey = slides ? slides.map((s) => s.key).join('|') : ''
   const slidesRef = useRef(slides)
   slidesRef.current = slides
@@ -1032,7 +1071,7 @@ function ShowcaseBody() {
   }, [prev, index])
 
   if (slides === null) {
-    const gate = CardStates({ entry: data ? data.calendar : null, connectText: 'Connect Radarr or Sonarr to see upcoming posters.' })
+    const gate = CardStates({ entry: calendar, connectText: 'Connect Radarr or Sonarr to see upcoming posters.' })
     if (gate) return gate
   }
   if (!slides || !slides.length) return <EmptyNest text="No posters to show yet" />
@@ -1168,7 +1207,8 @@ function IframeBody() {
   const cardId = useContext(CardIdContext) || 'iframe'
   const url = useStore((s) => cardSetting(cardId, 'url', ''))
   if (!/^https?:\/\//i.test(url)) return <EmptyNest text="Set a web page address in this card's settings" />
-  return <iframe className="if-frame" src={url} title="Embedded web page" loading="lazy" referrerPolicy="no-referrer" />
+  return <iframe className="if-frame" src={url} title="Embedded web page" loading="lazy" referrerPolicy="no-referrer"
+    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" />
 }
 
 function IframeSettings() {
@@ -1197,7 +1237,10 @@ function HeaderActionButton({ label, busyLabel, onRun }: { label: string; busyLa
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
-      onClick={async () => { setBusy(true); try { await onRun() } finally { setBusy(false) } }}
+      onClick={async () => {
+        setBusy(true)
+        try { await onRun() } catch { notify(`${label} failed, reload the page and try again`, 'error') } finally { setBusy(false) }
+      }}
     >
       {busy ? <><Spinner data-icon="inline-start" />{busyLabel}</> : label}
     </Button>
@@ -1211,12 +1254,11 @@ function DownloadsPauseButton() {
   const paused = !!entry.data.paused
   return (
     <HeaderActionButton label={paused ? 'Resume' : 'Pause'} busyLabel={paused ? 'Resuming…' : 'Pausing…'} onRun={async () => {
-      let resp: any
-      try { resp = await downloadsAction(paused ? 'resume' : 'pause') } catch { resp = { ok: false, error: 'The NestX server is unreachable' } }
+      const resp = await downloadsAction(paused ? 'resume' : 'pause')
       if (resp.ok) {
         await refreshData()
-        notify(resp.paused ? 'Downloads paused' : 'Downloads resumed')
-      } else notify(resp.error || 'SABnzbd did not answer')
+        notify(resp.paused ? 'Downloads paused' : 'Downloads resumed', 'ok')
+      } else notify(`Downloads not ${paused ? 'resumed' : 'paused'}: ${resp.error || 'SABnzbd did not answer, check it in Settings → Integrations'}`, 'error')
     }} />
   )
 }
@@ -1224,12 +1266,12 @@ function DownloadsPauseButton() {
 function SpeedtestRunButton() {
   return (
     <HeaderActionButton label="Run test" busyLabel="Running…" onRun={async () => {
-      let resp: any
-      try { resp = await runSpeedtest() } catch { resp = { ok: false, error: 'The NestX server is unreachable' } }
+      const resp = await runSpeedtest()
       if (resp.ok) {
+        if (resp.task) setTaskEntry('speedtests', resp.task)
         await refreshData()
-        notify(resp.finished ? 'Speed test finished' : 'Test started, the result will appear shortly')
-      } else notify(resp.error || 'Could not run the speed test')
+        notify(resp.finished ? 'Speed test finished' : 'Test started, the result will appear shortly', 'ok')
+      } else notify(`Speed test did not run: ${resp.error || 'Speedtest Tracker did not answer, check it in Settings → Integrations'}`, 'error')
     }} />
   )
 }
@@ -1237,12 +1279,12 @@ function SpeedtestRunButton() {
 function IndexersTestButton() {
   return (
     <HeaderActionButton label="Run test" busyLabel="Running…" onRun={async () => {
-      let resp: any
-      try { resp = await testAllIndexers() } catch { resp = { ok: false, error: 'The NestX server is unreachable' } }
+      const resp = await testAllIndexers()
       if (resp.ok) {
+        if (resp.task) setTaskEntry('indexers', resp.task)
         await refreshData()
-        notify(resp.failures ? `${resp.failures} indexer${resp.failures === 1 ? '' : 's'} failed the test` : 'All indexers passed')
-      } else notify(resp.error || 'Could not test the indexers')
+        notify(resp.failures ? `${resp.failures} indexer${resp.failures === 1 ? '' : 's'} failed the test, open Prowlarr to see why` : 'All indexers passed', resp.failures ? 'error' : 'ok')
+      } else notify(`Indexers not tested: ${resp.error || 'Prowlarr did not answer, check it in Settings → Integrations'}`, 'error')
     }} />
   )
 }
@@ -1304,9 +1346,11 @@ function tmdbBadge(cardId: string, item: any, index: number): { text: string; to
   if (cardId === 'tmdbUpcoming') {
     // formatAgo clamps the future to "0s ago", so upcoming dates take the
     // calendar's relative day words instead: tomorrow, in 12 days
-    const diff = calDayDiff(item.releaseDate)
+    const diff = calDayDiff(toTime(item.releaseDate))
     return { text: relDayLabel(diff), tone: diff === 0 ? 'warn' : '' }
   }
+  // a date-only release is a day, not a moment: "today", "3 days ago"
+  if (isDateOnly(item.releaseDate)) return { text: relDayLabel(calDayDiff(toTime(item.releaseDate))), tone: '' }
   return { text: formatAgo(item.releaseDate), tone: '' }
 }
 
@@ -1316,7 +1360,7 @@ function ratingChip(item: any) {
 }
 
 function tmdbTitle(item: any) {
-  const year = item.releaseDate ? new Date(item.releaseDate).getFullYear() : null
+  const year = item.releaseDate ? new Date(toTime(item.releaseDate)).getFullYear() : null
   return year ? `${item.title} (${year})` : item.title
 }
 
@@ -1326,7 +1370,7 @@ function TmdbPosterTile({ item, badge, className }: { item: any; badge: { text: 
   return (
     <div className={'ra-poster' + (className ? ` ${className}` : '')} title={tmdbTitle(item)}>
       {item.posterPath
-        ? <img src={`${TMDB_IMG}w342${item.posterPath}`} alt="" loading="lazy" draggable={false} />
+        ? <img src={`${TMDB_IMG}w342${item.posterPath}`} alt={`${tmdbTitle(item)}, ${badge.text}`} loading="lazy" draggable={false} />
         : <div className="ra-noart">{(item.title || '?')[0]}</div>}
       <span className={'ra-when' + (badge.tone ? ` ${badge.tone}` : '')}>{badge.text}</span>
       <SeerrLink href={seerrLink(item)} />
@@ -1359,7 +1403,7 @@ function TmdbBody({ emptyText }: { emptyText: string }) {
               titleRight={ratingChip(i)}
               subLeft={base === 'tmdbTrending'
                 ? (i.mediaType === 'tv' ? 'Series' : 'Movie')
-                : (i.releaseDate ? new Date(i.releaseDate).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '')}
+                : (i.releaseDate ? new Date(toTime(i.releaseDate)).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '')}
               subRight={<Chip tone={badge.tone}>{badge.text}</Chip>}
             />
           )
@@ -1896,7 +1940,7 @@ function SystemBody() {
             title={r.label}
             titleRight={<Chip tone={r.tone ?? (r.pct != null ? usageTone(r.pct) : '')} className="sy-val">{r.value}</Chip>}
             subLeft={r.detail}
-            subCenter={r.pct != null ? <ProgressBar progress={r.pct} slim invert title={r.value} /> : undefined} />
+            subCenter={r.pct != null ? <ProgressBar progress={r.pct} slim invert title={r.value} label={r.label} /> : undefined} />
         ))}
         {groups.map((g) => (
           <ListRow key={`fs-${g.name}`} className="sy-row"
@@ -1904,7 +1948,7 @@ function SystemBody() {
             title={g.label}
             titleRight={<Chip tone={usageTone(g.fs.percent)} className="sy-val">{Math.round(g.fs.percent)}%</Chip>}
             subLeft={`${g.tip} · ${formatBytes(g.fs.used)} of ${formatBytes(g.fs.size)}`}
-            subCenter={<ProgressBar progress={g.fs.percent} slim invert title={`${Math.round(g.fs.percent)}% used`} />} />
+            subCenter={<ProgressBar progress={g.fs.percent} slim invert title={`${Math.round(g.fs.percent)}% used`} label={`${g.label} used`} />} />
         ))}
         {containers ? containers.byCpu.map((c: any) => (
           <ListRow key={`c-${c.id}`} className="sy-row"
@@ -1912,7 +1956,7 @@ function SystemBody() {
             title={c.name}
             titleRight={<Chip tone={usageTone(c.cpu)} className="sy-val">{c.cpu}% CPU</Chip>}
             subLeft={[`${formatBytes(c.mem)} RAM`, c.image, c.status].filter(Boolean).join(' · ')}
-            subCenter={<ProgressBar progress={Math.min(100, c.cpu)} slim invert title={`${c.cpu}% CPU`} />} />
+            subCenter={<ProgressBar progress={Math.min(100, c.cpu)} slim invert title={`${c.cpu}% CPU`} label={`${c.name} CPU`} />} />
         )) : null}
       </AnimatedList>
     )
@@ -1965,7 +2009,7 @@ function SystemBody() {
             <Fragment key={g.name}>
               <div className="sy-fsrow group">
                 <span className="name" title={g.tip}>{g.label}</span>
-                <ProgressBar progress={g.fs.percent} slim invert title={`${formatBytes(g.fs.used)} of ${formatBytes(g.fs.size)}`} />
+                <ProgressBar progress={g.fs.percent} slim invert title={`${formatBytes(g.fs.used)} of ${formatBytes(g.fs.size)}`} label={`${g.label} used`} />
                 <span className="num">{formatBytes(g.fs.used)}</span>
                 <span className="num">{formatBytes(g.fs.free)}</span>
                 <span className="num pct">{Math.round(g.fs.percent)}</span>
@@ -1975,7 +2019,7 @@ function SystemBody() {
               ) : (
                 <div key={mm.key} className="sy-fsrow member">
                   <span className="name" title={mm.tip}>{mm.label}</span>
-                  <ProgressBar progress={mm.fs.percent} slim invert title={`${formatBytes(mm.fs.used)} of ${formatBytes(mm.fs.size)}`} />
+                  <ProgressBar progress={mm.fs.percent} slim invert title={`${formatBytes(mm.fs.used)} of ${formatBytes(mm.fs.size)}`} label={`${mm.label} used`} />
                   <span className="num">{formatBytes(mm.fs.used)}</span>
                   <span className="num">{formatBytes(mm.fs.free)}</span>
                   <span className="num pct">{Math.round(mm.fs.percent)}</span>

@@ -8,12 +8,18 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { ChevronDown, ChevronUp, Globe, Pencil, Plus, Search, Trash2 } from 'lucide-react'
-import { uploadBookmarkIcon } from '@/lib/api'
+import { uploadBookmarkIcon, BOOKMARK_ICON_MAX_MB } from '@/lib/api'
 import {
   useStore, getState, currentDashboards, saveDashboards, placeInLayout, uid,
   cardSetting, saveCardSettings, deleteCardSettings, BOOKMARK_SIZE, DEFAULT_CARD_SIZE, SEARCH_CARD_SIZE,
 } from '@/lib/store'
 import { isIframeId, baseCardId } from '@/dashboard/cards'
+
+// A dialog covers the status line, so a failed save is repeated inside it.
+function saveError(): string {
+  const st = getState().status
+  return st && st.tone === 'error' ? st.message : 'Not saved, reload the page and try again'
+}
 
 type SearchBar = { id: string; url: string; placeholder: string }
 
@@ -38,6 +44,7 @@ function SearchBarDialog({ bar, onClose }: { bar: SearchBar | null; onClose: () 
       const patch = { url: trimmed, placeholder: placeholder.trim().slice(0, 60) }
       if (editing) {
         if (await saveCardSettings(bar.id, patch)) onClose()
+        else setError(saveError())
         return
       }
       // settings first, then the placement: the server drops settings of a
@@ -48,6 +55,9 @@ function SearchBarDialog({ bar, onClose }: { bar: SearchBar | null; onClose: () 
         ? { ...d, layout: placeInLayout(d.layout, id, SEARCH_CARD_SIZE) }
         : d))
       if (okPlace) onClose()
+      else setError(saveError())
+    } catch {
+      setError('Not saved, reload the page and try again')
     } finally {
       setBusy(false)
     }
@@ -64,7 +74,7 @@ function SearchBarDialog({ bar, onClose }: { bar: SearchBar | null; onClose: () 
               onChange={(e) => { setUrl(e.target.value); setError('') }}
               onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
             <FieldDescription>Terms are appended, or replace {'{query}'}</FieldDescription>
-            {error ? <p className="text-destructive text-sm">{error}</p> : null}
+            {error ? <p className="text-destructive text-sm" role="alert">{error}</p> : null}
           </Field>
           <Field>
             <FieldLabel htmlFor="sb-ph">Placeholder text</FieldLabel>
@@ -157,6 +167,7 @@ function WebPageDialog({ page, onClose }: { page: { id: string; url: string } | 
     try {
       if (editing) {
         if (await saveCardSettings(page.id, { url: trimmed })) onClose()
+        else setError(saveError())
         return
       }
       const id = `iframe-${uid()}`
@@ -165,6 +176,9 @@ function WebPageDialog({ page, onClose }: { page: { id: string; url: string } | 
         ? { ...d, layout: placeInLayout(d.layout, id, DEFAULT_CARD_SIZE) }
         : d))
       if (okPlace) onClose()
+      else setError(saveError())
+    } catch {
+      setError('Not saved, reload the page and try again')
     } finally {
       setBusy(false)
     }
@@ -181,7 +195,7 @@ function WebPageDialog({ page, onClose }: { page: { id: string; url: string } | 
               onChange={(e) => { setUrl(e.target.value); setError('') }}
               onKeyDown={(e) => { if (e.key === 'Enter') submit() }} />
             <FieldDescription>Some sites refuse to be embedded</FieldDescription>
-            {error ? <p className="text-destructive text-sm">{error}</p> : null}
+            {error ? <p className="text-destructive text-sm" role="alert">{error}</p> : null}
           </Field>
           {!editing ? (
             <Field className="w-fit">
@@ -222,8 +236,8 @@ function BookmarkDialog({ bm, onClose }: { bm: any | null; onClose: () => void }
   const pickFile = (f: File | undefined) => {
     setError('')
     if (!f) return
-    if (f.size > 2 * 1024 * 1024) {
-      setError('Pick an image under 2 MB')
+    if (f.size > BOOKMARK_ICON_MAX_MB * 1024 * 1024) {
+      setError(`That image is too large, try a PNG, JPG or WebP under ${BOOKMARK_ICON_MAX_MB} MB`)
       if (fileRef.current) fileRef.current.value = ''
       return
     }
@@ -250,7 +264,7 @@ function BookmarkDialog({ bm, onClose }: { bm: any | null; onClose: () => void }
       let finalIcon = icon
       if (file) {
         const up = await uploadBookmarkIcon(id, file)
-        if (!up.ok || !up.url) { setError(up.error || 'Upload failed'); return }
+        if (!up.ok || !up.url) { setError(up.error || `Upload failed, try a PNG, JPG or WebP under ${BOOKMARK_ICON_MAX_MB} MB`); return }
         finalIcon = up.url
       }
       const entry = { id, name: name.trim().slice(0, 40), showName, url: trimmedUrl, icon: finalIcon }
@@ -258,6 +272,9 @@ function BookmarkDialog({ bm, onClose }: { bm: any | null; onClose: () => void }
         ? getState().config.bookmarks.map((b: any) => (b.id === id ? entry : b))
         : [...getState().config.bookmarks, entry]
       if (await saveDashboards(currentDashboards(), bookmarks)) onClose()
+      else setError(saveError())
+    } catch {
+      setError('Not saved, reload the page and try again')
     } finally {
       setBusy(false)
     }
@@ -294,7 +311,7 @@ function BookmarkDialog({ bm, onClose }: { bm: any | null; onClose: () => void }
             </div>
             <Switch checked={showName} onCheckedChange={(v: boolean) => setShowName(v)} />
           </div>
-          {error ? <p className="text-destructive text-sm">{error}</p> : null}
+          {error ? <p className="text-destructive text-sm" role="alert">{error}</p> : null}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

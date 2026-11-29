@@ -7,18 +7,18 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
-import { uploadBackgroundImage, refreshDynamicBackground } from '@/lib/api'
+import { uploadBackgroundImage, refreshDynamicBackground, BACKGROUND_MAX_MB } from '@/lib/api'
 import { RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
-  useStore, setTheme, saveThemeAppearance, currentTheme, currentBackground, currentTopbar, currentCardLook,
-  resolveBackground, previewAppearance, themeAppearance, themeBgDefaults, THEMES, DYNAMIC_SOURCES, WALLHAVEN_CATEGORIES, reloadConfig, notify,
+  useStore, shallowEqual, setTheme, saveThemeAppearance, currentTheme, currentBackground, currentTopbar, currentCardLook,
+  resolveBackground, previewAppearance, themeAppearance, themeBgDefaults, THEMES, DYNAMIC_SOURCES, WALLHAVEN_CATEGORIES, reloadConfig, notify, adoptRevs,
   currentProgressLook, saveProgressLook, PROGRESS_STYLES, PROGRESS_THICKNESS, PROGRESS_COLORS,
 } from '@/lib/store'
 import { Chip, CompactRow, ListRow, ProgressBar } from '@/components/anatomy'
 
 function ThemeSection() {
-  const active = useStore((s) => { s.config.appearance; return currentTheme() })
+  const active = useStore(() => currentTheme())
   return (
     <Card size="sm">
       <CardHeader>
@@ -93,7 +93,7 @@ function ColorSwatchInput({ id, label, hideLabel, value, onCommit, onPreview }: 
 // Both cards say which theme they belong to, and offer to take the other theme's
 // settings over, which is the usual answer to wanting one look on both.
 function ThemeScope({ title, section }: { title: string; section: 'background' | 'topbar' | 'card' }) {
-  const theme = useStore((s) => { s.config.appearance; return currentTheme() })
+  const theme = useStore(() => currentTheme())
   const name = THEMES.find((t) => t.id === theme)?.name || theme
   const other = THEMES.find((t) => t.id !== theme)
   return (
@@ -114,7 +114,7 @@ function ThemeScope({ title, section }: { title: string; section: 'background' |
 function BackgroundSection() {
   // preview-aware: currentBackground() already merges the in-flight preview, so
   // the section, the page, and the mini preview all follow the same value
-  const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentBackground() })
+  const cur = useStore(() => currentBackground(), shallowEqual)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
   // the server fetches the picture before it answers, so the switch waits
@@ -123,14 +123,19 @@ function BackgroundSection() {
   const info = cur.dynamicInfo || null
   const commitDynamic = async (next: any) => {
     setFetching(true)
+    // a failed save reports itself on the status line
     try { await saveThemeAppearance({ background: { ...cur, dynamic: { ...dyn, ...next } } }) } finally { setFetching(false) }
   }
   const newPicture = async () => {
     setFetching(true)
     try {
-      const r = await refreshDynamicBackground(currentTheme())
+      const r: any = await refreshDynamicBackground(currentTheme())
+      adoptRevs(r.revs)
       await reloadConfig()
-      if (!r.ok && r.error) notify(r.error)
+      if (!r.ok) notify(`No new picture: ${r.error || 'the picture source did not answer, try again later or pick another source'}`, 'error')
+      else notify('New background picture loaded', 'ok')
+    } catch {
+      notify('No new picture, reload the page and try again', 'error')
     } finally { setFetching(false) }
   }
 
@@ -252,18 +257,19 @@ function BackgroundSection() {
                     e.target.value = ''
                     if (!file) return
                     setUploadError('')
-                    if (file.size > 15 * 1024 * 1024) {
-                      setUploadError('That image is too large, keep it under 15 MB')
+                    if (file.size > BACKGROUND_MAX_MB * 1024 * 1024) {
+                      setUploadError(`That image is too large, try a PNG, JPG or WebP under ${BACKGROUND_MAX_MB} MB`)
                       return
                     }
                     setUploading(true)
-                    const result = await uploadBackgroundImage(file)
-                    setUploading(false)
+                    let result: { ok: boolean; url?: string; error?: string }
+                    try { result = await uploadBackgroundImage(file) } finally { setUploading(false) }
+                    adoptRevs((result as any).revs)
                     if (result.ok && result.url) commit({ ...cur, url: result.url })
-                    else setUploadError(result.error || 'Upload failed')
+                    else setUploadError(result.error || `Upload failed, try a PNG, JPG or WebP under ${BACKGROUND_MAX_MB} MB`)
                   }} />
                 {uploading ? <FieldDescription>Uploading…</FieldDescription> : null}
-                {uploadError ? <p className="text-destructive text-sm">{uploadError}</p> : null}
+                {uploadError ? <p className="text-destructive text-sm" role="alert">{uploadError}</p> : null}
               </Field>
             </div>
             )}
@@ -317,7 +323,7 @@ function BackgroundSection() {
 }
 
 function TopbarSection() {
-  const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentTopbar() })
+  const cur = useStore(() => currentTopbar(), shallowEqual)
 
   const commit = async (next: any) => {
     await saveThemeAppearance({ topbar: next })
@@ -352,7 +358,7 @@ function TopbarSection() {
 // surfaces use the same --nx-card-alpha mix as the dashboard, and the background
 // follows any in-flight background preview too.
 function CardPreview() {
-  const bg = useStore((s) => { s.config.appearance; s.appearancePreview; return currentBackground() })
+  const bg = useStore(() => currentBackground(), shallowEqual)
   const isImage = bg.type === 'image' && !!bg.url
   return (
     <div className="ap-preview" aria-hidden style={{ background: isImage ? (bg.imageBg || 'var(--nx-bg)') : undefined }}>
@@ -376,7 +382,7 @@ function CardPreview() {
 }
 
 function CardsSection() {
-  const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentCardLook() })
+  const cur = useStore(() => currentCardLook(), shallowEqual)
   const transparency = 100 - num(cur.opacity, 100)
   return (
     <Card size="sm">
@@ -432,7 +438,7 @@ function progressSwatch(preset: { id: string; swatch: string[] }, look: any): st
 }
 
 function ProgressSection() {
-  const cur = useStore((s) => { s.config.appearance; s.appearancePreview; return currentProgressLook() })
+  const cur = useStore(() => currentProgressLook(), shallowEqual)
   const commit = (patch: any) => saveProgressLook(patch)
 
   return (

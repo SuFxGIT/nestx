@@ -13,12 +13,12 @@ import { IntegrationsTab } from './IntegrationsTab'
 import { WidgetsTab } from './WidgetsTab'
 import { DashboardTab } from './DashboardTab'
 import { AppearanceTab } from './AppearanceTab'
-import { runTask, resetTaskStats } from '@/lib/api'
+import { resetTaskStats } from '@/lib/api'
 import { Info } from 'lucide-react'
 import {
-  useStore, getState, notify, refreshData, saveDraftSections, saveGeneral, saveAppearance,
-  currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, placeInLayout,
-  SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, DEFAULT_CARD_SIZE, GRID_COLUMN_CHOICES, GRID_ROW_CHOICES,
+  useStore, getState, setState, notify, refreshData, runTaskNow, commitSections, saveGeneral, saveAppearance,
+  currentGeneral, currentGridPrefs, currentDashboards, saveDashboards, setLeaveGuard, leaveSettings,
+  SERVICES, TASK_DEFS, INTERVAL_PRESETS, WIDGET_DEFAULTS, GRID_COLUMN_CHOICES, GRID_ROW_CHOICES,
   formatAgo,
 } from '@/lib/store'
 import { CARDS, MANAGED_CARDS, baseCardId, placeCard } from '@/dashboard/cards'
@@ -27,6 +27,10 @@ import { CARDS, MANAGED_CARDS, baseCardId, placeCard } from '@/dashboard/cards'
 
 export type Draft = { integrations: any; tasks: any; widgets: any }
 
+// The server never sends a key back (C3): the draft starts every key empty
+// with keySet saying whether one is stored, and apiKey only appears in an
+// entry once the user has typed in (or cleared) that field.
+
 export function draftFromSaved(): Draft {
   const cfg = getState().config
   const integrations: any = {}
@@ -34,7 +38,7 @@ export function draftFromSaved(): Draft {
     const saved = cfg.integrations[s.id] || {}
     integrations[s.id] = {
       url: saved.url || s.fixedUrl || '',
-      apiKey: saved.apiKey || '',
+      keySet: saved.keySet === true || !!saved.apiKey,
       // basic-auth services carry a username too; dropping it here would erase it on save
       ...(s.basicAuth ? { username: saved.username || '' } : {}),
       // service options (region, time range) ride along with the same save bar
@@ -51,6 +55,18 @@ export function draftFromSaved(): Draft {
     widgets[id] = { ...defaults, ...(cfg.widgets[id] || {}) }
   }
   return { integrations, tasks, widgets }
+}
+
+// What the save bar posts: keySet is display state, and a key the user did
+// not touch is left out so the server keeps the stored one.
+function integrationsPayload(draft: Draft): any {
+  const out: any = {}
+  for (const [id, entry] of Object.entries<any>(draft.integrations)) {
+    const { keySet: _keySet, apiKey, ...rest } = entry
+    void _keySet
+    out[id] = apiKey === undefined ? rest : { ...rest, apiKey }
+  }
+  return out
 }
 
 // A titled row with the control on the right, the shadcn settings idiom.
@@ -151,6 +167,8 @@ function CardsTab() {
   useStore((s) => s.config.dashboards)
   const data = useStore((s) => s.data)
   const dashboards = currentDashboards()
+  // one change per checkbox at a time: a double click must not place a card twice
+  const [busy, setBusy] = useState<Record<string, boolean>>({})
   return (
     <Card size="sm">
       <CardHeader>
@@ -179,18 +197,24 @@ function CardsTab() {
                   const count = d.layout.filter((n: any) => baseCardId(n.id) === id).length
                   const checked = count > 0
                   const locked = notConnected && !checked
+                  const key = `${id}:${d.id}`
                   return (
                   <label key={d.id} className={'flex items-center gap-1.5 text-[13px] ' + (locked ? 'opacity-45' : 'cursor-pointer')}>
                     <Checkbox
-                      disabled={locked}
+                      disabled={locked || busy[key]}
                       checked={checked}
                       onCheckedChange={async (wants: boolean) => {
-                        if (wants === checked) return
-                        // placing goes through placeCard so a card already on
-                        // another tab lands here as a copy with its own settings
-                        if (wants) { await placeCard(id, d.id); return }
-                        await saveDashboards(currentDashboards().map((dash) => dash.id !== d.id ? dash
-                          : { ...dash, layout: dash.layout.filter((n: any) => baseCardId(n.id) !== id) }))
+                        if (wants === checked || busy[key]) return
+                        setBusy((b) => ({ ...b, [key]: true }))
+                        try {
+                          // placing goes through placeCard so a card already on
+                          // another tab lands here as a copy with its own settings
+                          if (wants) { await placeCard(id, d.id); return }
+                          await saveDashboards(currentDashboards().map((dash) => dash.id !== d.id ? dash
+                            : { ...dash, layout: dash.layout.filter((n: any) => baseCardId(n.id) !== id) }))
+                        } finally {
+                          setBusy((b) => { const next = { ...b }; delete next[key]; return next })
+                        }
                       }}
                     />
                     {d.name}
@@ -256,11 +280,12 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
             <Button disabled={resetting} onClick={async () => {
               setResetting(true)
               try {
-                await resetTaskStats()
+                const r = await resetTaskStats()
+                if (!r.ok) { notify(`Statistics not reset: ${r.error}`, 'error'); return }
                 await refreshData()
                 setConfirmReset(false)
-                notify('Task statistics reset')
-              } catch { notify('The NestX server is unreachable') } finally { setResetting(false) }
+                notify('Task statistics reset', 'ok')
+              } finally { setResetting(false) }
             }}>{resetting ? <><Spinner data-icon="inline-start" />Resetting…</> : 'Reset'}</Button>
           </DialogFooter>
         </DialogContent>
@@ -303,10 +328,11 @@ function TasksTab({ draft, setDraft, markDirty }: { draft: Draft; setDraft: (d: 
                   <Button variant="outline" size="sm" disabled={running === t.id} onClick={async () => {
                     setRunning(t.id)
                     try {
-                      const r = await runTask(t.id)
-                      await refreshData()
-                      notify(r.ok ? `${t.label} refreshed` : r.error || `${t.label} failed`)
-                    } catch { notify('The NestX server is unreachable') } finally { setRunning(null) }
+                      const r = await runTaskNow(t.id)
+                      if (r.ok) notify(`${t.label} refreshed`, 'ok')
+                      else if (r.error === 'notConfigured') notify(`${t.label} did not run, connect ${t.sourceName} in Settings → Integrations first`, 'error')
+                      else notify(`${t.label} failed: ${r.error || 'no answer'}`, 'error')
+                    } finally { setRunning(null) }
                   }}>
                     {running === t.id ? <><Spinner data-icon="inline-start" />Running…</> : 'Run now'}
                   </Button>
@@ -368,7 +394,6 @@ function About({ className }: { className?: string }) {
 }
 
 export function SettingsPage() {
-  const booted = useStore((s) => s.booted)
   const [tab, setTabState] = useState<string>(tabFromHash)
   const setTab = (id: string) => {
     setTabState(id)
@@ -382,17 +407,43 @@ export function SettingsPage() {
   const [draft, setDraftState] = useState<Draft | null>(null)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const leaveTarget = useStore((s) => s.leaveTarget)
 
-  const effectiveDraft = useMemo(() => draft || draftFromSaved(), [draft, booted])
+  // a config reloaded from elsewhere refreshes an untouched draft
+  const savedIntegrations = useStore((s) => s.config.integrations)
+  const savedTasks = useStore((s) => s.config.tasks)
+  const savedWidgets = useStore((s) => s.config.widgets)
+  const effectiveDraft = useMemo(
+    () => draft || draftFromSaved(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [draft, savedIntegrations, savedTasks, savedWidgets],
+  )
+  const markDirty = () => { setDirty(true); setSaveError('') }
+
+  // unsaved save-bar changes: leaving Settings asks first, closing the tab warns
+  useEffect(() => {
+    setLeaveGuard(dirty ? () => true : null)
+    if (!dirty) return () => setLeaveGuard(null)
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => { window.removeEventListener('beforeunload', warn); setLeaveGuard(null) }
+  }, [dirty])
+
+  const discard = () => { setDraftState(null); setDirty(false); setSaveError('') }
 
   const save = async () => {
     if (!draft) return
     setSaving(true)
-    const ok = await saveDraftSections({ integrations: draft.integrations, tasks: draft.tasks, widgets: draft.widgets })
+    setSaveError('')
+    const r = await commitSections({ integrations: integrationsPayload(draft), tasks: draft.tasks, widgets: draft.widgets })
     setSaving(false)
-    if (ok) {
+    if (r.ok) {
       setDraftState(null)
       setDirty(false)
+      notify('Settings saved', 'ok')
+    } else {
+      setSaveError(r.error || 'Not saved, reload the page and try again')
     }
   }
 
@@ -418,22 +469,36 @@ export function SettingsPage() {
           {tab === 'general' && <GeneralTab />}
           {tab === 'dashboard' && <DashboardTab />}
           {tab === 'cards' && <CardsTab />}
-          {tab === 'integrations' && <IntegrationsTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
-          {tab === 'widgets' && <WidgetsTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
-          {tab === 'tasks' && <TasksTab draft={effectiveDraft} setDraft={setDraftState} markDirty={() => setDirty(true)} />}
+          {tab === 'integrations' && <IntegrationsTab draft={effectiveDraft} setDraft={setDraftState} markDirty={markDirty} />}
+          {tab === 'widgets' && <WidgetsTab draft={effectiveDraft} setDraft={setDraftState} markDirty={markDirty} />}
+          {tab === 'tasks' && <TasksTab draft={effectiveDraft} setDraft={setDraftState} markDirty={markDirty} />}
           {tab === 'appearance' && <AppearanceTab />}
           <About className="md:hidden" />
         </div>
       </div>
       {dirty && (
-        <div className="fixed bottom-5 left-1/2 z-30 -translate-x-1/2">
-          <div className="bg-card flex items-center gap-2 rounded-xl border py-1.5 pr-1.5 pl-3.5 shadow-lg">
-            <span className="text-muted-foreground text-[13px]">You have unsaved changes</span>
-            <Button variant="ghost" size="sm" onClick={() => { setDraftState(null); setDirty(false) }}>Discard</Button>
-            <Button size="sm" disabled={saving} onClick={save}>{saving ? <><Spinner data-icon="inline-start" />Saving…</> : 'Save changes'}</Button>
+        <div className="fixed bottom-5 left-1/2 z-30 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2">
+          <div className="bg-card flex flex-wrap items-center gap-2 rounded-xl border py-1.5 pr-1.5 pl-3.5 shadow-lg">
+            <span role="status" aria-live="polite" className={'min-w-0 flex-1 text-[13px] ' + (saveError ? 'text-destructive' : 'text-muted-foreground')}>
+              {saveError || 'You have unsaved changes'}
+            </span>
+            <Button variant="ghost" size="sm" onClick={discard}>Discard</Button>
+            <Button size="sm" disabled={saving} onClick={save}>{saving ? <><Spinner data-icon="inline-start" />Saving…</> : saveError ? 'Try again' : 'Save changes'}</Button>
           </div>
         </div>
       )}
+      <Dialog open={!!leaveTarget} onOpenChange={(open: boolean) => { if (!open) setState({ leaveTarget: null }) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Leave without saving?</DialogTitle>
+            <DialogDescription>Your changes to integrations, widgets, or tasks are not saved yet. Save them first, or leave and lose them.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setState({ leaveTarget: null })}>Keep editing</Button>
+            <Button variant="destructive" onClick={() => { const target = leaveTarget || '#/'; discard(); leaveSettings(target) }}>Discard and leave</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   )
 }

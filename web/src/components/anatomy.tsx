@@ -2,11 +2,10 @@
 // components: ListRow (two-line), CompactRow (one-line), PosterStrip (drag
 // strip), plus Chip / ProgressBar / card body states shared by every card.
 import { Children, cloneElement, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyMedia } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import { NestSvg, SeerrIcon } from '@/lib/icons'
-import { progressFill, currentProgressLook, useStore, currentGeneral, getState, searchTarget } from '@/lib/store'
+import { progressFill, currentProgressLook, useStore, shallowEqual, currentGeneral, searchTarget } from '@/lib/store'
 
 export function Chip({ tone = '', icon, title, children, className }: { tone?: string; icon?: ReactNode; title?: string; children?: ReactNode; className?: string }) {
   return (
@@ -21,16 +20,19 @@ export function Chip({ tone = '', icon, title, children, className }: { tone?: s
 // Shape, thickness and opacity come from the root variables applyProgressLook()
 // sets (Settings, Appearance, Progress bars); the color preset is read here since
 // it depends on this bar's own progress.
-export function ProgressBar({ progress, slim = false, glow = false, pct = false, invert = false, extraClass = '', title }: {
+export function ProgressBar({ progress, slim = false, glow = false, pct = false, invert = false, extraClass = '', title, label }: {
   progress: number; slim?: boolean; glow?: boolean; pct?: boolean; invert?: boolean; extraClass?: string; title?: string
+  // what the bar measures, read out with its value: "Memory, 42%"
+  label?: string
 }) {
-  const look = useStore((s) => { s.config.appearance; s.appearancePreview; return currentProgressLook() })
-  const p = Math.min(100, Math.max(0, progress))
+  const look = useStore(() => currentProgressLook(), shallowEqual)
+  const p = Math.min(100, Math.max(0, Number(progress) || 0))
   const fill = progressFill(p, invert, look)
   return (
     <div
       className={'progressbar' + (slim ? ' slim' : '') + (extraClass ? ` ${extraClass}` : '')}
-      role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} title={title}
+      role="progressbar" aria-valuenow={Math.round(p)} aria-valuemin={0} aria-valuemax={100} title={title}
+      aria-label={label ? `${label}, ${Math.round(p)}%` : title || `${Math.round(p)}%`}
     >
       <div className="fill" style={{ width: `${p}%`, background: fill.color, boxShadow: glow || look.glow ? fill.glow : undefined }} />
       {pct ? <span className="pct">{Math.round(p)}%</span> : null}
@@ -116,7 +118,7 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
   const scrollMemo = useRef<Record<string, number>>({})
   // "Scroll inside cards" off also stops the strip: CSS hides the horizontal
   // overflow, and skipping the listeners keeps drag/glide from moving it anyway.
-  const canScroll = useStore((s) => { s.config.general; return currentGeneral().cardScroll !== false })
+  const canScroll = useStore(() => currentGeneral().cardScroll !== false)
 
   useEffect(() => {
     const strip = ref.current
@@ -142,6 +144,8 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
     const maxScroll = () => strip.scrollWidth - strip.clientWidth
     const canBounce = () => !reduceMotion && maxScroll() > 1
     let stretch = 0
+    let kickTimer: any = null
+    let springDone: (() => void) | null = null
     const setStretch = (px: number) => {
       stretch = px
       strip.style.transform = px ? `translateX(${px}px)` : ''
@@ -151,7 +155,9 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
       if (!stretch) return
       strip.style.transition = 'transform 0.5s cubic-bezier(0.2, 0.8, 0.3, 1)'
       setStretch(0)
-      const done = () => { strip.style.transition = ''; strip.removeEventListener('transitionend', done) }
+      if (springDone) strip.removeEventListener('transitionend', springDone)
+      const done = () => { strip.style.transition = ''; strip.removeEventListener('transitionend', done); springDone = null }
+      springDone = done
       strip.addEventListener('transitionend', done)
     }
 
@@ -210,7 +216,8 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
           const kick = Math.sign(velocity) * Math.min(MAX_STRETCH, Math.abs(velocity) * 0.064)
           strip.style.transition = 'transform 0.12s ease-out'
           setStretch(kick)
-          setTimeout(springBack, 120)
+          clearTimeout(kickTimer)
+          kickTimer = setTimeout(() => { kickTimer = null; springBack() }, 120)
           raf = 0
           return
         }
@@ -230,6 +237,8 @@ export function PosterStrip({ children, scrollKey }: { children: ReactNode; scro
     strip.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       stopGlide()
+      clearTimeout(kickTimer)
+      if (springDone) strip.removeEventListener('transitionend', springDone)
       strip.style.transform = ''
       strip.style.transition = ''
       strip.removeEventListener('pointerdown', onDown)
@@ -323,13 +332,17 @@ export function EmptyNest({ text }: { text: string }) {
 // Disconnected cards can't be added anymore (the + dialog and Settings, Cards
 // disable them), so the not-configured state only appears when an integration
 // is removed after placement; a quiet nest is enough.
+// Before the first /api/data answer this is just "still loading"; the red
+// unreachable state is reserved for a poll that actually failed. A component
+// of its own, so it follows the failure flag without the card body reading it.
+function NoEntryState() {
+  const failed = useStore((s) => s.dataFailed)
+  if (!failed) return <div className="widget-empty"><Spinner className="size-4" /> Fetching…</div>
+  return <div className="widget-empty err">Can't reach the NestX server, this card fills in once it answers</div>
+}
+
 export function CardStates({ entry }: { entry: any; connectText?: string }) {
-  if (!entry) {
-    // no entry before the first /api/data answer is just "still loading", the
-    // red unreachable state is reserved for a poll that actually failed
-    if (!getState().dataFailed) return <div className="widget-empty"><Spinner className="size-4" /> Fetching…</div>
-    return <div className="widget-empty err">The NestX server is unreachable</div>
-  }
+  if (!entry) return <NoEntryState />
   if (!entry.ok && entry.error === 'notConfigured') {
     return <EmptyNest text="Not connected" />
   }

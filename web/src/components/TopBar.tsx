@@ -3,10 +3,8 @@ import { Check, LayoutGrid, Pencil, Plus, Settings } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { flushLayoutSave } from '@/lib/layout'
 import {
-  useStore, setState, getState, currentWidgets, currentTopbar,
-  weatherEmoji, WMO_LABELS, notify, saveDraftSections,
-  activeDashboard, currentDashboards, saveDashboards, placeInLayout,
-  TASK_DEFS, DEFAULT_CARD_SIZE,
+  useStore, useNarrow, shallowEqual, setState, getState, currentWidgets, currentTopbar,
+  weatherEmoji, WMO_LABELS, notify, saveDraftSections, activeDashboard, isNarrow, TASK_DEFS,
 } from '@/lib/store'
 import { CARDS, MANAGED_CARDS, baseCardId, placeCard } from '@/dashboard/cards'
 import { SearchForm } from '@/components/anatomy'
@@ -19,6 +17,8 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
   useStore((s) => s.config.dashboards)
   const data = useStore((s) => s.data)
   const dash = activeDashboard()
+  // one placement per click: a double click must not add the card twice
+  const [busy, setBusy] = useState<string | null>(null)
   return (
     <Dialog open onOpenChange={(open: boolean) => { if (!open) onClose() }}>
       <DialogContent className="max-w-lg">
@@ -34,9 +34,16 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
               <button
                 key={id}
                 type="button"
-                disabled={notConnected}
+                disabled={notConnected || busy !== null}
+                aria-busy={busy === id}
                 className="hover:bg-accent flex items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors disabled:opacity-45"
-                onClick={() => placeCard(id, activeDashboard().id)}
+                onClick={async () => {
+                  if (busy) return
+                  setBusy(id)
+                  try {
+                    if (await placeCard(id, activeDashboard().id)) notify(`${card.title} added to ${dash.name}`, 'ok')
+                  } finally { setBusy(null) }
+                }}
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-[13px] font-medium">
@@ -57,7 +64,7 @@ function AddCardDialog({ onClose }: { onClose: () => void }) {
 }
 
 function Clock() {
-  const cfg = useStore((s) => currentWidgets().datetime)
+  const cfg = useStore(() => currentWidgets().datetime, shallowEqual)
   const seconds = cfg.seconds === true
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -101,7 +108,7 @@ function WeatherChip() {
 function Greeting() {
   const editMode = useStore((s) => s.editMode)
   const route = useStore((s) => s.route)
-  const g = useStore((s) => currentWidgets().greeting)
+  const g = useStore(() => currentWidgets().greeting, shallowEqual)
   const ref = useRef<HTMLSpanElement>(null)
   const editable = editMode && route === 'dashboard' && g.enabled
 
@@ -115,7 +122,7 @@ function Greeting() {
     const text = (ref.current?.textContent || '').trim().slice(0, 80)
     if (text === g.text) return
     const widgets = { ...currentWidgets(), greeting: { ...g, text } }
-    if (await saveDraftSections({ widgets })) notify('Greeting saved')
+    if (await saveDraftSections({ widgets })) notify('Greeting saved', 'ok')
   }
 
   return (
@@ -134,8 +141,10 @@ function Greeting() {
 export function TopBar() {
   const route = useStore((s) => s.route)
   const editMode = useStore((s) => s.editMode)
-  const widgets = useStore((s) => { s.config.widgets; return currentWidgets() })
-  const tb = useStore((s) => { s.config.appearance; return currentTopbar() })
+  useStore((s) => s.config.widgets) // the widgets below follow a saved change
+  const tb = useStore(() => currentTopbar(), shallowEqual)
+  const narrow = useNarrow()
+  const w = currentWidgets()
 
   const style: any = {}
   if (tb.style === 'color') style.background = tb.color
@@ -146,6 +155,10 @@ export function TopBar() {
     // a clicked button keeps focus, which would hold the nav open after Done
     ;(e?.currentTarget as HTMLElement | null)?.blur?.()
     const s = getState()
+    if (!s.editMode && isNarrow()) {
+      notify('Layout edits need a wider window')
+      return
+    }
     if (s.route === 'settings') {
       setState({ editMode: true })
       location.hash = '#/'
@@ -184,13 +197,13 @@ export function TopBar() {
         <Greeting />
       </div>
       <div className="topwidgets-center" id="tw-center">
-        {widgets.search.enabled && <SearchForm url={widgets.search.url} placeholder={widgets.search.placeholder} />}
+        {w.search.enabled && <SearchForm url={w.search.url} placeholder={w.search.placeholder} />}
       </div>
       <div className="topbar-right" ref={rightRef}
         onPointerDown={(e) => { if (e.pointerType === 'touch' && !peek) { e.preventDefault(); setPeek(true) } }}>
         <div className="topwidgets-info" id="tw-info">
-          {widgets.weather.enabled ? <WeatherChip /> : null}
-          {widgets.datetime.enabled ? <Clock /> : null}
+          {w.weather.enabled ? <WeatherChip /> : null}
+          {w.datetime.enabled ? <Clock /> : null}
         </div>
         <nav className="topnav" aria-label="Main">
           {route === 'dashboard' && (
@@ -200,7 +213,9 @@ export function TopBar() {
                 <Plus className="size-4" />
               </button>
               <button id="edit-btn" type="button" className={editMode ? 'active' : ''} aria-pressed={editMode}
-                title={editMode ? 'Done editing' : 'Edit dashboard'} aria-label={editMode ? 'Done editing' : 'Edit dashboard'}
+                disabled={narrow && !editMode}
+                title={narrow && !editMode ? 'Layout edits need a wider window' : editMode ? 'Done editing' : 'Edit dashboard'}
+                aria-label={narrow && !editMode ? 'Edit dashboard, layout edits need a wider window' : editMode ? 'Done editing' : 'Edit dashboard'}
                 onClick={toggleEdit}>
                 {editMode ? <Check className="size-4" /> : <Pencil className="size-4" />}
               </button>

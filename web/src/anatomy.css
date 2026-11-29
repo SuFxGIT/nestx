@@ -1305,17 +1305,27 @@ html.no-card-scroll .ra-strip { overflow-x: hidden; cursor: default; }
   pointer-events: none;
 }
 
+/* Hidden actions take no pointer: an invisible approve button must never
+   catch a click. Hover reveals them where there is hover, keyboard focus
+   anywhere inside reveals them, and on touch the first tap on the poster
+   reveals them (.revealed, set by the tile) so the second tap acts. */
 .pv-actions {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.45);
+  background: color-mix(in srgb, var(--nx-bg) 55%, transparent);
   opacity: 0;
+  pointer-events: none;
   transition: opacity 0.15s ease;
 }
 
-.ra-poster:hover .pv-actions { opacity: 1; }
+@media (hover: hover) {
+  .ra-poster:hover .pv-actions { opacity: 1; pointer-events: auto; }
+}
+
+.ra-poster:focus-within .pv-actions,
+.ra-poster.revealed .pv-actions { opacity: 1; pointer-events: auto; }
 
 .pv-actions .req-btn { width: 30px; height: 30px; }
 
@@ -1778,7 +1788,13 @@ html.card-blur .dash-tabs {
   justify-content: center;
   gap: 5px;
   cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--nx-radius);
 }
+
+.bm-inner:focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 2px; }
+.view.editing .bm-inner { cursor: grab; }
 
 .sc-stage[data-effect="fade"] .sc-anim-enter { animation: scFadeIn 0.65s ease both; }
 .sc-stage[data-effect="fade"] .sc-anim-exit { animation: scFadeOut 0.65s ease both; }
@@ -1797,3 +1813,74 @@ html.card-blur .dash-tabs {
 .stream-state svg { width: 20px; height: 20px; }
 .widget-count { display: inline-flex; align-items: center; gap: 5px; }
 .widget-count:empty { display: none; }
+
+/* ---- inline feedback: the status strip under the top bar ---- */
+
+.nx-status-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 var(--nx-pad-x);
+}
+
+.nx-status-strip:empty { display: none; }
+
+.nx-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 6px 6px 6px 12px;
+  font-size: 13px;
+  color: var(--nx-text);
+  background: color-mix(in srgb, var(--nx-surface) calc(var(--nx-card-alpha) * 100%), transparent);
+  border: 1px solid var(--nx-line-soft);
+  border-radius: var(--nx-radius);
+}
+
+.nx-status-msg { flex: 1; min-width: 0; }
+
+.nx-status.ok .egg { background: var(--nx-ok); border-color: var(--nx-ok); }
+.nx-status.error { color: var(--nx-err); border-color: color-mix(in srgb, var(--nx-err) 40%, transparent); background: var(--nx-err-soft); }
+.nx-status.error .egg { background: var(--nx-err); border-color: var(--nx-err); }
+.nx-status.stale { color: var(--nx-muted); padding-right: 12px; }
+.nx-status.stale .egg { border-color: var(--nx-err); }
+
+.nx-status-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.nx-status-x:hover { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
+.nx-status-x svg { width: 14px; height: 14px; }
+
+/* ---- the full page shown until the first config loads ---- */
+
+.nx-boot {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  background: var(--nx-bg);
+  color: var(--nx-text);
+}
+
+.nx-boot-msg { margin: 0; font-size: 15px; font-weight: 600; }
+.nx-boot-hint { margin: 0; font-size: 13px; color: var(--nx-muted); }
+
+/* ---- a card that threw while rendering ---- */
+
+.widget-empty.card-crash { padding: 12px; }

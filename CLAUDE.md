@@ -16,7 +16,7 @@ node server.js              # run locally on :6910 (PORT / DATA_DIR env override
 
 cd web && npm install       # frontend deps (React 19, Vite, Tailwind v4, shadcn base-nova)
 cd web && npm run build     # build the frontend into web/dist (tsc -b && vite build)
-cd web && npm run typecheck # type-check only
+cd web && npm run typecheck # type-check only (tsc -b)
 
 docker compose up -d --build          # multi-stage: builds web/dist, then the server image
 docker build -t nestx:latest .        # image only
@@ -34,7 +34,8 @@ when it exists; **`public/` is the frozen legacy vanilla frontend** kept only as
 for unbuilt checkouts — new UI work happens in `web/`, never in `public/`. Key layout:
 
 - `web/src/lib/store.ts` — module-singleton state (config, polled data, editMode, route)
-  with a version-counter `useStore` hook; all constants, helpers, formatters, and the
+  with a selector-based `useStore(selector, isEqual)` hook (Object.is or shallowEqual, so a poll
+  only re-renders cards whose data changed); all constants, helpers, formatters, and the
   instant-save functions. `lib/layout.ts` — per-dashboard layout capture/flush/beacon.
 - `web/src/dashboard/GridBoard.tsx` — gridstack stays imperative (cellHeight 1px,
   `columnOpts.columnMax` MUST equal the configured column count, appearance.grid.columns
@@ -59,7 +60,11 @@ The backend (`server.js`) is unchanged by the migration:
   blob (`{ integrations, tasks, dashboards, bookmarks, cards, widgets, general,
   appearance }`) read/written atomically via `loadConfig()`/`saveConfig()`.
   `POST /api/config` merges only the top-level sections present in the body — callers send
-  just the section they changed. Dashboards are named tabs, each with its own layout array
+  just the section they changed, plus `baseRevs` for those sections: the server keeps a
+  per-section `revs` counter, bumps it on every change, and answers 409 to a stale
+  baseRevs so an old tab or another device can never overwrite newer settings (the client
+  reloads the config then; each poll also reloads it when `revs` moved). Saves are queued
+  one at a time in store.ts. Dashboards are named tabs, each with its own layout array
   (entry ids are card ids, `bm-<bookmarkId>`, or card copies `<cardId>-<uid>`); a card may
   appear on several tabs and more than once per tab; the legacy flat `config.layout`
   migrates into `dashboards[0]` once. Bookmark
@@ -78,7 +83,9 @@ Two subsystems span both files; understand them before touching cards or setting
    (`friendlyError()` maps ECONNREFUSED etc.); the client renders them verbatim.
    Service metadata for the UI (default ports, key labels, brand colors) is the
    `SERVICES` array in store.ts — ids must match `TESTERS` keys exactly. Integrations
-   persist `{ url, apiKey }`; a service flagged `basicAuth` (Glances) also persists
+   persist `{ url, apiKey }`, but keys never reach the browser: GET/POST config answers carry
+   `keySet` instead, a posted entry without `apiKey` keeps the stored key, and `/api/test`
+   reuses the stored key only for the same normalized URL; a service flagged `basicAuth` (Glances) also persists
    `username`, with the password riding in `apiKey`, gated server-side by
    `BASIC_AUTH_SERVICES` so every other entry keeps its shape. Glances must be v4 in web
    mode; the task reads `*_rate_per_sec` fields (absent on Glances' first sample, shown as
@@ -96,8 +103,10 @@ Two subsystems span both files; understand them before touching cards or setting
    (`config.tasks[id].interval`, seconds; presets offered in Settings → Tasks). A task
    declares `ready(cfg)` (its precondition — an integration for activeStreams, the enabled
    widget + location for weather) and `run(cfg)`. Results land in an in-memory cache
-   served by `GET /api/data`; the browser polls that cheap cached endpoint globally every
-   ~10s (topbar widgets need it on every page, not just the dashboard). `scheduleTasks()`
+   served by `GET /api/data` as `{ revs, tasks }`; the browser polls that cheap cached
+   endpoint globally every ~10s (topbar widgets need it on every page, not just the
+   dashboard), one poll at a time, paused while the tab is hidden, keeping the last good
+   data marked stale when a poll fails. `runTask` keeps one in-flight run per task. `scheduleTasks()`
    reruns when integrations/tasks/widgets change. Tasks map raw upstream responses to lean
    display shapes on the server — never ship whole third-party payloads to the client.
 
@@ -133,13 +142,26 @@ equivalent of react-grid-layout), locked (`staticGrid`) outside edit mode. The t
 drag/resize via `grid.setStatic()`, and the `.view.editing` class reveals the per-card
 refresh/gear/remove buttons (`.widget-act` slots `.act-1/2/3`). Only the active tab's grid
 exists in the DOM; the `.dash-tabs` strip sits above it and the active tab id lives in
-localStorage (`nestx-dash`). Layout changes are captured at gridstack `change` time into
+localStorage (`nestx-dash`). Layout changes are captured at gridstack `change` time, in edit mode
+only (fit-to-content height changes are never saved), into
 `pendingLayout` keyed by dashboard id, and only the `POST { dashboards }` is debounced;
 `flushLayoutSave()` runs on every render/tab switch so edits survive navigation. Leaving
 the dashboard exits edit mode.
 
 ## Conventions
 
+- **API guards (server.js `/api` middleware).** Every mutation must carry `X-NestX: 1` (the
+  `mutate()` helper in web/src/lib/api.ts adds it; `sendBeacon` can't, use keepalive fetch)
+  and a present `Origin` must match `Host`. The Host must be an IP, localhost, a single-label
+  name, a local suffix (.lan .local .home .internal .home.arpa) or listed in
+  `NESTX_ALLOWED_HOSTS`. NestX has no login by design and is LAN-only; never add features
+  that assume it is internet-facing. Every /api error is JSON `{ error }`, and the client
+  shows it through `notify(message, tone)`, the inline status strip under the topbar
+  (StatusStrip.tsx, no toasts). Date-only upstream fields travel as `YYYY-MM-DD` strings
+  (calendar items get `allDay: true`) and the client parses them as local dates.
+- **Container.** `docker-entrypoint.sh` (installed as nestx-entrypoint.sh) starts as root only
+  to chown the data dir to `PUID:PGID` (default 1000) and join the Docker socket's group,
+  then drops privileges with su-exec. The socket mount is opt-in. `TZ` sets calendar days.
 - Adding a card = a `TASKS` entry (server: fetch + map) + a widget renderer keyed off the
   task id (client) + a default layout entry. Adding an integration = a `TESTERS` entry +
   a `SERVICES` entry. Per-card options (gear button in the widget head) are whitelisted in

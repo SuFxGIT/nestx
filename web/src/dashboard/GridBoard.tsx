@@ -2,20 +2,19 @@
 // behavior, 1px rows, columnMax=14, fit-to-content, height snapping, per-tab
 // saves, ports unchanged), while card content renders into the items through
 // React portals.
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Component, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { GridStack } from 'gridstack'
 import 'gridstack/dist/gridstack.min.css'
 import { RefreshCw, Settings2, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { cardDef, baseCardId, CardIdContext, CommonCardSettings, useEntry } from './cards'
+import { cardDef, baseCardId, CardIdContext, CommonCardSettings } from './cards'
 import { FieldGroup } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
-import { captureLayout, flushLayoutSave, queueLayoutSave } from '@/lib/layout'
-import { runTask } from '@/lib/api'
+import { flushLayoutSave, queueLayoutSave } from '@/lib/layout'
 import {
-  GRID_CELL, GRID_MARGIN, GRID_MIN_ROWS,
-  useStore, cardSetting, currentColumns, currentGridPrefs, currentRowSnap, getBookmark, notify, refreshData,
+  GRID_CELL, GRID_MARGIN, GRID_MIN_ROWS, ONE_COLUMN_MAX,
+  useStore, shallowEqual, cardSetting, currentColumns, currentGridPrefs, currentRowSnap, getBookmark, notify, runTaskNow,
 } from '@/lib/store'
 
 type BoardApi = {
@@ -43,6 +42,41 @@ function snapCard(grid: any, itemEl: any) {
     if (y !== node.y) patch.y = y
   }
   if (Object.keys(patch).length) grid.update(itemEl, patch)
+}
+
+function fitCardById(grid: any, host: HTMLElement | null, cardId: string) {
+  if (!grid || !host || cardSetting(cardId, 'fitContent', false) !== true) return
+  const itemEl = host.querySelector(`.grid-stack-item[gs-id="${cardId}"]`) as any
+  if (!itemEl) return
+  // never resize anything while an interaction is live, it displaces the placeholder
+  if (host.querySelector('.ui-draggable-dragging, .ui-resizable-resizing')) return
+  // a hidden header is not in the DOM at all outside edit mode
+  const head = itemEl.querySelector('.widget-head') as HTMLElement | null
+  const body = itemEl.querySelector('.widget-body') as HTMLElement
+  if (!body) return
+  const prevHeight = body.style.height
+  const prevFlex = body.style.flex
+  body.style.height = '0px'
+  body.style.flex = '0 0 auto'
+  const intrinsic = body.scrollHeight
+  body.style.height = prevHeight
+  body.style.flex = prevFlex
+  const needed = (head ? head.offsetHeight : 0) + intrinsic + 2
+  // fitted cards may shrink below the normal 95-row floor, all the way down to
+  // just the header when the body is empty; minH follows so gridstack won't clamp
+  const rows = Math.ceil((needed + GRID_MARGIN * 2) / GRID_CELL)
+  const node = itemEl.gridstackNode
+  if (node && (node.h !== rows || node.minH !== Math.min(GRID_MIN_ROWS, rows))) {
+    grid.update(itemEl, { h: rows, minH: Math.min(GRID_MIN_ROWS, rows) })
+  }
+}
+
+// turning fit off restores the normal floor so manual resizing behaves again
+function unfitCardById(grid: any, host: HTMLElement | null, cardId: string) {
+  const itemEl = host?.querySelector(`.grid-stack-item[gs-id="${cardId}"]`) as any
+  const node = itemEl?.gridstackNode
+  if (!grid || !node || (node.minH ?? 0) >= GRID_MIN_ROWS) return
+  grid.update(itemEl, { minH: GRID_MIN_ROWS, h: Math.max(node.h || 0, GRID_MIN_ROWS) })
 }
 
 // One grid item: gridstack reads its geometry from the gs-* attributes, and the
@@ -101,12 +135,14 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       handle: '.drag-handle',
       // columnMax MUST match the configured column count: responsive mode
       // derives the count from it (default 12), silently overriding `column`.
-      columnOpts: { breakpointForWindow: true, columnMax: columns, breakpoints: [{ w: 720, c: 1 }] },
+      columnOpts: { breakpointForWindow: true, columnMax: columns, breakpoints: [{ w: ONE_COLUMN_MAX, c: 1 }] },
     } as any, host)
     gridRef.current = grid
 
-    // attach one frame late so load-time packing never overwrites the saved layout
-    requestAnimationFrame(() => {
+    // attach one frame late so load-time packing never overwrites the saved
+    // layout; queueLayoutSave ignores everything outside edit mode, so a
+    // fit-to-content height change on a locked grid never posts
+    const changeFrame = requestAnimationFrame(() => {
       if (gridRef.current === grid) grid.on('change', () => queueLayoutSave(grid))
     })
     // While dragging near other cards, the engine can settle the node a column
@@ -133,12 +169,25 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
         // update() runs the engine's begin/endUpdate cycle, which deletes the
         // drag bookkeeping (_orig); losing it crashes gridstack's mouseup
         const orig = node._orig
-        try { grid.update(helper, { x: desired }) } catch {}
+        try { grid.update(helper, { x: desired }) } catch { /* the engine refused this column, the drop corrects it */ }
         if (orig && !node._orig) node._orig = orig
       })
     }
-    document.addEventListener('pointermove', trackHelper)
-    document.addEventListener('mousemove', trackHelper)
+    // the trackers only listen while a card is actually being dragged
+    let tracking = false
+    const startTracking = () => {
+      if (tracking) return
+      tracking = true
+      document.addEventListener('pointermove', trackHelper)
+      document.addEventListener('mousemove', trackHelper)
+    }
+    const stopTracking = () => {
+      if (!tracking) return
+      tracking = false
+      document.removeEventListener('pointermove', trackHelper)
+      document.removeEventListener('mousemove', trackHelper)
+      if (correcting) { cancelAnimationFrame(correcting); correcting = 0 }
+    }
     const correctDrop = (_e: any, elItem: any) => {
       const node = elItem && elItem.gridstackNode
       if (lastDragLeft == null || !node) { lastDragLeft = null; return }
@@ -148,31 +197,37 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       lastDragLeft = null
       if (desired !== node.x) grid.update(elItem, { x: desired })
     }
+    const settleTimers = new Set<any>()
     const settle = (_e: any, elItem: any) => {
       const node = elItem && elItem.gridstackNode
       const id = (node && node.id) || (elItem && elItem.getAttribute && elItem.getAttribute('gs-id'))
-      setTimeout(() => {
-        if (id && !String(id).startsWith('bm-') && cardSetting(id, 'fitContent', false) === true) fitCardById(id)
+      const t = setTimeout(() => {
+        settleTimers.delete(t)
+        if (gridRef.current !== grid) return
+        if (id && !String(id).startsWith('bm-') && cardSetting(id, 'fitContent', false) === true) fitCardById(grid, host, id)
         else snapCard(grid, elItem)
       }, 60)
+      settleTimers.add(t)
     }
     // while a card moves, nothing on the page may be selected: a selection
     // sweeping under the pointer fights the drag and stutters it
     const lockSelection = () => {
       document.body.classList.add('nx-dragging')
-      try { window.getSelection()?.removeAllRanges() } catch {}
+      try { window.getSelection()?.removeAllRanges() } catch { /* nothing selected */ }
     }
-    grid.on('dragstart', lockSelection as any)
+    grid.on('dragstart', (() => { lockSelection(); startTracking() }) as any)
     grid.on('resizestart', lockSelection as any)
     grid.on('resizestop', ((e: any, elItem: any) => { document.body.classList.remove('nx-dragging'); settle(e, elItem) }) as any)
-    // gridstack keeps ONE handler per event name, so dragstop must do both
-    grid.on('dragstop', ((e: any, elItem: any) => { document.body.classList.remove('nx-dragging'); correctDrop(e, elItem); settle(e, elItem) }) as any)
+    // gridstack keeps ONE handler per event name, so dragstop must do all three
+    grid.on('dragstop', ((e: any, elItem: any) => { document.body.classList.remove('nx-dragging'); stopTracking(); correctDrop(e, elItem); settle(e, elItem) }) as any)
 
     setMounts(items)
     return () => {
-      if (correcting) cancelAnimationFrame(correcting)
-      document.removeEventListener('pointermove', trackHelper)
-      document.removeEventListener('mousemove', trackHelper)
+      cancelAnimationFrame(changeFrame)
+      stopTracking()
+      for (const t of settleTimers) clearTimeout(t)
+      settleTimers.clear()
+      document.body.classList.remove('nx-dragging')
       flushLayoutSave()
       grid.destroy(false)
       if (gridRef.current === grid) gridRef.current = null
@@ -216,44 +271,8 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
     if (gridRef.current) gridRef.current.setStatic(!editMode)
   }, [editMode])
 
-  function fitCardById(cardId: string) {
-    const grid = gridRef.current
-    if (!grid || cardSetting(cardId, 'fitContent', false) !== true) return
-    const itemEl = hostRef.current?.querySelector(`.grid-stack-item[gs-id="${cardId}"]`) as any
-    if (!itemEl) return
-    // never resize anything while an interaction is live, it displaces the placeholder
-    if (hostRef.current?.querySelector('.ui-draggable-dragging, .ui-resizable-resizing')) return
-    // a hidden header is not in the DOM at all outside edit mode
-    const head = itemEl.querySelector('.widget-head') as HTMLElement | null
-    const body = itemEl.querySelector('.widget-body') as HTMLElement
-    if (!body) return
-    const prevHeight = body.style.height
-    const prevFlex = body.style.flex
-    body.style.height = '0px'
-    body.style.flex = '0 0 auto'
-    const intrinsic = body.scrollHeight
-    body.style.height = prevHeight
-    body.style.flex = prevFlex
-    const needed = (head ? head.offsetHeight : 0) + intrinsic + 2
-    // fitted cards may shrink below the normal 95-row floor, all the way down to
-    // just the header when the body is empty; minH follows so gridstack won't clamp
-    const rows = Math.ceil((needed + GRID_MARGIN * 2) / GRID_CELL)
-    const node = itemEl.gridstackNode
-    if (node && (node.h !== rows || node.minH !== Math.min(GRID_MIN_ROWS, rows))) {
-      grid.update(itemEl, { h: rows, minH: Math.min(GRID_MIN_ROWS, rows) })
-    }
-  }
-
-  // turning fit off restores the normal floor so manual resizing behaves again
-  function unfitCardById(cardId: string) {
-    const grid = gridRef.current
-    const itemEl = hostRef.current?.querySelector(`.grid-stack-item[gs-id="${cardId}"]`) as any
-    const node = itemEl?.gridstackNode
-    if (!grid || !node || (node.minH ?? 0) >= GRID_MIN_ROWS) return
-    grid.update(itemEl, { minH: GRID_MIN_ROWS, h: Math.max(node.h || 0, GRID_MIN_ROWS) })
-  }
-
-  const api: BoardApi = {
+  // stable for the board's life: the cards' fit effects list these as deps
+  const [api] = useState<BoardApi>(() => ({
     grid: () => gridRef.current,
     removeItem: (gsId) => {
       const grid = gridRef.current
@@ -262,10 +281,10 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
       grid.removeWidget(itemEl as any)
       queueLayoutSave(grid)
     },
-    fitCard: fitCardById,
-    unfitCard: unfitCardById,
+    fitCard: (cardId) => fitCardById(gridRef.current, hostRef.current, cardId),
+    unfitCard: (cardId) => unfitCardById(gridRef.current, hostRef.current, cardId),
     openSettings: (cardId) => setSettingsCard(cardId),
-  }
+  }))
 
   const settingsDef = settingsCard ? cardDef(settingsCard) : null
   const settingsTitle = useStore((s) => (settingsCard && cardSetting(settingsCard, 'title', '')) || settingsDef?.title || '')
@@ -297,20 +316,45 @@ export function GridBoard({ layout, editMode }: { layout: any[]; editMode: boole
   )
 }
 
+// A card that throws while rendering shows a plain line in its own body and
+// leaves the rest of the dashboard alone. New data gets it another try.
+class CardBoundary extends Component<{ resetKey: unknown; fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(error: unknown) {
+    console.error('[nestx] a card failed to render', error)
+  }
+  componentDidUpdate(prev: { resetKey: unknown }) {
+    if (this.state.failed && prev.resetKey !== this.props.resetKey) this.setState({ failed: false })
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
+
+const CARD_CRASH = <div className="widget-empty err card-crash">This card hit an error, reload the page or open its settings</div>
+
 function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) {
   const board = useContext(BoardContext)!
   // cardId is this copy's id; base is the card type, which names the task
   const base = baseCardId(cardId) || cardId
   const card = cardDef(cardId)!
-  const entry = useEntry(card.refreshTask || base)
-  const mode = useStore((s) => cardSetting(cardId, 'viewMode', ''))
-  const fit = useStore((s) => cardSetting(cardId, 'fitContent', false) === true)
-  const title = useStore((s) => cardSetting(cardId, 'title', '') || card.title)
-  const hideHeader = useStore((s) => cardSetting(cardId, 'hideHeader', false) === true)
+  const taskId = card.refreshTask || base
+  // what the body shows from the task: the data block keeps its identity
+  // across polls while unchanged, so this only moves when the card's own data does
+  const content = useStore((s) => {
+    const e = s.data ? s.data[taskId] : null
+    return e ? (e.ok ? e.data : e.error) : null
+  })
+  const mode = useStore(() => cardSetting(cardId, 'viewMode', ''))
+  const fit = useStore(() => cardSetting(cardId, 'fitContent', false) === true)
+  const title = useStore(() => cardSetting(cardId, 'title', '') || card.title)
+  const hideHeader = useStore(() => cardSetting(cardId, 'hideHeader', false) === true)
   // any other setting can change the body's height too (a metric toggled off,
-  // a different look-ahead); a string signature keeps the store's version
-  // counter pattern honest
-  const settingsSig = useStore((s) => JSON.stringify(s.config.cards[cardId] || null))
+  // a different look-ahead); the entry is flat, so a shallow compare is exact
+  const settings = useStore((s) => s.config.cards[cardId] || null, shallowEqual)
   const [refreshing, setRefreshing] = useState(false)
 
   const bodyClass = ['widget-body']
@@ -327,28 +371,40 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
   const headerShown = !hideHeader || editMode
   if (!headerShown) bodyClass.push('headless')
 
-  // fit-to-content re-measures whenever data, mode, settings, or the toggle
-  // change, and on edit mode, which brings a hidden header back
+  // fit-to-content re-measures when this card's data, mode, settings, or the
+  // toggle change, and on edit mode, which brings a hidden header back
+  const { fitCard, unfitCard } = board
   useLayoutEffect(() => {
-    if (fit) queueMicrotask(() => board.fitCard(cardId))
-    else queueMicrotask(() => board.unfitCard(cardId))
-  }, [entry, mode, fit, settingsSig, editMode])
+    if (fit) queueMicrotask(() => fitCard(cardId))
+    else queueMicrotask(() => unfitCard(cardId))
+  }, [content, mode, fit, settings, editMode, cardId, fitCard, unfitCard])
 
   const stop = { onPointerDown: (e: any) => e.stopPropagation(), onMouseDown: (e: any) => e.stopPropagation(), onTouchStart: (e: any) => e.stopPropagation() }
+
+  const refresh = async () => {
+    setRefreshing(true)
+    try {
+      const r = await runTaskNow(taskId)
+      if (r && r.ok === false) {
+        notify(r.error === 'notConfigured'
+          ? `${title} is not connected, set it up in Settings → Integrations`
+          : `${title} did not refresh: ${r.error || 'unknown error'}`, 'error')
+      }
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   return (
     <CardIdContext.Provider value={cardId}>
       {headerShown ? <div className={'widget-head drag-handle' + (hideHeader ? ' head-hidden' : '')}>
         <span className="widget-title">{title}</span>
-        <span className="widget-count">{card.Count ? <card.Count /> : null}</span>
+        <span className="widget-count">{card.Count ? <CardBoundary resetKey={content} fallback={null}><card.Count /></CardBoundary> : null}</span>
         <span className="widget-spacer" />
-        {card.HeaderAction && !editMode ? <card.HeaderAction /> : null}
+        {card.HeaderAction && !editMode ? <CardBoundary resetKey={content} fallback={null}><card.HeaderAction /></CardBoundary> : null}
         {card.noRefresh ? null : (
           <button type="button" className="input-btn widget-act act-1" title="Refresh now" aria-label="Refresh now" disabled={refreshing} {...stop}
-            onClick={async () => {
-              setRefreshing(true)
-              try { await runTask(card.refreshTask || base); await refreshData() } finally { setRefreshing(false) }
-            }}>
+            onClick={refresh}>
             <RefreshCw />
           </button>
         )}
@@ -362,12 +418,15 @@ function CardShell({ cardId, editMode }: { cardId: string; editMode: boolean }) 
         </button>
       </div> : null}
       <div className={bodyClass.join(' ')} data-widget-body={cardId}>
-        <card.Body />
+        <CardBoundary resetKey={content} fallback={CARD_CRASH}>
+          <card.Body />
+        </CardBoundary>
       </div>
     </CardIdContext.Provider>
   )
 }
 
+// The tile is a real link; the remove button sits beside it, not inside it.
 function BookmarkTileContent({ bookmarkId, gsId, editMode }: { bookmarkId: string; gsId: string; editMode: boolean }) {
   const board = useContext(BoardContext)!
   const bm = useStore((s) => s.config.bookmarks.find((b: any) => b.id === bookmarkId)) || getBookmark(bookmarkId)
@@ -378,18 +437,22 @@ function BookmarkTileContent({ bookmarkId, gsId, editMode }: { bookmarkId: strin
     return () => { el?.classList.remove('bm-tile', 'drag-handle') }
   }, [gsId])
   if (!bm) return null
-  const open = () => { if (!editMode) window.open(bm.url, '_blank', 'noopener') }
+  const label = bm.name || bm.url
   return (
-    <div className="bm-inner" role="link" tabIndex={0} title={bm.url} onClick={open}
-      onKeyDown={(e) => { if (e.key === 'Enter') open() }}>
-      {bm.icon ? <img className="bm-icon" src={bm.icon} alt="" draggable={false} /> : <div className="bm-noicon">{(bm.name || '?')[0]}</div>}
-      {bm.showName !== false ? <span className="bm-name">{bm.name || bm.url}</span> : null}
+    <>
+      <a className="bm-inner" href={bm.url} target="_blank" rel="noopener noreferrer" title={bm.url} draggable={false}
+        aria-label={bm.showName !== false && bm.name ? undefined : label}
+        // while arranging, the tile is a drag handle, never a way off the page
+        onClick={(e) => { if (editMode) e.preventDefault() }}>
+        {bm.icon ? <img className="bm-icon" src={bm.icon} alt="" draggable={false} /> : <div className="bm-noicon" aria-hidden>{(bm.name || '?')[0]}</div>}
+        {bm.showName !== false ? <span className="bm-name">{label}</span> : null}
+      </a>
       <button type="button" className="input-btn widget-act act-3 bm-remove" title="Remove from this tab"
         aria-label={`Remove ${bm.name || 'bookmark'} from this tab`}
         onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); board.removeItem(gsId); notify('Removed from this tab, the bookmark stays in Settings → Dashboard') }}>
         <X />
       </button>
-    </div>
+    </>
   )
 }

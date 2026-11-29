@@ -95,7 +95,6 @@ export function WidgetsTab({ draft, setDraft, markDirty }: { draft: Draft; setDr
               <ToggleGroupItem value="iso">2026-08-20</ToggleGroupItem>
               <ToggleGroupItem value="none">No date</ToggleGroupItem>
             </ToggleGroup>
-            null
           </Field>
         </div>
       </WidgetCard>

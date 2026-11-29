@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Spinner } from '@/components/ui/spinner'
-import { Copy, Eye, EyeOff } from 'lucide-react'
+import { Copy, Eye, EyeOff, X } from 'lucide-react'
 import { testConnection } from '@/lib/api'
 import { notify, SERVICES } from '@/lib/store'
 import type { Draft } from './SettingsPage'
@@ -34,6 +34,8 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
   const [reveal, setReveal] = useState<Record<string, boolean>>({})
 
   const update = (id: string, field: 'url' | 'apiKey' | 'username', value: string) => {
+    // a blur that normalizes to the same value is not an edit
+    if (draft.integrations[id]?.[field] === value) return
     setDraft({ ...draft, integrations: { ...draft.integrations, [id]: { ...draft.integrations[id], [field]: value } } })
     markDirty()
   }
@@ -66,17 +68,13 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
   const test = async (service: any) => {
     const { url, apiKey, username } = draft.integrations[service.id]
     setResults((r) => ({ ...r, [service.id]: { kind: 'testing', message: 'Testing…' } }))
-    let result: any
-    try {
-      result = await testConnection(service.id, url, apiKey, username)
-    } catch {
-      result = { ok: false, error: 'The NestX server is unreachable' }
-    }
+    // an untouched key is left out, the server tests with the stored one
+    const result: any = await testConnection(service.id, url, apiKey, service.basicAuth ? (username || '') : undefined)
     setResults((r) => ({
       ...r,
       [service.id]: result.ok
         ? { kind: 'ok', message: result.version ? 'Connected' : (result.detail ? `Connected, ${result.detail}` : 'Connected'), version: result.version }
-        : { kind: 'err', message: result.error || 'Connection failed' },
+        : { kind: 'err', message: result.error || 'Connection failed, check the URL and key, then test again' },
     }))
   }
 
@@ -169,15 +167,25 @@ export function IntegrationsTab({ draft, setDraft, markDirty }: { draft: Draft; 
                           <InputGroupInput
                             id={`key-${service.id}`}
                             type={reveal[service.id] ? 'text' : 'password'}
-                            value={d.apiKey}
+                            value={d.apiKey ?? ''}
                             spellCheck={false}
                             autoComplete="off"
                             className="font-mono text-[12px]"
-                            placeholder={service.keyLabel}
+                            placeholder={d.apiKey === '' && d.keySet ? 'Removed when you save' : d.keySet ? 'Saved, type to replace' : service.keyLabel}
                             aria-label={`${service.name} ${service.keyLabel}`}
+                            aria-description={d.keySet && d.apiKey === undefined ? 'A key is saved' : undefined}
                             onChange={(e) => update(service.id, 'apiKey', e.target.value.trim())}
                           />
                           <InputGroupAddon align="inline-end">
+                            {d.keySet && d.apiKey === undefined ? (
+                              <InputGroupButton
+                                aria-label={`Remove the saved ${service.keyLabel}`}
+                                title="Remove the saved key"
+                                onClick={() => update(service.id, 'apiKey', '')}
+                              >
+                                <X />
+                              </InputGroupButton>
+                            ) : null}
                             <InputGroupButton
                               aria-label={reveal[service.id] ? 'Hide key' : 'Show key'}
                               title={reveal[service.id] ? 'Hide key' : 'Show key'}
