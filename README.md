@@ -7,6 +7,8 @@
 
 A self-hosted home dashboard where your services come home to roost. Runs on port **6910**.
 
+<a href="https://buymeacoffee.com/sufx"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
+
 ## Dashboard
 
 Cards live on a grid ([gridstack.js](https://github.com/gridstack/gridstack.js)) that is

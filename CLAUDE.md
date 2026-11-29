@@ -23,8 +23,7 @@ docker build -t nestx:latest .        # image only
 ```
 
 Runtime state lives in `data/config.json` (bind-mounted to `/app/data`); delete it to reset.
-The dev host is the user's Unraid server — their real services run on the same box at
-`<server-ip>`, and a `nestx` container is usually already running (`docker restart nestx`
+The dev host is the user's Unraid server, their real services run on the same box, and a `nestx` container is usually already running (`docker restart nestx`
 after rebuilding the image).
 
 ## Architecture
