@@ -105,70 +105,90 @@ Settings → **Widgets** toggles what lives in the top bar on every page:
   needed. Set a location name and °C/°F; fetched on the Tasks schedule (15 min default).
 - **Date & time**, a clock in your device's locale format.
 
+## Security: keep it on your LAN
+
+> [!WARNING]
+> NestX has **no login**, and none is planned. Anyone who can open the page can see your
+> dashboards, change every setting, and use the actions it offers (pause downloads,
+> approve requests, start and stop containers when the Docker card is enabled).
+> It is meant for a trusted home network only. **Do not expose it to the internet**,
+> not through port forwarding, and not through a public reverse proxy or tunnel.
+> If you want it away from home, reach your LAN through a VPN such as WireGuard or Tailscale.
+
+What NestX does to protect itself on the LAN:
+
+- API keys are stored in `config.json` but never sent to the browser. The settings page
+  only shows that a key is saved.
+- Requests from other websites are refused, so a page you visit cannot change NestX
+  settings or trigger actions through your browser.
+- The API only answers to IP addresses, `localhost`, single-word host names, and local
+  domains (`.lan`, `.local`, `.home`, `.internal`, `.home.arpa`). If you use another
+  host name on your network, add it to `NESTX_ALLOWED_HOSTS`.
+- The container runs as an unprivileged user, and the Docker socket is not mounted
+  unless you choose to. Mounting it gives NestX full control over the host's containers.
+
 ## Run it
+
+The image is published for amd64 and arm64 as `ghcr.io/sufxgit/nestx:latest`.
+
+```bash
+docker run -d --name nestx -p 6910:6910 -v /path/to/appdata/nestx:/app/data --restart unless-stopped ghcr.io/sufxgit/nestx:latest
+```
+
+Then open `http://<your-server-ip>:6910`. Or clone the repo and use compose, which builds
+the image locally:
 
 ```bash
 docker compose up -d --build
 ```
 
-Then open `http://<your-server-ip>:6910`.
+Settings are stored in `/app/data/config.json` (the previous version is kept as
+`config.json.bak`), mount the folder to keep them across updates. To update, pull the new
+image and recreate the container.
 
-Or without compose:
+### Options
 
-```bash
-docker build -t nestx .
-docker run -d --name nestx -p 6910:6910 -v /path/to/appdata/nestx:/app/data --restart unless-stopped nestx
-```
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `TZ` | `UTC` | Time zone, e.g. `Europe/Berlin`. Calendar days follow it, so set it to yours. |
+| `PUID` / `PGID` | `1000` / `1000` | The user and group NestX runs as. The data folder is handed to them on start. On Unraid use `99` / `100`. |
+| `NESTX_ALLOWED_HOSTS` | empty | Extra host names allowed to reach the API, comma separated. `*` turns the check off. |
+| `LOG_LEVEL` | `info` | `debug` traces every upstream fetch (API keys are masked). |
+| `LOG_FORMAT` | pretty | `json` for raw JSON lines in `docker logs nestx`. |
 
-Settings are stored in `/app/data/config.json`, mount it to keep them across updates.
-`docker logs nestx` carries leveled logs; add `-e LOG_LEVEL=debug` to trace every upstream
-fetch (API keys are masked), `-e LOG_FORMAT=json` for raw JSON lines.
-Mounting `/var/run/docker.sock` is optional and only needed by the Docker card.
-
-## Private image for collaborators
-
-Every push to `main` builds the image in GitHub Actions and pushes it to GitHub
-Container Registry as `ghcr.io/sufxgit/nestx:latest` (plus a commit-sha tag). The
-package is private and linked to this repo, so exactly the people with repo access can
-pull it, nobody else.
-
-To pull it as a collaborator:
-
-1. Create a GitHub personal access token (classic) with the `read:packages` scope.
-2. `docker login ghcr.io -u <your-github-username>` and paste the token as the password.
-3. `docker pull ghcr.io/sufxgit/nestx:latest`
+The Docker card is optional. To use it, mount the socket with
+`-v /var/run/docker.sock:/var/run/docker.sock`; NestX joins the socket's group on start.
+Read the security note above first.
 
 ## Install on Unraid
 
-1. Open the Unraid **terminal** (top right in the web UI) and log in to the registry,
-   using a GitHub token with `read:packages` as the password:
+Go to the **Docker** tab, click **Add Container**, and fill in:
 
-   ```bash
-   docker login ghcr.io -u <your-github-username>
-   ```
+| Field | Value |
+| --- | --- |
+| Name | `nestx` |
+| Repository | `ghcr.io/sufxgit/nestx:latest` |
+| Network type | Bridge |
+| Port | host `6910` → container `6910` |
+| Path | host `/mnt/user/appdata/nestx` → container `/app/data` |
+| Variable | `PUID` = `99`, `PGID` = `100`, `TZ` = your time zone |
+| Path (optional, for the Docker card) | host `/var/run/docker.sock` → container `/var/run/docker.sock` |
+| WebUI (optional) | `http://[IP]:[PORT:6910]` |
 
-2. Go to the **Docker** tab, click **Add Container**, and fill in:
+Click **Apply**. NestX comes up at `http://<unraid-ip>:6910`; point the integrations at
+your services with LAN IPs and you are done. To update, use **Check for Updates** on the
+Docker tab.
 
-   | Field | Value |
-   | --- | --- |
-   | Name | `nestx` |
-   | Repository | `ghcr.io/sufxgit/nestx:latest` |
-   | Network type | Bridge |
-   | Port | host `6910` → container `6910` |
-   | Path | host `/mnt/user/appdata/nestx` → container `/app/data` |
-   | Path (optional, for the Docker card) | host `/var/run/docker.sock` → container `/var/run/docker.sock` |
-   | WebUI (optional) | `http://[IP]:[PORT:6910]` |
+## Development
 
-3. Click **Apply**. NestX comes up at `http://<unraid-ip>:6910`; point the integrations
-   at your services with LAN IPs and you are done.
+```bash
+npm install
+cd web && npm ci && npm run build && cd ..
+node server.js
+```
 
-Notes for Unraid:
-
-- The registry login lives in `/root/.docker/config.json`, which does not survive a
-  reboot. The running container is unaffected, but run `docker login ghcr.io` again
-  before updating the container after a reboot.
-- To update: **Check for Updates** on the Docker tab (or force update on the container)
-  after a new push to `main` has finished building in GitHub Actions.
+The server runs on `:6910` and serves the built frontend from `web/dist`. `PORT` and
+`DATA_DIR` override the port and the data folder.
 
 ## Integrations
 
@@ -187,7 +207,7 @@ Settings → Integrations connects NestX to:
 | Glances | 61208 | `/api/4/status` or `/api/5/version`, then `cpu` with the login | version (Glances 4 or 5) |
 | TMDB | cloud | `/3/configuration` | key validity (v3 key or v4 token) |
 
-Connection tests run from the NestX server, not your browser, so there are no CORS issues ,
+Connection tests run from the NestX server, not your browser, so there are no CORS issues,
 but it also means the URLs must be reachable **from the container**. Use LAN IPs
 (e.g. `http://192.168.1.10:7878`), not `localhost`.
 
@@ -210,5 +230,9 @@ Tips in the URL fields:
 
 ## Notes
 
-- API keys are stored in plain text in `config.json`, same as most dashboard apps, keep NestX on your LAN.
+- API keys are stored in plain text in `config.json`, same as most dashboard apps. They are never sent to the browser, but anyone with access to the data folder can read them.
 - Self-signed HTTPS certificates are rejected; use `http://` on the LAN or a trusted cert.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

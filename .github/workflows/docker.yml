@@ -1,11 +1,12 @@
 name: Build image
 
-# Builds the NestX image and pushes it to GitHub Container Registry as a
-# private package linked to this repo. Repo collaborators can pull it with
-# their own GitHub token (read:packages); nobody else can.
+# Builds the NestX image for amd64 and arm64 and pushes it to the public
+# GitHub Container Registry package for this repo, anyone can pull it.
+# main gets latest plus the commit sha; a v1.2.3 tag adds 1.2.3, 1.2 and 1.
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 jobs:
@@ -16,6 +17,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
 
       - uses: docker/setup-buildx-action@v3
 
@@ -31,16 +34,26 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
             type=sha,prefix=
+
+      # head_commit is null on workflow_dispatch and tag pushes; fall back to now
+      - id: date
+        env:
+          HEAD_TS: ${{ github.event.head_commit.timestamp }}
+        run: echo "value=${HEAD_TS:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/build-push-action@v6
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             GIT_SHA=${{ github.sha }}
-            BUILD_DATE=${{ github.event.head_commit.timestamp }}
+            BUILD_DATE=${{ steps.date.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -5,7 +5,13 @@ services:
     container_name: nestx
     ports:
       - "6910:6910"
+    # environment:
+    #   - TZ=Europe/London              # calendar days and clocks follow this zone
+    #   - PUID=1000                     # user the app runs as (Unraid: 99)
+    #   - PGID=1000                     # group the app runs as (Unraid: 100)
+    #   - NESTX_ALLOWED_HOSTS=dash.example.com  # extra host names allowed to reach the API
     volumes:
       - ./data:/app/data
-      - /var/run/docker.sock:/var/run/docker.sock # Docker card: list and control containers
+      # Optional, for the Docker card. Gives NestX full control of the host's containers.
+      # - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped

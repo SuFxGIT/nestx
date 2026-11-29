@@ -46,13 +46,94 @@ process.on('uncaughtException', (err) => {
 });
 
 const app = express();
-app.use(express.json({ limit: '2mb' })); // bookmark icons travel as base64 data URIs
+app.disable('x-powered-by');
 app.use('/api', (req, res, next) => {
   if (!log.isLevelEnabled('debug')) return next();
   const started = Date.now();
   res.on('finish', () => log.debug({ method: req.method, path: req.originalUrl.split('?')[0], status: res.statusCode, ms: Date.now() - started }, 'api'));
   next();
 });
+
+// ---------- request guards ----------
+// DNS rebinding: a page on evil.example can point its own name at the LAN IP
+// and then talk to NestX as same-origin. Only names that are plainly local (or
+// listed in NESTX_ALLOWED_HOSTS) reach /api; '*' turns the check off.
+const ALLOWED_HOSTS = String(process.env.NESTX_ALLOWED_HOSTS || '')
+  .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+const LOCAL_SUFFIXES = ['.local', '.lan', '.home', '.internal', '.home.arpa', '.localhost'];
+
+function splitHost(host) {
+  const raw = String(host || '').trim().toLowerCase();
+  // [::1]:6910, host:6910, bare host
+  const m = /^\[([^\]]+)\](?::\d+)?$/.exec(raw);
+  if (m) return m[1];
+  if (net.isIP(raw)) return raw; // a bare IPv6 literal has colons of its own
+  return raw.replace(/:\d+$/, '').replace(/\.$/, '');
+}
+
+function hostAllowed(host) {
+  if (ALLOWED_HOSTS.includes('*')) return true;
+  const raw = String(host || '').trim().toLowerCase();
+  const name = splitHost(raw);
+  if (!name) return true; // no Host header at all: not a browser, nothing to rebind
+  if (ALLOWED_HOSTS.includes(name) || ALLOWED_HOSTS.includes(raw)) return true;
+  if (net.isIP(name)) return true;
+  if (name === 'localhost' || !name.includes('.')) return true;
+  return LOCAL_SUFFIXES.some((s) => name.endsWith(s));
+}
+
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+app.use('/api', (req, res, next) => {
+  if (!hostAllowed(req.headers.host)) {
+    log.warn({ host: req.headers.host, path: req.originalUrl.split('?')[0] }, 'host not allowed');
+    return res.status(403).json({ error: 'Host not allowed, add it to NESTX_ALLOWED_HOSTS' });
+  }
+  if (!MUTATING.has(req.method)) return next();
+  // CSRF: a cross-site form or fetch cannot set a custom header without a
+  // preflight NestX never answers, and a present Origin must match the Host
+  if (req.get('x-nestx') !== '1') {
+    return res.status(403).json({ error: 'Missing X-NestX header, reload the page' });
+  }
+  const origin = req.get('origin');
+  if (origin !== undefined) {
+    let originHost = null;
+    try { originHost = new URL(origin).host.toLowerCase(); } catch {}
+    if (!originHost || originHost !== String(req.headers.host || '').toLowerCase()) {
+      log.warn({ origin, host: req.headers.host }, 'cross-site request blocked');
+      return res.status(403).json({ error: 'Cross-site request blocked' });
+    }
+  }
+  next();
+});
+
+app.use(express.json({ limit: '2mb' })); // bookmark icons travel as base64 data URIs
+
+// Express 4 does not catch a rejected promise from a route; every async
+// handler goes through this so a throw still answers with JSON.
+function safe(handler) {
+  return (req, res, next) => Promise.resolve().then(() => handler(req, res, next)).catch(next);
+}
+
+// Small LRU for lookup caches: a Map keeps insertion order, a hit moves the
+// key to the end, and the oldest key goes once the cap is reached.
+class Lru {
+  constructor(max) { this.max = max; this.map = new Map(); }
+  has(k) { return this.map.has(k); }
+  get(k) {
+    if (!this.map.has(k)) return undefined;
+    const v = this.map.get(k);
+    this.map.delete(k);
+    this.map.set(k, v);
+    return v;
+  }
+  set(k, v) {
+    this.map.delete(k);
+    this.map.set(k, v);
+    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value);
+  }
+  get size() { return this.map.size; }
+}
 // The React frontend (web/dist) is served when built; the legacy vanilla
 // frontend in public/ remains the fallback for source checkouts without a build.
 const WEB_DIST = path.join(__dirname, 'web/dist');
@@ -65,12 +146,55 @@ if (fs.existsSync(WEB_DIST)) {
 
 // ---------- config persistence ----------
 
-function loadConfig() {
-  let cfg = null;
+// A config.json that cannot be read or parsed is moved aside, never written
+// over: the next save would otherwise replace the user's settings with defaults.
+function readConfigFile() {
+  let text;
   try {
-    cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-  } catch {}
-  if (!cfg || typeof cfg !== 'object') cfg = {};
+    text = fs.readFileSync(CONFIG_PATH, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return {};
+    return quarantineConfig(e);
+  }
+  try {
+    const cfg = JSON.parse(text);
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('config.json does not hold a JSON object');
+    return cfg;
+  } catch (e) {
+    return quarantineConfig(e);
+  }
+}
+
+function quarantineConfig(cause) {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const target = path.join(DATA_DIR, `config.corrupt-${stamp}.json`);
+  try {
+    fs.renameSync(CONFIG_PATH, target);
+  } catch (e) {
+    log.error({ err: e, cause: cause.message }, 'config.json is unreadable and could not be moved aside');
+    const err = new Error('config.json could not be read, check the file and the data folder permissions');
+    err.friendly = true;
+    throw err;
+  }
+  log.error({ err: cause, movedTo: target, backup: fs.existsSync(CONFIG_PATH + '.bak') ? CONFIG_PATH + '.bak' : null },
+    'config.json could not be read, moved it aside and started from defaults');
+  return {};
+}
+
+const CONFIG_SECTIONS = ['integrations', 'tasks', 'dashboards', 'bookmarks', 'cards', 'widgets', 'general', 'appearance'];
+
+function sanitizeRevs(r) {
+  const out = {};
+  for (const k of CONFIG_SECTIONS) {
+    const n = Number(r && r[k]);
+    out[k] = Number.isInteger(n) && n >= 0 ? n : 0;
+  }
+  return out;
+}
+
+function loadConfig() {
+  const cfg = readConfigFile();
+  cfg.revs = sanitizeRevs(cfg.revs);
   if (!cfg.integrations || typeof cfg.integrations !== 'object') cfg.integrations = {};
   if (!cfg.tasks || typeof cfg.tasks !== 'object') cfg.tasks = {};
   if (!cfg.cards || typeof cfg.cards !== 'object') cfg.cards = {};
@@ -140,7 +264,7 @@ function migrateCardCopies(cfg) {
   for (const d of cfg.dashboards) {
     if (!d || !Array.isArray(d.layout)) continue;
     for (const n of d.layout) {
-      if (!n || typeof n.id !== 'string' || !CARD_SETTINGS[n.id]) continue;
+      if (!n || typeof n.id !== 'string' || !Object.prototype.hasOwnProperty.call(CARD_SETTINGS, n.id)) continue;
       if (!seen.has(n.id)) { seen.add(n.id); continue; }
       const base = n.id;
       let copy = `${base}-${String(d.id).replace(/[^A-Za-z0-9-]/g, '') || 'tab'}`;
@@ -224,7 +348,7 @@ function sanitizeLayoutEntries(list, bookmarks) {
     // two cards of one type are two distinct ids, see baseCardId
     if (!n || typeof n.id !== 'string' || seen.has(n.id)) continue;
     // some cards (showcase) have no task of their own
-    const isCard = !!baseCardId(n.id) || !!TASKS[n.id];
+    const isCard = !!baseCardId(n.id) || Object.prototype.hasOwnProperty.call(TASKS, n.id);
     const isBookmark = n.id.startsWith('bm-') && bookmarks.some((b) => `bm-${b.id}` === n.id);
     if (!isCard && !isBookmark) continue;
     seen.add(n.id);
@@ -485,9 +609,9 @@ function sanitizeThemeAppearance(input, prev) {
 const INSTANCE_ID = /^([A-Za-z][A-Za-z0-9]*)-[A-Za-z0-9-]{1,64}$/;
 function baseCardId(id) {
   if (typeof id !== 'string') return null;
-  if (CARD_SETTINGS[id]) return id;
+  if (Object.prototype.hasOwnProperty.call(CARD_SETTINGS, id)) return id;
   const m = INSTANCE_ID.exec(id);
-  return m && CARD_SETTINGS[m[1]] ? m[1] : null;
+  return m && Object.prototype.hasOwnProperty.call(CARD_SETTINGS, m[1]) ? m[1] : null;
 }
 function isInstanceId(id) {
   const base = baseCardId(id);
@@ -604,10 +728,27 @@ for (const id of Object.keys(CARD_SETTINGS)) CARD_SETTINGS[id] = { ...COMMON_CAR
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Every save bumps the revision of each section whose stored value changed,
+// whoever made the change (a POST, a migration, the card GC, a new background
+// picture), so other tabs and devices can tell their copy is stale. The
+// revisions on disk are the reference, not the ones a caller loaded earlier.
 function saveConfig(cfg) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+  let prev = null;
+  try { prev = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch {}
+  if (!prev || typeof prev !== 'object') prev = {};
+  const revs = sanitizeRevs(prev.revs);
+  for (const k of CONFIG_SECTIONS) {
+    if (JSON.stringify(cfg[k]) !== JSON.stringify(prev[k])) revs[k] += 1;
+  }
+  cfg.revs = revs;
+  const text = JSON.stringify(cfg, null, 2);
+  // the previous good file stays one save behind as config.json.bak
+  if (fs.existsSync(CONFIG_PATH)) {
+    try { fs.copyFileSync(CONFIG_PATH, CONFIG_PATH + '.bak'); } catch (e) { log.warn({ err: e }, 'could not write config.json.bak'); }
+  }
   const tmp = CONFIG_PATH + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2));
+  fs.writeFileSync(tmp, text);
   fs.renameSync(tmp, CONFIG_PATH);
 }
 
@@ -620,29 +761,86 @@ function fail(message) {
   throw err;
 }
 
+// A base URL is scheme, host, port, and an optional path prefix: nothing that
+// would ride along on every call (a query, a fragment, a login) is accepted.
 function normalizeUrl(raw) {
-  let url = (raw || '').trim().replace(/\/+$/, '');
+  let url = String(raw || '').trim().replace(/\/+$/, '');
   if (!url) fail('Enter a URL first');
-  if (!/^https?:\/\//i.test(url)) url = 'http://' + url;
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url);
+  if (scheme && !/^https?$/i.test(scheme[1])) fail('Use an http:// or https:// address');
+  if (!scheme) url = 'http://' + url;
+  let u;
   try {
-    new URL(url);
+    u = new URL(url);
   } catch {
-    fail('That URL is not valid');
+    fail('That URL is not valid, enter something like http://192.168.1.10:8080');
   }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') fail('Use an http:// or https:// address');
+  if (u.username || u.password) fail('Remove the username and password from the URL, enter them in their own fields');
+  if (url.includes('?')) fail('Remove the ?query part from the URL, enter only the base address');
+  if (url.includes('#')) fail('Remove the #fragment from the URL, enter only the base address');
   return url;
 }
 
-async function request(url, { headers = {}, timeoutMs = FETCH_TIMEOUT_MS, method = 'GET', body } = {}) {
+// Upstream bodies are read with a cap, checked while streaming, so a
+// misbehaving service cannot balloon the process.
+const MAX_TEXT_BYTES = 10 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+
+async function readBody(res, maxBytes, what = 'The response') {
+  const declared = Number(res.headers.get('content-length')) || 0;
+  const tooBig = () => fail(`${what} is larger than ${Math.round(maxBytes / 1048576)} MB, skipped`);
+  if (declared > maxBytes) {
+    try { await res.body?.cancel(); } catch {}
+    tooBig();
+  }
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch {}
+      tooBig();
+    }
+    chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+  }
+  return Buffer.concat(chunks, total);
+}
+
+function urlForHumans(u) {
+  try { const x = new URL(u); return `${x.origin}${x.pathname}`.replace(/\/+$/, ''); } catch { return 'another address'; }
+}
+
+// redirects: 'none' for connection tests (the address entered must be the one
+// that answers, a key never follows a redirect), 'same-origin' for scheduled
+// fetches against the user's services, 'any' for public sources.
+async function request(url, { headers = {}, timeoutMs = FETCH_TIMEOUT_MS, method = 'GET', body, maxBytes = MAX_TEXT_BYTES, redirects = 'same-origin' } = {}) {
   const started = Date.now();
+  const signal = AbortSignal.timeout(timeoutMs);
   try {
-    const res = await fetch(url, {
-      method,
-      headers: { Accept: 'application/json', ...headers },
-      body,
-      signal: AbortSignal.timeout(timeoutMs),
-      redirect: 'follow',
-    });
-    const text = await res.text();
+    let target = url;
+    let res;
+    for (let hop = 0; ; hop++) {
+      res = await fetch(target, {
+        method,
+        headers: { Accept: 'application/json', ...headers },
+        body,
+        signal,
+        redirect: redirects === 'any' ? 'follow' : 'manual',
+      });
+      if (redirects === 'any' || res.status < 300 || res.status >= 400 || !res.headers.get('location')) break;
+      const next = new URL(res.headers.get('location'), target).href;
+      try { await res.body?.cancel(); } catch {}
+      if (redirects === 'none') fail(`That address redirects to ${urlForHumans(next)}, enter that address instead`);
+      if (new URL(next).origin !== new URL(target).origin) fail(`The service redirects to ${urlForHumans(next)}, enter that address in Settings`);
+      if (hop >= 4) fail('The service redirects too many times, check the URL');
+      target = next;
+    }
+    const text = (await readBody(res, maxBytes)).toString('utf8');
     let json = null;
     try { json = JSON.parse(text); } catch {}
     log.debug({ method, url: redactUrl(url), status: res.status, ms: Date.now() - started }, 'fetch');
@@ -688,7 +886,7 @@ function arrTester(name, apiVersion) {
     if (!apiKey) fail('Enter the API key (Settings → General in ' + name + ')');
     const { res, json } = await request(`${url}/api/${apiVersion}/system/status`, {
       headers: { 'X-Api-Key': apiKey },
-      timeoutMs: TEST_TIMEOUT_MS,
+      timeoutMs: TEST_TIMEOUT_MS, redirects: 'none',
     });
     if (res.status === 401 || res.status === 403) fail('The API key was rejected');
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
@@ -739,16 +937,39 @@ function mapTmdbItem(r, mediaType) {
     mediaType: type === 'tv' ? 'tv' : 'movie',
     title: r.title || r.name || 'Untitled',
     posterPath: typeof r.poster_path === 'string' ? r.poster_path : null,
-    releaseDate: Date.parse(r.release_date || r.first_air_date || '') || 0,
+    // a calendar date, YYYY-MM-DD, never a timestamp: parsed as UTC it lands
+    // on the previous evening west of Greenwich
+    releaseDate: dateOnly(r.release_date || r.first_air_date),
     rating: Math.round((Number(r.vote_average) || 0) * 10) / 10,
     votes: Number(r.vote_count) || 0,
   };
 }
 
-// a calendar date N days from today, as TMDB's discover filters want it
-function tmdbDay(offset) {
-  return new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+// YYYY-MM-DD of the server's local day (TZ), offset by whole days
+function localDay(offset = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
+
+// The calendar date of an upstream date-only field: "2025-03-14" or the
+// midnight-UTC timestamp some APIs dress it in ("2025-03-14T00:00:00Z").
+// The date part is the date; null when there is none.
+function dateOnly(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '').trim());
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? m[0] : null;
+}
+
+// a date-only string as the server's local midnight, for sorting beside timestamps
+function localMidnight(day) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).getTime();
+}
+
+// a calendar date N days from today, as TMDB's discover filters want it
+const tmdbDay = localDay;
 
 function tmdbReady(cfg) {
   const i = cfg.integrations.tmdb;
@@ -760,6 +981,12 @@ function tmdbReady(cfg) {
 // The password travels in apiKey so the rest of the pipeline is unchanged, and
 // username is only persisted for these ids so other integrations keep their shape.
 const BASIC_AUTH_SERVICES = new Set(['glances']);
+
+// Shared helpers serve both the testers (TEST_TIMEOUT_MS) and the tasks; a
+// connection test never follows a redirect.
+function testRedirects(timeoutMs) {
+  return timeoutMs === TEST_TIMEOUT_MS ? 'none' : 'same-origin';
+}
 
 function glancesBase(url) {
   // a pasted /api/4 suffix is forgiven
@@ -785,7 +1012,7 @@ async function glancesApi(i, timeoutMs) {
   const headers = glancesHeaders(i);
   // a 401 still proves the route exists; glancesGet reports the bad login
   const probe = async (path) => {
-    const { res, json } = await request(`${base}${path}`, { headers, timeoutMs });
+    const { res, json } = await request(`${base}${path}`, { headers, timeoutMs, redirects: testRedirects(timeoutMs) });
     return res.status === 404 ? null : { res, json };
   };
   let api = null;
@@ -817,7 +1044,7 @@ function glancesFromV5(plugin, json) {
 // Glances, which is a null here rather than a failure.
 async function glancesGet(i, plugin, timeoutMs, retried) {
   const api = await glancesApi(i, timeoutMs);
-  const { res, json } = await request(`${api.base}/api/${api.v}/${plugin}`, { headers: glancesHeaders(i), timeoutMs });
+  const { res, json } = await request(`${api.base}/api/${api.v}/${plugin}`, { headers: glancesHeaders(i), timeoutMs, redirects: testRedirects(timeoutMs) });
   if (res.status === 401) {
     fail(i.username || i.apiKey
       ? 'The username or password was rejected'
@@ -951,7 +1178,7 @@ const TESTERS = {
   seerr: async ({ url, apiKey }) => {
     if (!apiKey) fail('Enter the API key (Settings → General)');
     const { res, json } = await request(`${url}/api/v1/settings/about`, {
-      timeoutMs: TEST_TIMEOUT_MS,
+      timeoutMs: TEST_TIMEOUT_MS, redirects: 'none',
       headers: { 'X-Api-Key': apiKey },
     });
     if (res.status === 401 || res.status === 403) fail('The API key was rejected');
@@ -964,7 +1191,7 @@ const TESTERS = {
     if (!apiKey) fail('Enter the API key (Config → General)');
     const { res, json } = await request(
       `${url}/api?mode=queue&output=json&apikey=${encodeURIComponent(apiKey)}`,
-      { timeoutMs: TEST_TIMEOUT_MS }
+      { timeoutMs: TEST_TIMEOUT_MS, redirects: 'none' }
     );
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
     if (json && json.error) fail(/api ?key/i.test(json.error) ? 'The API key was rejected' : json.error);
@@ -978,7 +1205,7 @@ const TESTERS = {
     if (!apiKey) fail('Enter the API key (Settings → Web Interface)');
     const { res, json } = await request(
       `${url}/api/v2?apikey=${encodeURIComponent(apiKey)}&cmd=get_tautulli_info`,
-      { timeoutMs: TEST_TIMEOUT_MS }
+      { timeoutMs: TEST_TIMEOUT_MS, redirects: 'none' }
     );
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
     const r = json && json.response;
@@ -988,13 +1215,13 @@ const TESTERS = {
   },
 
   speedtest: async ({ url, apiKey }) => {
-    const { res, json } = await request(`${url}/api/healthcheck`, { timeoutMs: TEST_TIMEOUT_MS });
+    const { res, json } = await request(`${url}/api/healthcheck`, { timeoutMs: TEST_TIMEOUT_MS, redirects: 'none' });
     if (!res.ok || !json || !json.message) {
       fail('Reached the host, but it does not answer like Speedtest Tracker');
     }
     if (apiKey) {
       const check = await request(`${url}/api/v1/results/latest`, {
-        timeoutMs: TEST_TIMEOUT_MS,
+        timeoutMs: TEST_TIMEOUT_MS, redirects: 'none',
         headers: { Authorization: `Bearer ${apiKey}` },
       });
       if (check.res.status === 401 || check.res.status === 403) fail('The API token was rejected');
@@ -1008,7 +1235,7 @@ const TESTERS = {
     if (!apiKey) fail('Enter an API key or v4 read access token');
     const isV4Token = apiKey.startsWith('eyJ');
     const target = tmdbTarget(url, apiKey, '/configuration');
-    const { res, json } = await request(target.url, { headers: target.headers, timeoutMs: TEST_TIMEOUT_MS });
+    const { res, json } = await request(target.url, { headers: target.headers, timeoutMs: TEST_TIMEOUT_MS, redirects: 'none' });
     if (res.status === 401) fail('The API key was rejected');
     if (!res.ok) fail(`Unexpected response (HTTP ${res.status})`);
     if (!json || !json.images) fail('Reached the host, but it does not answer like the TMDB API');
@@ -1038,6 +1265,7 @@ async function unraidGraphql(i, query, timeoutMs) {
     headers: { 'x-api-key': i.apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query }),
     timeoutMs,
+    redirects: testRedirects(timeoutMs),
   });
 }
 
@@ -1158,8 +1386,7 @@ function seerrTitle(r) {
 // Tautulli's lists only carry Plex guids; get_metadata has the guids list with
 // tmdb://<id>. For an episode or season the series is what Seerr knows, so the
 // series' key is looked up. One call per new key, remembered afterwards.
-const tmdbIdCache = new Map();
-const TMDB_ID_CACHE_MAX = 3000;
+const tmdbIdCache = new Lru(3000);
 
 function tmdbFromGuids(guids) {
   for (const g of Array.isArray(guids) ? guids : []) {
@@ -1174,20 +1401,22 @@ async function tautulliTmdbId(integration, ratingKey) {
   if (!key) return null;
   const cacheKey = `${integration.url}|${key}`;
   if (tmdbIdCache.has(cacheKey)) return tmdbIdCache.get(cacheKey);
-  let id = null;
   try {
     const { res, json } = await request(
       `${normalizeUrl(integration.url)}/api/v2?apikey=${encodeURIComponent(integration.apiKey)}&cmd=get_metadata&rating_key=${encodeURIComponent(key)}`,
       { timeoutMs: 8000 }
     );
-    const data = res.ok && json && json.response && json.response.data;
-    if (data) id = tmdbFromGuids(data.guids);
+    const r = json && json.response;
+    // only a real answer is remembered (an item without a TMDB guid included);
+    // a timeout or an HTTP error is asked again on the next run
+    if (!res.ok || !r || r.result !== 'success') return null;
+    const id = r.data ? tmdbFromGuids(r.data.guids) : null;
+    tmdbIdCache.set(cacheKey, id);
+    return id;
   } catch (e) {
     log.debug({ ratingKey: key, err: e.message }, 'tautulli metadata lookup failed');
+    return null;
   }
-  if (tmdbIdCache.size >= TMDB_ID_CACHE_MAX) tmdbIdCache.delete(tmdbIdCache.keys().next().value);
-  tmdbIdCache.set(cacheKey, id);
-  return id;
 }
 
 // Which Plex key names the thing Seerr knows: the movie itself, or the series
@@ -1242,11 +1471,14 @@ function mapHistoryItem(h) {
 
 // Seerr request lists carry only tmdb ids; titles/posters come from Seerr's own
 // media endpoints, cached here so each item is looked up once.
-const seerrMediaCache = {};
+// Keyed by the Seerr address too, so pointing NestX at another Seerr never
+// shows the first one's titles.
+const seerrMediaCache = new Lru(2000);
 
 async function seerrMediaDetails(baseUrl, apiKey, type, tmdbId) {
-  const key = `${type}:${tmdbId}`;
-  if (seerrMediaCache[key]) return seerrMediaCache[key];
+  const key = `${baseUrl}|${type}:${tmdbId}`;
+  const hit = seerrMediaCache.get(key);
+  if (hit) return hit;
   const path = type === 'tv' ? 'tv' : 'movie';
   const { res, json } = await request(`${baseUrl}/api/v1/${path}/${tmdbId}`, {
     headers: { 'X-Api-Key': apiKey },
@@ -1260,26 +1492,42 @@ async function seerrMediaDetails(baseUrl, apiKey, type, tmdbId) {
     posterPath: json.posterPath || null,
     year: String(json.releaseDate || json.firstAirDate || '').slice(0, 4) || null,
   };
-  seerrMediaCache[key] = details;
+  seerrMediaCache.set(key, details);
   return details;
 }
 
 // Docker Engine API over the unix socket; NestX needs /var/run/docker.sock mounted.
+const DOCKER_NOT_MOUNTED = 'The Docker socket is not mounted, add /var/run/docker.sock to the NestX container volumes';
 function dockerRequest(method, apiPath) {
   return new Promise((resolve, reject) => {
     const req = http.request(
       { socketPath: DOCKER_SOCK, path: apiPath, method, headers: { Host: 'docker' } },
       (res) => {
-        let body = '';
-        res.on('data', (chunk) => { body += chunk; });
+        const chunks = [];
+        let total = 0;
+        res.on('data', (chunk) => {
+          total += chunk.length;
+          if (total > MAX_TEXT_BYTES) {
+            req.destroy(Object.assign(new Error('Docker sent more than 10 MB, skipped'), { friendly: true }));
+            return;
+          }
+          chunks.push(chunk);
+        });
         res.on('end', () => {
           let json = null;
-          try { json = JSON.parse(body); } catch {}
+          try { json = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {}
           resolve({ status: res.statusCode, json });
         });
       }
     );
-    req.on('error', reject);
+    req.on('error', (e) => {
+      if (e.friendly) return reject(e);
+      if (e.code === 'ENOENT') return reject(Object.assign(new Error(DOCKER_NOT_MOUNTED), { friendly: true }));
+      if (e.code === 'EACCES') {
+        return reject(Object.assign(new Error('NestX may not use the Docker socket, set PUID and PGID or check the socket permissions'), { friendly: true }));
+      }
+      reject(e);
+    });
     req.setTimeout(30000, () => req.destroy(new Error('Docker did not answer in time')));
     req.end();
   });
@@ -1301,22 +1549,24 @@ function requestDisplayStatus(r) {
 }
 
 // Open-Meteo geocoding results, keyed by lowercased location string.
-const geoCache = {};
+const geoCache = new Lru(50);
 
 async function geocode(name) {
   const key = name.toLowerCase();
-  if (geoCache[key]) return geoCache[key];
+  const hit = geoCache.get(key);
+  if (hit) return hit;
   const { res, json } = await request(
     `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(name)}`
   );
-  const hit = res.ok && json && json.results && json.results[0];
-  if (!hit) fail(`Could not find “${name}”, try a plain city name`);
-  geoCache[key] = {
-    lat: hit.latitude,
-    lon: hit.longitude,
-    label: [hit.name, hit.country_code].filter(Boolean).join(', '),
+  const found = res.ok && json && json.results && json.results[0];
+  if (!found) fail(`Could not find “${name}”, try a plain city name`);
+  const geo = {
+    lat: found.latitude,
+    lon: found.longitude,
+    label: [found.name, found.country_code].filter(Boolean).join(', '),
   };
-  return geoCache[key];
+  geoCache.set(key, geo);
+  return geo;
 }
 
 const TASKS = {
@@ -1642,11 +1892,15 @@ const TASKS = {
             { headers: { 'X-Api-Key': radarr.apiKey } }
           );
           if (!res.ok || !Array.isArray(json)) throw Object.assign(new Error(`Radarr answered HTTP ${res.status}`), { friendly: true });
+          // release dates are calendar dates (Radarr dresses them as midnight
+          // UTC); they travel as YYYY-MM-DD with allDay, never as a timestamp
+          const firstDay = localDay(-CALENDAR_MAX_BEHIND - 1);
+          const lastDay = localDay(CALENDAR_MAX_AHEAD);
           for (const m of json) {
             for (const [field, label, release] of releaseFields) {
-              const ts = Date.parse(m[field]);
-              if (ts && ts >= start.getTime() - 86400000 && ts <= end.getTime()) {
-                items.push({ id: `${id}-m${m.id}-${field}`, mediaType: 'movie', is4k, release, title: m.title, info: label, when: ts, poster: this.pickPoster(m.images) });
+              const day = dateOnly(m[field]);
+              if (day && day >= firstDay && day <= lastDay) {
+                items.push({ id: `${id}-m${m.id}-${field}`, mediaType: 'movie', is4k, release, title: m.title, info: label, when: day, allDay: true, poster: this.pickPoster(m.images) });
               }
             }
           }
@@ -1709,7 +1963,9 @@ const TASKS = {
       }
 
       if (!items.length && errors.length) fail(errors.join(' · '));
-      items.sort((a, b) => a.when - b.when);
+      // date-only items sort at the start of their local day
+      const sortKey = (i) => (typeof i.when === 'string' ? localMidnight(i.when) : i.when);
+      items.sort((a, b) => sortKey(a) - sortKey(b));
       // generous: the per-card row budget is applied after the card's own filter
       return { items: items.slice(0, 400) };
     },
@@ -1744,11 +2000,11 @@ const TASKS = {
       for (const s of Array.isArray(statRows) ? statRows : []) {
         byId[s.indexerId] = { grabs: Number(s.numberOfGrabs) || 0, queries: Number(s.numberOfQueries) || 0 };
       }
-      // private trackers carry a "VIP Expiration" date in their fields
+      // private trackers carry a "VIP Expiration" date in their fields, a
+      // calendar date, so it travels as YYYY-MM-DD
       const vipExpires = (i) => {
         const f = (Array.isArray(i.fields) ? i.fields : []).find((x) => x && /vipExpiration/i.test(String(x.name || '')));
-        const ts = f && f.value ? Date.parse(String(f.value)) : NaN;
-        return Number.isFinite(ts) ? ts : null;
+        return f && f.value ? dateOnly(f.value) : null;
       };
       const items = list.json.map((i) => ({
         id: i.id,
@@ -1941,7 +2197,7 @@ const TASKS = {
     ready: tmdbReady,
     async run(cfg) {
       const region = integrationOption(cfg, 'tmdb', 'region', 'US');
-      const endOfToday = new Date().setHours(23, 59, 59, 999);
+      const today = localDay(0);
       const [movies, series] = await Promise.all([
         tmdbFetch(cfg, '/movie/now_playing', { language: 'en-US', page: '1', region }),
         tmdbFetch(cfg, '/discover/tv', {
@@ -1953,8 +2209,8 @@ const TASKS = {
         ...(Array.isArray(movies.results) ? movies.results : []).map((r) => mapTmdbItem(r, 'movie')),
         ...(Array.isArray(series.results) ? series.results : []).map((r) => mapTmdbItem(r, 'tv')),
       ]
-        .filter((m) => m.releaseDate && m.releaseDate <= endOfToday)
-        .sort((a, b) => b.releaseDate - a.releaseDate);
+        .filter((m) => m.releaseDate && m.releaseDate <= today)
+        .sort((a, b) => (a.releaseDate < b.releaseDate ? 1 : a.releaseDate > b.releaseDate ? -1 : 0));
       return { items: items.slice(0, 40) };
     },
   },
@@ -1965,7 +2221,7 @@ const TASKS = {
     ready: tmdbReady,
     async run(cfg) {
       const region = integrationOption(cfg, 'tmdb', 'region', 'US');
-      const startOfToday = new Date().setHours(0, 0, 0, 0);
+      const today = localDay(0);
       const [movies, series] = await Promise.all([
         tmdbFetch(cfg, '/movie/upcoming', { language: 'en-US', page: '1', region }),
         tmdbFetch(cfg, '/discover/tv', {
@@ -1977,8 +2233,8 @@ const TASKS = {
         ...(Array.isArray(movies.results) ? movies.results : []).map((r) => mapTmdbItem(r, 'movie')),
         ...(Array.isArray(series.results) ? series.results : []).map((r) => mapTmdbItem(r, 'tv')),
       ]
-        .filter((m) => m.releaseDate && m.releaseDate >= startOfToday)
-        .sort((a, b) => a.releaseDate - b.releaseDate);
+        .filter((m) => m.releaseDate && m.releaseDate >= today)
+        .sort((a, b) => (a.releaseDate < b.releaseDate ? -1 : a.releaseDate > b.releaseDate ? 1 : 0));
       return { items: items.slice(0, 40) };
     },
   },
@@ -2081,24 +2337,65 @@ function taskInterval(cfg, id) {
   return Math.max(10, secs || TASKS[id].defaultInterval);
 }
 
-async function runTask(id) {
-  const cfg = loadConfig();
-  const task = TASKS[id];
-  if (!task.ready(cfg)) {
-    dataCache[id] = { ok: false, error: 'notConfigured', fetchedAt: Date.now() };
-    return dataCache[id];
+// One run per task at a time: a caller arriving mid-run shares that run's
+// promise. A caller that needs data from after its own change (an action
+// route, "run now") asks for fresh and gets a run that starts after the
+// current one. Every run carries a sequence number and only writes the cache
+// when it is newer than whatever wrote last, so an old result never wins.
+const taskInFlight = {}; // id -> { promise, seq }
+const taskQueued = {}; // id -> promise of the fresh run waiting on the current one
+const taskSeq = {}; // id -> last sequence handed out
+const taskWrittenSeq = {}; // id -> sequence of the run that last wrote dataCache
+
+function runTask(id, { fresh = false, isRetry = false } = {}) {
+  const current = taskInFlight[id];
+  if (current && !fresh) return current.promise;
+  if (current && fresh) {
+    if (!taskQueued[id]) {
+      taskQueued[id] = current.promise.catch(() => null).then(() => {
+        delete taskQueued[id];
+        return runTask(id, { isRetry });
+      });
+    }
+    return taskQueued[id];
   }
+  const seq = (taskSeq[id] || 0) + 1;
+  taskSeq[id] = seq;
+  const promise = runTaskOnce(id, seq, isRetry).finally(() => {
+    if (taskInFlight[id] && taskInFlight[id].seq === seq) delete taskInFlight[id];
+  });
+  taskInFlight[id] = { promise, seq };
+  return promise;
+}
+
+function writeTaskResult(id, seq, entry) {
+  if ((taskWrittenSeq[id] || 0) > seq) return dataCache[id];
+  taskWrittenSeq[id] = seq;
+  dataCache[id] = entry;
+  return entry;
+}
+
+async function runTaskOnce(id, seq, isRetry) {
+  const task = TASKS[id];
   const started = Date.now();
   const stats = taskStats[id] || (taskStats[id] = { runs: 0, failures: 0, lastMs: 0 });
+  let cfg;
+  try {
+    cfg = loadConfig();
+    if (!task.ready(cfg)) return writeTaskResult(id, seq, { ok: false, error: 'notConfigured', fetchedAt: Date.now() });
+  } catch (e) {
+    log.error({ task: id, err: e }, 'task could not read the config');
+    return writeTaskResult(id, seq, { ok: false, error: friendlyError(e), fetchedAt: Date.now() });
+  }
   const wasFailing = dataCache[id] && dataCache[id].ok === false && dataCache[id].error !== 'notConfigured';
   try {
     const data = await task.run(cfg);
-    dataCache[id] = { ok: true, data, fetchedAt: Date.now() };
+    writeTaskResult(id, seq, { ok: true, data, fetchedAt: Date.now() });
     if (wasFailing) log.info({ task: id, ms: Date.now() - started }, 'task recovered');
     else log.debug({ task: id, ms: Date.now() - started }, 'task ok');
   } catch (e) {
     const friendly = friendlyError(e);
-    dataCache[id] = { ok: false, error: friendly, fetchedAt: Date.now() };
+    writeTaskResult(id, seq, { ok: false, error: friendly, fetchedAt: Date.now() });
     stats.failures++;
     // keep the message so the Tasks tab can say what failed even after a recovery
     stats.lastError = friendly;
@@ -2107,10 +2404,10 @@ async function runTask(id) {
     log[e.friendly ? 'warn' : 'error']({ task: id, ms: Date.now() - started, err: e }, `task failed: ${friendly}`);
     // a transient fault heals itself: one quick retry instead of waiting out
     // the whole interval; the regular schedule takes over after that
-    if (!taskRetryTimers[id]) {
+    if (!isRetry && !taskRetryTimers[id]) {
       taskRetryTimers[id] = setTimeout(() => {
         delete taskRetryTimers[id];
-        runTask(id);
+        runTask(id, { isRetry: true });
       }, 45000);
       log.debug({ task: id }, 'retry in 45s');
     }
@@ -2120,17 +2417,21 @@ async function runTask(id) {
   return dataCache[id];
 }
 
-function scheduleTasks() {
-  const cfg = loadConfig();
-  for (const id of Object.keys(TASKS)) {
+// Reschedules the given tasks (all of them by default): each runs now and
+// then on its interval.
+function scheduleTasks(ids = Object.keys(TASKS)) {
+  if (!ids.length) return;
+  let cfg;
+  try { cfg = loadConfig(); } catch (e) { log.error({ err: e }, 'tasks not scheduled'); return; }
+  for (const id of ids) {
     clearInterval(taskTimers[id]);
     clearTimeout(taskRetryTimers[id]);
     delete taskRetryTimers[id];
-    runTask(id);
+    runTask(id, { fresh: true });
     log.debug({ task: id, interval: taskInterval(cfg, id) }, 'task scheduled');
     taskTimers[id] = setInterval(() => runTask(id), taskInterval(cfg, id) * 1000);
   }
-  log.info({ tasks: Object.keys(TASKS).length }, 'tasks scheduled');
+  log.info({ tasks: ids.length }, 'tasks scheduled');
 }
 
 // ---------- routes ----------
@@ -2149,6 +2450,8 @@ function sniffImageExt(buf) {
   if (buf.length > 4 && buf[0] === 0 && buf[1] === 0 && buf[2] === 1 && buf[3] === 0) return 'ico';
   return null;
 }
+
+const UPLOADED_BG_URL_RE = /^\/api\/background(\?v=\d+)?$/;
 
 app.post('/api/background', express.raw({ type: () => true, limit: '15mb' }), (req, res) => {
   const buf = req.body;
@@ -2172,13 +2475,16 @@ app.post('/api/background', express.raw({ type: () => true, limit: '15mb' }), (r
   let restamped = false;
   for (const id of THEME_IDS) {
     const entry = cfg.appearance.byTheme[id];
-    if (entry && entry.background.url.startsWith('/api/background')) {
+    // only themes showing the uploaded file; /api/background/dynamic/... is a
+    // theme's own fetched picture and keeps its URL
+    if (entry && UPLOADED_BG_URL_RE.test(entry.background.url)) {
       entry.background.url = url;
       restamped = true;
     }
   }
   if (restamped) saveConfig(cfg);
-  res.json({ ok: true, url });
+  // re-stamping bumps the appearance revision; the caller takes the new one
+  res.json({ ok: true, url, revs: cfg.revs });
 });
 
 app.get('/api/background', (req, res) => {
@@ -2190,7 +2496,7 @@ app.get('/api/background', (req, res) => {
       return res.sendFile(p);
     }
   }
-  res.status(404).json({ ok: false, error: 'No background image has been uploaded yet' });
+  res.status(404).json({ ok: false, error: 'No background image has been uploaded yet, upload one in Settings, Appearance' });
 });
 
 // ---- dynamic backgrounds ----
@@ -2200,7 +2506,7 @@ app.get('/api/background', (req, res) => {
 // the file is served immutable like an upload.
 const DYNAMIC_BG_DIR = path.join(DATA_DIR, 'dynamic-bg');
 const DYNAMIC_STATE_PATH = path.join(DYNAMIC_BG_DIR, 'state.json');
-const DYNAMIC_MAX_BYTES = 25 * 1024 * 1024;
+const DYNAMIC_MAX_BYTES = MAX_IMAGE_BYTES;
 const BROWSER_UA = 'Mozilla/5.0 (X11; Linux x86_64) NestX/' + pkg.version;
 
 function readDynamicState() {
@@ -2224,7 +2530,7 @@ function dynamicFile(themeId) {
 // Picsum: a random photo from Lorem Picsum's Unsplash set.
 const DYNAMIC_PICKERS = {
   async bing() {
-    const { res, json } = await request('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US', { headers: { 'User-Agent': BROWSER_UA }, timeoutMs: 15000 });
+    const { res, json } = await request('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US', { headers: { 'User-Agent': BROWSER_UA }, timeoutMs: 15000, redirects: 'any' });
     const img = json && Array.isArray(json.images) && json.images[0];
     if (!res.ok || !img || !img.urlbase) fail('Bing did not answer with a picture');
     return {
@@ -2240,7 +2546,7 @@ const DYNAMIC_PICKERS = {
       categories: category === 'anime' ? '010' : '100', purity: '100', sorting: 'toplist', topRange: '1M',
       atleast: '2560x1440', ratios: '16x9,16x10,21x9', q: tags,
     });
-    const { res, json } = await request(`https://wallhaven.cc/api/v1/search?${params}`, { headers: { 'User-Agent': BROWSER_UA }, timeoutMs: 15000 });
+    const { res, json } = await request(`https://wallhaven.cc/api/v1/search?${params}`, { headers: { 'User-Agent': BROWSER_UA }, timeoutMs: 15000, redirects: 'any' });
     const list = json && Array.isArray(json.data) ? json.data.filter((w) => w && typeof w.path === 'string') : [];
     if (res.status === 429) fail('Wallhaven is rate limiting, try again in a minute');
     if (!res.ok || !list.length) fail('Wallhaven had no wallpapers for that category');
@@ -2250,12 +2556,13 @@ const DYNAMIC_PICKERS = {
   async picsum() {
     // a GET redirects to the photo; the id is in the Location, no download yet
     const res = await fetch('https://picsum.photos/2560/1440', { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': BROWSER_UA } });
+    try { await res.body?.cancel(); } catch {}
     const location = res.headers.get('location') || '';
     const id = (/\/id\/(\d+)\//.exec(location) || [])[1];
     if (!id) fail('Lorem Picsum did not answer with a picture');
     let credit = 'Lorem Picsum';
     let link = 'https://picsum.photos';
-    const info = await request(`https://picsum.photos/id/${id}/info`, { timeoutMs: 10000 }).catch(() => null);
+    const info = await request(`https://picsum.photos/id/${id}/info`, { timeoutMs: 10000, redirects: 'any' }).catch(() => null);
     if (info && info.json && info.json.author) { credit = `Photo by ${info.json.author} on Unsplash`; link = info.json.url || link; }
     return { image: `https://picsum.photos/id/${id}/2560/1440`, credit, link };
   },
@@ -2264,17 +2571,21 @@ const DYNAMIC_PICKERS = {
 
 async function downloadImage(url) {
   const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(30000), headers: { 'User-Agent': BROWSER_UA, Accept: 'image/*' } });
-  if (!res.ok) fail(`The picture could not be downloaded (HTTP ${res.status})`);
-  const len = Number(res.headers.get('content-length')) || 0;
-  if (len > DYNAMIC_MAX_BYTES) fail('The picture is larger than 25 MB, skipped');
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > DYNAMIC_MAX_BYTES) fail('The picture is larger than 25 MB, skipped');
+  if (!res.ok) {
+    try { await res.body?.cancel(); } catch {}
+    fail(`The picture could not be downloaded (HTTP ${res.status})`);
+  }
+  const buf = await readBody(res, DYNAMIC_MAX_BYTES, 'The picture');
   const ext = sniffImageExt(buf);
   if (!ext || ext === 'ico') fail('The source did not send an image');
   return { buf, ext };
 }
 
 const dynamicInFlight = {};
+
+function dynamicKey(d) {
+  return `${d.source}:${d.source === 'wallhaven' ? d.category : ''}`;
+}
 
 // Fetches a new picture for a theme when due: the source or category changed,
 // the refresh period elapsed, or the file is missing; force skips the clock.
@@ -2287,15 +2598,18 @@ async function refreshDynamicBackground(themeId, force) {
     const entry = cfg.appearance.byTheme[themeId];
     const bg = entry && entry.background;
     if (!bg || !bg.dynamic || !bg.dynamic.enabled) return null;
-    const key = `${bg.dynamic.source}:${bg.dynamic.source === 'wallhaven' ? bg.dynamic.category : ''}`;
+    const key = dynamicKey(bg.dynamic);
     const state = readDynamicState();
     const cur = state[themeId] || {};
     // the picture is replaced on the Background picture task's schedule
     const period = taskInterval(cfg, 'dynamicBackground') * 1000;
+    // a failed attempt for this source waits out the same half interval
+    // before the task tries again, instead of refetching on every tick
+    const recentFailure = cur.failedKey === key && cur.erroredAt && Date.now() - cur.erroredAt < period / 2;
     // due once the picture is at least half an interval old: the task tick
     // never lands exactly on the age, so a full-interval test would skip every
     // other tick and double the cadence; a restart still keeps a fresh picture
-    const due = force || cur.key !== key || !cur.fetchedAt || Date.now() - cur.fetchedAt >= period / 2 || !dynamicFile(themeId);
+    const due = force || (!recentFailure && (cur.key !== key || !cur.fetchedAt || Date.now() - cur.fetchedAt >= period / 2 || !dynamicFile(themeId)));
     if (!due) return cur;
     try {
       const pick = await DYNAMIC_PICKERS[bg.dynamic.source](bg.dynamic.category);
@@ -2307,13 +2621,13 @@ async function refreshDynamicBackground(themeId, force) {
       fs.writeFileSync(path.join(DYNAMIC_BG_DIR, `${themeId}.${got.ext}`), got.buf);
       const fetchedAt = Date.now();
       log.info({ theme: themeId, source: bg.dynamic.source, bytes: got.buf.length }, 'background picture fetched');
-      const next = { key, fetchedAt, credit: pick.credit, link: pick.link, error: null };
-      state[themeId] = next;
-      writeDynamicState(state);
+      const next = { key, fetchedAt, credit: pick.credit, link: pick.link, error: null, failedKey: null, erroredAt: null };
+      // re-read: the other theme may have saved its own state meanwhile
+      writeDynamicState({ ...readDynamicState(), [themeId]: next });
       // the page points at the stored file; re-read the config, the download took a while
       const fresh = loadConfig();
       const target = fresh.appearance.byTheme[themeId];
-      if (target && target.background.dynamic && target.background.dynamic.enabled) {
+      if (target && target.background.dynamic && target.background.dynamic.enabled && dynamicKey(target.background.dynamic) === key) {
         target.background.type = 'image';
         target.background.url = `/api/background/dynamic/${themeId}?v=${fetchedAt}`;
         saveConfig(fresh);
@@ -2321,9 +2635,10 @@ async function refreshDynamicBackground(themeId, force) {
       return next;
     } catch (e) {
       log.warn({ theme: themeId, source: bg.dynamic.source, err: e }, 'background picture fetch failed');
-      const next = { ...cur, key: cur.key === key ? cur.key : cur.key, error: friendlyError(e), erroredAt: Date.now() };
-      state[themeId] = next;
-      writeDynamicState(state);
+      // key stays the stored picture's; failedKey remembers what was asked for
+      const next = { ...cur, error: friendlyError(e), failedKey: key, erroredAt: Date.now() };
+      // re-read: the other theme may have saved its own state meanwhile
+      writeDynamicState({ ...readDynamicState(), [themeId]: next });
       return next;
     }
   })();
@@ -2333,27 +2648,27 @@ async function refreshDynamicBackground(themeId, force) {
 
 app.get('/api/background/dynamic/:theme', (req, res) => {
   const theme = String(req.params.theme || '');
-  if (!THEME_IDS.includes(theme)) return res.status(404).json({ ok: false, error: 'Unknown theme' });
+  if (!THEME_IDS.includes(theme)) return res.status(404).json({ ok: false, error: 'Unknown theme, pick dawn or slate' });
   const f = dynamicFile(theme);
-  if (!f) return res.status(404).json({ ok: false, error: 'No picture has been fetched for this theme yet' });
+  if (!f) return res.status(404).json({ ok: false, error: 'No picture has been fetched for this theme yet, use New picture now' });
   res.set('Content-Type', f.mime);
   res.set('Cache-Control', 'public, max-age=31536000, immutable');
   res.sendFile(f.file);
 });
 
-app.post('/api/background/dynamic/refresh', async (req, res) => {
+app.post('/api/background/dynamic/refresh', safe(async (req, res) => {
   try {
-  const theme = String((req.body && req.body.theme) || '');
-  if (!THEME_IDS.includes(theme)) return res.status(400).json({ ok: false, error: 'Unknown theme' });
-  const state = await refreshDynamicBackground(theme, true);
-  if (!state) return res.status(400).json({ ok: false, error: 'Dynamic background is switched off for this theme' });
-  const cfg = loadConfig();
-  res.json({ ok: !state.error, error: state.error || null, state, url: cfg.appearance.byTheme[theme].background.url });
+    const theme = String((req.body && req.body.theme) || '');
+    if (!THEME_IDS.includes(theme)) return res.status(400).json({ ok: false, error: 'Unknown theme, pick dawn or slate' });
+    const state = await refreshDynamicBackground(theme, true);
+    if (!state) return res.status(400).json({ ok: false, error: 'Dynamic background is switched off for this theme, switch it on first' });
+    const cfg = loadConfig();
+    res.json({ ok: !state.error, error: state.error || null, state, url: cfg.appearance.byTheme[theme].background.url, revs: cfg.revs });
   } catch (e) {
     log.error({ err: e }, 'background refresh failed');
     res.status(500).json({ ok: false, error: friendlyError(e) });
   }
-});
+}));
 
 const BOOKMARK_ICON_DIR = path.join(DATA_DIR, 'bookmark-icons');
 
@@ -2365,7 +2680,7 @@ function deleteBookmarkIcon(id) {
 
 app.post('/api/bookmark-icon/:id', express.raw({ type: () => true, limit: '2mb' }), (req, res) => {
   const { id } = req.params;
-  if (!SAFE_ID_RE.test(id)) return res.status(400).json({ ok: false, error: 'Bad bookmark id' });
+  if (!SAFE_ID_RE.test(id)) return res.status(400).json({ ok: false, error: 'Bad bookmark id, save the bookmark first' });
   const buf = req.body;
   if (!Buffer.isBuffer(buf) || !buf.length) {
     return res.status(400).json({ ok: false, error: 'Send the image file as the request body' });
@@ -2382,7 +2697,7 @@ app.post('/api/bookmark-icon/:id', express.raw({ type: () => true, limit: '2mb' 
 
 app.get('/api/bookmark-icon/:id', (req, res) => {
   const { id } = req.params;
-  if (!SAFE_ID_RE.test(id)) return res.status(400).end();
+  if (!SAFE_ID_RE.test(id)) return res.status(400).json({ error: 'Bad bookmark id' });
   for (const [ext, mime] of Object.entries(BG_IMAGE_TYPES)) {
     const p = path.join(BOOKMARK_ICON_DIR, id + '.' + ext);
     if (fs.existsSync(p)) {
@@ -2391,7 +2706,7 @@ app.get('/api/bookmark-icon/:id', (req, res) => {
       return res.sendFile(p);
     }
   }
-  res.status(404).end();
+  res.status(404).json({ error: 'No icon uploaded for this bookmark, upload one in Settings, Dashboard' });
 });
 
 // what is running: the package version, the commit the image was built from,
@@ -2406,68 +2721,123 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', app: 'NestX', ...ABOUT });
 });
 
-app.get('/api/config', (req, res) => {
-  const cfg = loadConfig();
+// Service names for messages; the client's SERVICES carries the same ids.
+const SERVICE_NAMES = {
+  radarr: 'Radarr', radarr4k: 'Radarr 4K', sonarr: 'Sonarr', sonarr4k: 'Sonarr 4K', prowlarr: 'Prowlarr',
+  seerr: 'Seerr', sabnzbd: 'SABnzbd', tautulli: 'Tautulli', speedtest: 'Speedtest Tracker', tmdb: 'TMDB',
+  glances: 'Glances', unraid: 'Unraid',
+};
+
+const own = (obj, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key);
+
+// The config as the browser sees it: keys never leave the server, each
+// integration says only whether one is stored; the dynamic background status
+// rides along, never saved.
+function publicConfig(cfg) {
+  const out = JSON.parse(JSON.stringify(cfg));
+  for (const i of Object.values(out.integrations || {})) {
+    if (!i || typeof i !== 'object') continue;
+    const keySet = !!i.apiKey;
+    delete i.apiKey;
+    i.keySet = keySet;
+  }
   const state = readDynamicState();
   for (const id of THEME_IDS) {
-    const entry = cfg.appearance.byTheme[id];
+    const entry = out.appearance && out.appearance.byTheme && out.appearance.byTheme[id];
     if (entry) entry.background.dynamicInfo = state[id] || null;
   }
-  res.json({ ...cfg, about: ABOUT });
+  out.about = ABOUT;
+  return out;
+}
+
+app.get('/api/config', (req, res) => {
+  res.json(publicConfig(loadConfig()));
 });
 
-// Merges only the top-level sections present in the body: integrations, tasks, layout.
-app.post('/api/config', async (req, res) => {
-  try {
-  const body = req.body || {};
+// Which posted body keys are sections, and the shape each must have.
+const SECTION_SHAPES = {
+  integrations: 'object', tasks: 'object', bookmarks: 'array', dashboards: 'array',
+  cards: 'object', widgets: 'object', general: 'object', appearance: 'object',
+};
+
+function postedSections(body) {
+  return CONFIG_SECTIONS.filter((k) => {
+    const v = body[k];
+    if (SECTION_SHAPES[k] === 'array') return Array.isArray(v);
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  });
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Merges only the top-level sections present in the body; each section posted
+// with a baseRevs entry is saved only if nobody changed it since.
+app.post('/api/config', safe(async (req, res) => {
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const sections = postedSections(body);
+  if (!sections.length) {
+    return res.status(400).json({ error: 'Nothing to save, send integrations, tasks, dashboards, bookmarks, cards, widgets, general, or appearance' });
+  }
   const cfg = loadConfig();
-  let touched = false;
-  let reschedule = false;
+  const baseRevs = body.baseRevs && typeof body.baseRevs === 'object' ? body.baseRevs : {};
+  const stale = sections.filter((k) => baseRevs[k] !== undefined && Number(baseRevs[k]) !== cfg.revs[k]);
+  if (stale.length) {
+    log.info({ sections: stale }, 'config save refused, stale revision');
+    return res.status(409).json({ error: 'Changed somewhere else, the latest settings were loaded', revs: cfg.revs });
+  }
+
+  const reschedule = new Set();
   const dynamicNow = [];
 
-  if (body.integrations && typeof body.integrations === 'object') {
+  if (sections.includes('integrations')) {
     const integrations = {};
+    const errors = [];
     for (const [id, value] of Object.entries(body.integrations)) {
-      if (!TESTERS[id] || !value || typeof value !== 'object') continue;
+      if (!own(TESTERS, id) || !value || typeof value !== 'object') continue;
+      const prev = cfg.integrations[id] || {};
+      const url = String(value.url || '').trim();
+      if (url) {
+        try { normalizeUrl(url); } catch (e) { errors.push(`${SERVICE_NAMES[id] || id}: ${e.message}`); }
+      }
       integrations[id] = {
-        url: String(value.url || '').trim(),
-        apiKey: String(value.apiKey || '').trim(),
+        url,
+        // an absent key keeps the stored one; a present one, even empty, replaces it
+        apiKey: own(value, 'apiKey') ? String(value.apiKey ?? '').trim() : String(prev.apiKey || ''),
         ...(BASIC_AUTH_SERVICES.has(id) ? { username: String(value.username || '').trim() } : {}),
         ...(INTEGRATION_OPTIONS[id] ? { options: sanitizeIntegrationOptions(id, value.options) } : {}),
       };
     }
-    reschedule = reschedule || JSON.stringify(integrations) !== JSON.stringify(cfg.integrations);
+    if (errors.length) return res.status(400).json({ error: errors.join(' · ') });
+    if (!same(integrations, cfg.integrations)) for (const id of Object.keys(TASKS)) reschedule.add(id);
     cfg.integrations = integrations;
-    touched = true;
   }
 
-  if (body.tasks && typeof body.tasks === 'object') {
+  if (sections.includes('tasks')) {
     const tasks = {};
     for (const [id, value] of Object.entries(body.tasks)) {
-      if (!TASKS[id] || !value || typeof value !== 'object') continue;
+      if (!own(TASKS, id) || !value || typeof value !== 'object') continue;
       const interval = Number(value.interval);
       if (!Number.isFinite(interval)) continue;
       tasks[id] = { interval: Math.min(604800, Math.max(10, Math.round(interval))) };
     }
-    reschedule = reschedule || JSON.stringify(tasks) !== JSON.stringify(cfg.tasks);
+    for (const id of new Set([...Object.keys(tasks), ...Object.keys(cfg.tasks)])) {
+      if (own(TASKS, id) && !same(tasks[id], cfg.tasks[id])) reschedule.add(id);
+    }
     cfg.tasks = tasks;
-    touched = true;
   }
 
-  if (Array.isArray(body.bookmarks)) {
+  if (sections.includes('bookmarks')) {
     const before = cfg.bookmarks.map((b) => b.id);
     cfg.bookmarks = sanitizeBookmarks(body.bookmarks);
     const kept = new Set(cfg.bookmarks.map((b) => b.id));
     for (const id of before) if (!kept.has(id)) deleteBookmarkIcon(id);
-    touched = true;
   }
 
-  if (Array.isArray(body.dashboards)) {
+  if (sections.includes('dashboards')) {
     cfg.dashboards = sanitizeDashboards(body.dashboards, cfg.bookmarks, cfg.dashboards);
-    touched = true;
   }
 
-  if (Array.isArray(body.bookmarks) || Array.isArray(body.dashboards)) {
+  if (sections.includes('bookmarks') || sections.includes('dashboards')) {
     // placements of bookmarks that no longer exist are pruned everywhere
     cfg.dashboards = cfg.dashboards.map((d) => ({
       ...d,
@@ -2475,7 +2845,7 @@ app.post('/api/config', async (req, res) => {
     }));
   }
 
-  if (Array.isArray(body.dashboards)) {
+  if (sections.includes('dashboards')) {
     // settings of a card copy that no tab shows any more go with it. Bare ids
     // stay: they hold the defaults a card comes back with. Safe because every
     // creation path posts the settings first and the placement second.
@@ -2485,7 +2855,7 @@ app.post('/api/config', async (req, res) => {
     }
   }
 
-  if (body.cards && typeof body.cards === 'object') {
+  if (sections.includes('cards')) {
     const cards = {};
     for (const [id, value] of Object.entries(body.cards)) {
       const base = baseCardId(id);
@@ -2502,23 +2872,22 @@ app.post('/api/config', async (req, res) => {
       cards[id] = entry;
     }
     cfg.cards = cards;
-    touched = true;
   }
 
-  if (body.general && typeof body.general === 'object') {
+  if (sections.includes('general')) {
     cfg.general = sanitizeGeneral(body.general);
-    touched = true;
   }
 
-  if (body.widgets && typeof body.widgets === 'object') {
+  if (sections.includes('widgets')) {
     const widgets = sanitizeWidgets(body.widgets);
-    reschedule = reschedule || JSON.stringify(widgets) !== JSON.stringify(cfg.widgets);
+    // only the weather widget feeds a task
+    if (!same(widgets.weather, cfg.widgets.weather)) reschedule.add('weather');
     cfg.widgets = widgets;
-    touched = true;
   }
 
-  if (body.appearance && typeof body.appearance === 'object') {
+  if (sections.includes('appearance')) {
     const prevColumns = sanitizeGridPrefs(cfg.appearance.grid).columns;
+    const prevByTheme = cfg.appearance.byTheme;
     const theme = THEME_IDS.includes(body.appearance.theme)
       ? body.appearance.theme
       : (THEME_IDS.includes(cfg.appearance.theme) ? cfg.appearance.theme : 'slate');
@@ -2532,7 +2901,7 @@ app.post('/api/config', async (req, res) => {
     cfg.appearance = {
       theme,
       // per id, anything the body leaves out keeps what was stored
-      byTheme: sanitizeThemeAppearance(byTheme, cfg.appearance.byTheme),
+      byTheme: sanitizeThemeAppearance(byTheme, prevByTheme),
       grid: sanitizeGridPrefs(
         body.appearance.grid !== undefined ? body.appearance.grid : cfg.appearance.grid
       ),
@@ -2542,50 +2911,40 @@ app.post('/api/config', async (req, res) => {
       ),
     };
     rescaleDashboards(cfg, prevColumns, cfg.appearance.grid.columns);
-    // a theme that just switched its picture on, or to another source or
-    // category, gets the new picture before this request answers; the task
-    // table is rescheduled too, since the task's readiness follows the switch
-    reschedule = true;
-    const state = readDynamicState();
+    // A theme that just switched its picture on, or to another source or
+    // category, gets the new picture before this request answers, and only
+    // then: other appearance tweaks never fetch, and a failed fetch is retried
+    // by the task on its interval. The task's readiness follows the switch.
     for (const id of THEME_IDS) {
-      const bg = cfg.appearance.byTheme[id].background;
-      if (!bg.dynamic.enabled) continue;
-      const key = `${bg.dynamic.source}:${bg.dynamic.source === 'wallhaven' ? bg.dynamic.category : ''}`;
-      if (!state[id] || state[id].key !== key || !dynamicFile(id) || !bg.url.startsWith('/api/background/dynamic/')) dynamicNow.push(id);
+      const was = sanitizeDynamic(prevByTheme && prevByTheme[id] && prevByTheme[id].background && prevByTheme[id].background.dynamic);
+      const now = cfg.appearance.byTheme[id].background.dynamic;
+      if (was.enabled !== now.enabled || (now.enabled && dynamicKey(was) !== dynamicKey(now))) reschedule.add('dynamicBackground');
+      if (now.enabled && (!was.enabled || dynamicKey(was) !== dynamicKey(now))) dynamicNow.push(id);
     }
-    touched = true;
   }
 
-  if (!touched) {
-    return res.status(400).json({ error: 'Expected integrations, tasks, dashboards, bookmarks, cards, widgets, general, or appearance' });
-  }
   saveConfig(cfg);
-  if (reschedule) scheduleTasks();
   if (dynamicNow.length) {
-    await Promise.all(dynamicNow.map((id) => refreshDynamicBackground(id, true).catch(() => null)));
-    const fresh = loadConfig();
-    const state = readDynamicState();
-    for (const id of THEME_IDS) fresh.appearance.byTheme[id].background.dynamicInfo = state[id] || null;
-    return res.json(fresh);
+    await Promise.all(dynamicNow.map((id) => refreshDynamicBackground(id, true).catch((e) => {
+      log.error({ theme: id, err: e }, 'background picture refresh failed');
+      return null;
+    })));
   }
-  res.json(cfg);
-  } catch (e) {
-    log.error({ err: e }, 'config save failed');
-    res.status(500).json({ error: friendlyError(e) });
-  }
-});
+  scheduleTasks([...reschedule]);
+  res.json(publicConfig(dynamicNow.length ? loadConfig() : cfg));
+}));
 
 app.get('/api/data', (req, res) => {
   const cfg = loadConfig();
-  const out = {};
+  const tasks = {};
   for (const id of Object.keys(TASKS)) {
-    out[id] = {
+    tasks[id] = {
       ...(dataCache[id] || { ok: false, error: 'pending', fetchedAt: null }),
       interval: taskInterval(cfg, id),
       stats: taskStats[id] || null,
     };
   }
-  res.json(out);
+  res.json({ revs: cfg.revs, tasks });
 });
 
 // Registered before /api/tasks/:id/run so ":id" never swallows "stats".
@@ -2594,181 +2953,216 @@ app.post('/api/tasks/stats/reset', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/tasks/:id/run', async (req, res) => {
-  if (!TASKS[req.params.id]) return res.status(404).json({ error: 'Unknown task' });
-  try {
-    res.json(await runTask(req.params.id));
-  } catch (e) {
-    log.error({ task: req.params.id, err: e }, 'task run failed');
-    res.status(500).json({ error: friendlyError(e) });
-  }
-});
+app.post('/api/tasks/:id/run', safe(async (req, res) => {
+  if (!own(TASKS, req.params.id)) return res.status(404).json({ error: 'Unknown task, reload the page' });
+  res.json(await runTask(req.params.id, { fresh: true }));
+}));
 
 // Trigger a speed test in Speedtest Tracker, wait for the result, refresh the cache.
-app.post('/api/speedtest/run', async (req, res) => {
-  const cfg = loadConfig();
-  const s = cfg.integrations.speedtest;
-  if (!s || !s.url || !s.apiKey) return res.status(400).json({ ok: false, error: 'Speedtest Tracker is not configured' });
-  const url = normalizeUrl(s.url);
-  const headers = { Authorization: `Bearer ${s.apiKey}` };
+app.post('/api/speedtest/run', safe(async (req, res) => {
   try {
+    const cfg = loadConfig();
+    const s = cfg.integrations.speedtest;
+    if (!s || !s.url || !s.apiKey) return res.status(400).json({ ok: false, error: 'Speedtest Tracker is not configured, add its URL and API token in Settings, Integrations' });
+    const url = normalizeUrl(s.url);
+    const headers = { Authorization: `Bearer ${s.apiKey}` };
     const before = await request(`${url}/api/v1/results/latest`, { headers });
     const beforeId = before.json && (before.json.data || before.json) && (before.json.data || before.json).id;
 
     const run = await request(`${url}/api/v1/speedtests/run`, { headers, method: 'POST', timeoutMs: 20000 });
-    if (run.res.status === 401) return res.json({ ok: false, error: 'The API token was rejected' });
-    if (run.res.status === 403) return res.json({ ok: false, error: 'The API token needs the speedtests:run ability' });
-    if (!run.res.ok && run.res.status !== 201) return res.json({ ok: false, error: `Speedtest Tracker answered HTTP ${run.res.status}` });
+    if (run.res.status === 401) return res.json({ ok: false, error: 'The API token was rejected, check it in Settings, Integrations' });
+    if (run.res.status === 403) return res.json({ ok: false, error: 'The API token needs the speedtests:run ability, create one with it in Speedtest Tracker' });
+    if (!run.res.ok && run.res.status !== 201) return res.json({ ok: false, error: `Speedtest Tracker answered HTTP ${run.res.status}, check its logs` });
 
     // the test runs as a queued job; poll for a fresh result (tests take ~30-60s)
     let finished = false;
     const deadline = Date.now() + 120000;
     while (Date.now() < deadline) {
       await sleep(5000);
-      const { json } = await request(`${url}/api/v1/results/latest`, { headers });
-      const latest = json && (json.data || json);
+      const latest = await request(`${url}/api/v1/results/latest`, { headers }).then(({ json }) => json && (json.data || json)).catch(() => null);
       if (latest && latest.id && latest.id !== beforeId) { finished = true; break; }
     }
-    const task = await runTask('speedtests');
+    const task = await runTask('speedtests', { fresh: true });
     res.json({ ok: true, finished, task });
   } catch (e) {
+    log.warn({ err: e }, 'speed test run failed');
     res.json({ ok: false, error: friendlyError(e) });
   }
-});
+}));
 
 // Ask Prowlarr to test every indexer, then refresh the indexers cache.
-app.post('/api/indexers/testall', async (req, res) => {
-  const cfg = loadConfig();
-  const p = cfg.integrations.prowlarr;
-  if (!p || !p.url || !p.apiKey) return res.status(400).json({ ok: false, error: 'Prowlarr is not configured' });
+app.post('/api/indexers/testall', safe(async (req, res) => {
   try {
+    const cfg = loadConfig();
+    const p = cfg.integrations.prowlarr;
+    if (!p || !p.url || !p.apiKey) return res.status(400).json({ ok: false, error: 'Prowlarr is not configured, add it in Settings, Integrations' });
     const { res: upstream, json } = await request(
       `${normalizeUrl(p.url)}/api/v1/indexer/testall`,
       { headers: { 'X-Api-Key': p.apiKey }, method: 'POST', timeoutMs: 90000 }
     );
-    if (upstream.status === 401 || upstream.status === 403) return res.json({ ok: false, error: 'The Prowlarr API key was rejected' });
-    if (upstream.status >= 500) return res.json({ ok: false, error: `Prowlarr answered HTTP ${upstream.status}` });
+    if (upstream.status === 401 || upstream.status === 403) return res.json({ ok: false, error: 'The Prowlarr API key was rejected, check it in Settings, Integrations' });
+    if (upstream.status >= 500) return res.json({ ok: false, error: `Prowlarr answered HTTP ${upstream.status}, check its logs` });
     const failures = Array.isArray(json) ? json.filter((r) => r.isValid === false).length : null;
-    const task = await runTask('indexers');
+    const task = await runTask('indexers', { fresh: true });
     res.json({ ok: true, failures, task });
   } catch (e) {
+    log.warn({ err: e }, 'indexer test failed');
     res.json({ ok: false, error: friendlyError(e) });
   }
-});
+}));
 
-// Approve or decline a Seerr request, then refresh the requests cache.
 // Pause or resume SABnzbd's whole queue from the Downloads card header.
-app.post('/api/downloads/:action', async (req, res) => {
+app.post('/api/downloads/:action', safe(async (req, res) => {
   const { action } = req.params;
-  if (!['pause', 'resume'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action' });
-  const cfg = loadConfig();
-  const s = cfg.integrations.sabnzbd;
-  if (!s || !s.url || !s.apiKey) return res.status(400).json({ ok: false, error: 'SABnzbd is not configured' });
+  if (!['pause', 'resume'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action, use pause or resume' });
   try {
+    const cfg = loadConfig();
+    const s = cfg.integrations.sabnzbd;
+    if (!s || !s.url || !s.apiKey) return res.status(400).json({ ok: false, error: 'SABnzbd is not configured, add it in Settings, Integrations' });
     const { res: upstream, json } = await request(
       `${normalizeUrl(s.url)}/api?mode=${action}&output=json&apikey=${encodeURIComponent(s.apiKey)}`
     );
-    if (!upstream.ok) return res.json({ ok: false, error: `SABnzbd answered HTTP ${upstream.status}` });
-    if (json && json.error) return res.json({ ok: false, error: /api ?key/i.test(json.error) ? 'The API key was rejected' : json.error });
-    const task = await runTask('downloads');
-    res.json({ ok: true, paused: !!(task.ok && task.data.paused) });
+    if (!upstream.ok) return res.json({ ok: false, error: `SABnzbd answered HTTP ${upstream.status}, check its logs` });
+    if (json && json.error) return res.json({ ok: false, error: /api ?key/i.test(json.error) ? 'The API key was rejected, check it in Settings, Integrations' : json.error });
+    const task = await runTask('downloads', { fresh: true });
+    res.json({ ok: true, paused: !!(task && task.ok && task.data.paused) });
   } catch (e) {
     log.warn({ action, err: e }, 'sabnzbd action failed');
     res.json({ ok: false, error: friendlyError(e) });
   }
-});
+}));
 
-app.post('/api/requests/:id/:action', async (req, res) => {
+// Approve or decline a Seerr request, then refresh the requests cache.
+app.post('/api/requests/:id/:action', safe(async (req, res) => {
   const { id, action } = req.params;
-  if (!['approve', 'decline'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action' });
-  if (!/^\d+$/.test(id)) return res.status(400).json({ ok: false, error: 'Bad request id' });
-  const cfg = loadConfig();
-  const s = cfg.integrations.seerr;
-  if (!s || !s.url || !s.apiKey) return res.status(400).json({ ok: false, error: 'Seerr is not configured' });
+  if (!['approve', 'decline'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action, use approve or decline' });
+  if (!/^\d+$/.test(id)) return res.status(400).json({ ok: false, error: 'Bad request id, reload the card' });
   try {
+    const cfg = loadConfig();
+    const s = cfg.integrations.seerr;
+    if (!s || !s.url || !s.apiKey) return res.status(400).json({ ok: false, error: 'Seerr is not configured, add it in Settings, Integrations' });
     const { res: upstream } = await request(
       `${normalizeUrl(s.url)}/api/v1/request/${id}/${action}`,
       { headers: { 'X-Api-Key': s.apiKey }, method: 'POST' }
     );
-    if (upstream.status === 401 || upstream.status === 403) return res.json({ ok: false, error: 'The Seerr API key was rejected' });
-    if (!upstream.ok) return res.json({ ok: false, error: `Seerr answered HTTP ${upstream.status}` });
-    const task = await runTask('jellyRequests');
+    if (upstream.status === 401 || upstream.status === 403) return res.json({ ok: false, error: 'The Seerr API key was rejected, check it in Settings, Integrations' });
+    if (!upstream.ok) return res.json({ ok: false, error: `Seerr answered HTTP ${upstream.status}, check its logs` });
+    const task = await runTask('jellyRequests', { fresh: true });
     res.json({ ok: true, task });
   } catch (e) {
+    log.warn({ action, err: e }, 'seerr action failed');
     res.json({ ok: false, error: friendlyError(e) });
   }
-});
+}));
 
 // Container controls for the Docker card; same shape as the Seerr request
 // actions: perform the action, then hand back the freshly rerun task.
-app.post('/api/docker/:id/:action', async (req, res) => {
+app.post('/api/docker/:id/:action', safe(async (req, res) => {
   const { id, action } = req.params;
-  if (!['start', 'stop', 'restart'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action' });
-  if (!/^[a-f0-9]{12,64}$/i.test(id)) return res.status(400).json({ ok: false, error: 'Bad container id' });
-  if (!fs.existsSync(DOCKER_SOCK)) return res.status(503).json({ ok: false, error: 'The Docker socket is not mounted' });
+  if (!['start', 'stop', 'restart'].includes(action)) return res.status(400).json({ ok: false, error: 'Unknown action, use start, stop, or restart' });
+  if (!/^[a-f0-9]{12,64}$/i.test(id)) return res.status(400).json({ ok: false, error: 'Bad container id, reload the card' });
+  if (!fs.existsSync(DOCKER_SOCK)) return res.status(503).json({ ok: false, error: DOCKER_NOT_MOUNTED });
   try {
     const r = await dockerRequest('POST', `/containers/${id}/${action}`);
     // 304 means the container is already in that state, success for our purposes
     if ((r.status >= 200 && r.status < 300) || r.status === 304) {
-      const task = await runTask('docker');
+      const task = await runTask('docker', { fresh: true });
       return res.json({ ok: true, task });
     }
     res.json({ ok: false, error: (r.json && r.json.message) || `Docker answered HTTP ${r.status}` });
   } catch (e) {
+    log.warn({ action, err: e }, 'docker action failed');
     res.json({ ok: false, error: friendlyError(e) });
   }
-});
+}));
 
 // Poster proxy: streams artwork via Tautulli's pms_image_proxy so the browser
 // never needs the Tautulli URL or API key. Only Plex-style paths are accepted.
-app.get('/api/art', async (req, res) => {
+app.get('/api/art', safe(async (req, res) => {
   const cfg = loadConfig();
   const t = cfg.integrations.tautulli;
   const img = String(req.query.img || '');
-  if (!t || !t.url || !t.apiKey || !img.startsWith('/')) return res.status(404).end();
+  if (!t || !t.url || !t.apiKey) return res.status(404).json({ error: 'Tautulli is not configured, add it in Settings, Integrations' });
+  if (!img.startsWith('/')) return res.status(404).json({ error: 'Not a Plex image path' });
   const w = Math.min(600, Math.max(50, parseInt(req.query.w, 10) || 300));
   const h = Math.min(900, Math.max(50, parseInt(req.query.h, 10) || 450));
   try {
     const url = `${normalizeUrl(t.url)}/api/v2?apikey=${encodeURIComponent(t.apiKey)}` +
       `&cmd=pms_image_proxy&img=${encodeURIComponent(img)}&width=${w}&height=${h}`;
-    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!r.ok) return res.status(502).end();
+    // the key is in the query string, so a redirect is never followed
+    const r = await fetch(url, { signal: AbortSignal.timeout(10000), redirect: 'manual' });
+    if (!r.ok) {
+      try { await r.body?.cancel(); } catch {}
+      return res.status(502).json({ error: `Tautulli answered HTTP ${r.status} for that image` });
+    }
+    const buf = await readBody(r, MAX_IMAGE_BYTES, 'The image');
     res.set('Content-Type', r.headers.get('content-type') || 'image/jpeg');
     res.set('Cache-Control', 'public, max-age=86400');
-    res.send(Buffer.from(await r.arrayBuffer()));
+    res.send(buf);
   } catch (e) {
     log.debug({ err: e.message }, 'poster proxy failed');
-    res.status(502).end();
+    res.status(502).json({ error: friendlyError(e) });
   }
-});
+}));
 
-app.post('/api/test', async (req, res) => {
-  const { service, url, apiKey, username } = req.body || {};
-  const tester = TESTERS[service];
-  if (!tester) return res.status(400).json({ ok: false, error: 'Unknown service' });
+// Both sides normalized, so "host:8080/" and "http://HOST:8080" match.
+function sameBaseUrl(service, a, b) {
+  const norm = (u) => {
+    const raw = String(u || '').trim();
+    if (service === 'tmdb' && !raw) return new URL(TMDB_DEFAULT_URL).href;
+    return new URL(normalizeUrl(raw)).href;
+  };
+  try { return norm(a) === norm(b); } catch { return false; }
+}
+
+app.post('/api/test', safe(async (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const { service, url, username } = body;
+  if (!own(TESTERS, service)) return res.status(400).json({ ok: false, error: 'Unknown service, reload the page' });
   try {
+    let apiKey = own(body, 'apiKey') ? String(body.apiKey ?? '').trim() : '';
+    if (!own(body, 'apiKey')) {
+      // the stored key is only ever sent to the address it was saved for
+      const stored = loadConfig().integrations[service];
+      if (stored && stored.apiKey && sameBaseUrl(service, stored.url, url)) apiKey = stored.apiKey;
+    }
     const input = {
-      url: service === 'tmdb' && !(url || '').trim()
-        ? 'https://api.themoviedb.org/3'
+      url: service === 'tmdb' && !String(url || '').trim()
+        ? TMDB_DEFAULT_URL
         : normalizeUrl(url),
-      apiKey: String(apiKey || '').trim(),
+      apiKey,
       username: String(username || '').trim(),
     };
-    const result = await tester(input);
+    const result = await TESTERS[service](input);
     res.json({ ok: true, version: result.version || null, detail: result.detail || null });
   } catch (e) {
     res.json({ ok: false, error: friendlyError(e) });
   }
+}));
+
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Unknown API route, reload the page or update NestX' });
 });
 
-// last resort: anything a route throws synchronously lands here
+// last resort: anything a route throws (sync, or async through safe()) lands here
 app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    log.error({ err, path: req.originalUrl }, 'request failed after the response started');
+    return next(err);
+  }
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: `The request is larger than ${Math.round((err.limit || 0) / 1048576) || 1} MB, send a smaller file` });
+  }
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'The request body is not valid JSON, reload the page and try again' });
+  }
+  const status = Number(err.status || err.statusCode);
+  if (status >= 400 && status < 500) return res.status(status).json({ error: err.expose && err.message ? err.message : 'Bad request, reload the page and try again' });
   log.error({ err, path: req.originalUrl }, 'request failed');
-  if (res.headersSent) return next(err);
-  res.status(500).json({ error: friendlyError(err) });
+  res.status(500).json({ error: err.friendly ? err.message : 'NestX hit an unexpected error, check the container logs' });
 });
 
 app.listen(PORT, () => {
-  log.info({ version: pkg.version, build: ABOUT.build, port: Number(PORT), dataDir: DATA_DIR, level: LOG_LEVEL }, 'NestX up');
+  log.info({ version: pkg.version, build: ABOUT.build, port: Number(PORT), dataDir: DATA_DIR, level: LOG_LEVEL, allowedHosts: ALLOWED_HOSTS.length ? ALLOWED_HOSTS : undefined }, 'NestX up');
   scheduleTasks();
 });

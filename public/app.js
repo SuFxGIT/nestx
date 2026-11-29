@@ -1,5 +1,19 @@
 'use strict';
 
+// Every mutating /api call carries X-NestX: 1, the server's CSRF guard.
+{
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    const method = String(init.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      const headers = new Headers(init.headers || {});
+      headers.set('X-NestX', '1');
+      init = { ...init, headers };
+    }
+    return nativeFetch(input, init);
+  };
+}
+
 const SERVICES = [
   { id: 'seerr', name: 'Seerr', sub: 'Overseerr / Jellyseerr', port: 5055, color: '#6f6cf1', keyLabel: 'API key' },
   { id: 'prowlarr', name: 'Prowlarr', sub: 'Indexer manager', port: 9696, color: '#e66000', keyLabel: 'API key' },
@@ -873,7 +887,8 @@ function settingsFromSaved() {
     const saved = savedConfig.integrations[s.id] || {};
     integrations[s.id] = {
       url: saved.url || s.fixedUrl || '',
-      apiKey: saved.apiKey || '',
+      // the server never sends a stored key; '' here means "keep it"
+      apiKey: '',
     };
   }
   const tasks = {};
@@ -898,6 +913,22 @@ function updateSaveBar() {
   savebar.hidden = !(dirty && location.hash.startsWith('#/settings'));
 }
 
+// An empty key field keeps the stored key, so apiKey is only sent when typed.
+// Integrations this fallback page does not list ride along unchanged.
+function integrationsToPost() {
+  const out = {};
+  for (const [id, i] of Object.entries(savedConfig.integrations || {})) {
+    if (!i || typeof i !== 'object') continue;
+    const { keySet, apiKey, ...rest } = i;
+    out[id] = rest;
+  }
+  for (const [id, i] of Object.entries(draft.integrations)) {
+    out[id] = { ...(out[id] || {}), url: i.url };
+    if (i.apiKey) out[id].apiKey = i.apiKey;
+  }
+  return out;
+}
+
 async function saveDraft() {
   if (!draft) return;
   const btn = document.getElementById('save-btn');
@@ -906,7 +937,7 @@ async function saveDraft() {
     const res = await fetch('/api/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ integrations: draft.integrations, tasks: draft.tasks, widgets: draft.widgets }),
+      body: JSON.stringify({ integrations: integrationsToPost(), tasks: draft.tasks, widgets: draft.widgets }),
     });
     if (!res.ok) throw new Error();
     savedConfig = await res.json();
@@ -1007,7 +1038,8 @@ async function testConnection(service, button) {
     const res = await fetch('/api/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ service: service.id, url, apiKey }),
+      // no key typed: the server tests with the stored one if the URL is unchanged
+      body: JSON.stringify(apiKey ? { service: service.id, url, apiKey } : { service: service.id, url }),
     });
     result = await res.json();
   } catch {
@@ -1057,7 +1089,7 @@ function renderIntegrationCard(service) {
     type: 'password',
     'data-field': 'apiKey',
     value: d.integrations[service.id].apiKey,
-    placeholder: '••••••••••••••••',
+    placeholder: (savedConfig.integrations[service.id] || {}).keySet ? 'Saved, type to replace' : '••••••••••••••••',
     spellcheck: 'false',
     autocomplete: 'off',
     oninput: () => { d.integrations[service.id].apiKey = keyField.value.trim(); updateSaveBar(); },
@@ -2922,7 +2954,9 @@ function renderShowcaseBody() {
 async function refreshData() {
   try {
     const res = await fetch('/api/data');
-    lastData = res.ok ? await res.json() : null;
+    const body = res.ok ? await res.json() : null;
+    // the task map sits under tasks, beside the section revisions
+    lastData = body && body.tasks ? body.tasks : null;
   } catch {
     lastData = null;
   }
@@ -3139,14 +3173,15 @@ greetingEl.addEventListener('blur', () => {
   pollTimer = setInterval(refreshData, 10000);
   setInterval(updateClockWidget, 5000);
   // a refresh inside the save debounce would lose the last layout change;
-  // sendBeacon survives page teardown where fetch does not
+  // a keepalive fetch survives page teardown and, unlike sendBeacon, can
+  // carry the X-NestX header
   window.addEventListener('pagehide', () => {
     if (!pendingLayout) return;
     const { dashId, layout } = pendingLayout;
     pendingLayout = null;
     const dashboards = currentDashboards().map((d) => (d.id === dashId ? { ...d, layout } : d));
     try {
-      navigator.sendBeacon('/api/config', new Blob([JSON.stringify({ dashboards })], { type: 'application/json' }));
+      fetch('/api/config', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dashboards }) });
     } catch {}
   });
   let refitTimer = null;
