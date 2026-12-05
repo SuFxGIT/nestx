@@ -119,6 +119,63 @@ In the **Docker** tab, click **Add Container** and fill in:
 
 Click **Apply**.
 
+### Windows (Docker Desktop)
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and keep the
+   default WSL 2 engine. Start it and wait until it says the engine is running.
+2. Make a folder for NestX, for example `C:\nestx`, and save this as
+   `C:\nestx\docker-compose.yml`:
+
+   ```yaml
+   services:
+     nestx:
+       image: ghcr.io/sufxgit/nestx:latest
+       container_name: nestx
+       ports:
+         - "6910:6910"
+       environment:
+         - TZ=Europe/London   # your time zone, as a tz database name
+       volumes:
+         - ./data:/app/data
+         # Optional, for the Docker card. Gives NestX full control of your containers.
+         # - /var/run/docker.sock:/var/run/docker.sock
+       restart: unless-stopped
+   ```
+
+3. Open PowerShell in that folder and start it:
+
+   ```powershell
+   cd C:\nestx
+   docker compose up -d
+   ```
+
+4. Open `http://localhost:6910`.
+
+Or with a single command instead of a compose file:
+
+```powershell
+docker run -d --name nestx -p 6910:6910 -e TZ=Europe/London -v C:\nestx\data:/app/data --restart unless-stopped ghcr.io/sufxgit/nestx:latest
+```
+
+Notes for Windows:
+
+- **Time zone.** `TZ` takes a tz database name like `Europe/Berlin` or `America/New_York`,
+  not a Windows name like `W. Europe Standard Time`. See the
+  [list of tz database names](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
+- **PUID and PGID** can be left out. They only matter on Linux hosts.
+- **Services on the same PC.** Inside the container, `localhost` is NestX itself. To reach an
+  app running on this PC, use `http://host.docker.internal:<port>`.
+- **Other devices.** To open NestX from a phone or another computer, use this PC's LAN
+  address, `http://<pc-ip>:6910`. If Windows Firewall blocks it, allow the port from an
+  administrator PowerShell, on private networks only:
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "NestX" -Direction Inbound -Protocol TCP -LocalPort 6910 -Action Allow -Profile Private
+  ```
+
+- **Start with Windows.** Turn on **Start Docker Desktop when you sign in to your computer**
+  in Docker Desktop's settings. With `restart: unless-stopped`, NestX starts with it.
+
 The image is built for amd64 and arm64.
 
 ## Options
