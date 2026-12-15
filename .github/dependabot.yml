@@ -1,9 +1,15 @@
 version: 2
+# Each section bundles its minor and patch updates into one weekly pull request.
+# Major updates still come one by one, since they can need code changes.
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+      day: monday
+    groups:
+      server:
+        update-types: ["minor", "patch"]
     ignore:
       # the root copy only serves the frozen legacy frontend in public/, which
       # uses the gridstack 13 API (float); the real frontend's copy is in /web
@@ -13,6 +19,10 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+      day: monday
+    groups:
+      frontend:
+        update-types: ["minor", "patch"]
     ignore:
       # type definitions follow the Node major the image runs (node:24-alpine)
       - dependency-name: "@types/node"
@@ -21,3 +31,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
