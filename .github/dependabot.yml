@@ -27,6 +27,10 @@ updates:
       # type definitions follow the Node major the image runs (node:24-alpine)
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # TypeScript 7 is the native compiler rewrite; the build fails on it, so
+      # stay on 6 until the move is done on purpose
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
